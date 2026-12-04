@@ -122,8 +122,8 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   const cRasa = new THREE.Color(), cFunda = new THREE.Color();
   function corDaAgua() {
     const k = smooth(2, 45, clima.turb ?? 6), f = smooth(4, 24, clima.temp ?? 11); // turvo → marrom-verde; quente → mais verde (algas)
-    cRasa.set('#4f8f86').lerp(new THREE.Color('#9a9660'), k).lerp(new THREE.Color('#5f9a6a'), f * 0.25);
-    cFunda.set('#0f4750').lerp(new THREE.Color('#55512c'), k).lerp(new THREE.Color('#1c5a3c'), f * 0.25);
+    cRasa.set('#5f9f92').lerp(new THREE.Color('#9a9660'), k).lerp(new THREE.Color('#5f9a6a'), f * 0.25);
+    cFunda.set('#1d5a60').lerp(new THREE.Color('#55512c'), k).lerp(new THREE.Color('#1c5a3c'), f * 0.25);
   }
   corDaAgua();
   const rotulo = document.createElement('div');
@@ -373,7 +373,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       } else {
         vec2 uv = vUvR.xy / vUvR.w + g * 0.035;
         vec4 tr = texture2D(tDiffuse, uv);
-        refl = mix(ceuR, tr.rgb, tr.a);
+        refl = mix(ceuR, tr.rgb, tr.a * 0.55); // reflexo das casas mais brando (Street View: na água real ele é suave e turvo)
       }
       // corpo da água: mais claro e verde perto da margem (raso), escuro ao meio
       vec3 corpo = mix(uRasa, uFunda, smoothstep(1.0, 22.0, dMargem)) * (0.04 + 0.96 * uLuz);

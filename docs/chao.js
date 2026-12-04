@@ -125,21 +125,23 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     if (cobre > 0.003 || rb.b + rb.r > 0.003) {
     float ruido = fbm(vChaoP * 0.9), mancha = fbm(vChaoP * 0.18 + 3.1);
     vec3 foto = diffuseColor.rgb;
+    // cores em espaço linear (2026-12-04, Street View): asfalto ~#4c4c4f na tela, pedra ~#66–#82, laje ~#8b; antes os
+    // valores pareciam sRGB e o chão saía quase branco
     // asfalto: cinza quente, grão fino e manchas largas; rugosidade com ruído
     float grao = hsh(floor(vChaoP * 14.0));
-    vec3 cAsf = vec3(0.25, 0.25, 0.26) * (0.82 + 0.3 * mancha + (grao - 0.5) * 0.18 * perto);
+    vec3 cAsf = vec3(0.075, 0.075, 0.08) * (0.82 + 0.3 * mancha + (grao - 0.5) * 0.18 * perto);
     // paralelepípedo: fileiras desencontradas de pedras de ~16 x 11 cm, junta escura, cor por pedra
     vec2 pp = vChaoP / vec2(0.17, 0.115); float fil = floor(pp.y); pp.x += hsh(vec2(fil, 3.0)) * 8.0;
     vec2 cel = floor(pp), fr = fract(pp);
     float junta = 1.0 - smoothstep(0.0, 0.16, min(min(fr.x, 1.0 - fr.x) * 0.7, min(fr.y, 1.0 - fr.y)));
     float tom = hsh(cel);
-    vec3 cPav = mix(vec3(0.36, 0.35, 0.34), vec3(0.52, 0.49, 0.46), tom) * (0.85 + 0.25 * mancha);
+    vec3 cPav = mix(vec3(0.12, 0.118, 0.115), vec3(0.22, 0.205, 0.19), tom) * (0.85 + 0.25 * mancha);
     cPav = mix(cPav, cPav * 0.45, junta * perto);
-    cPav = mix(cPav, vec3(0.44, 0.42, 0.40) * (0.9 + 0.2 * mancha), 1.0 - perto);
+    cPav = mix(cPav, vec3(0.17, 0.162, 0.155) * (0.9 + 0.2 * mancha), 1.0 - perto);
     // calçada: lajes de 60 cm com juntas finas, mais clara e lisa onde se pisa
     vec2 lp = vChaoP / 0.6; vec2 lf = fract(lp);
     float jl = 1.0 - smoothstep(0.0, 0.035, min(min(lf.x, 1.0 - lf.x), min(lf.y, 1.0 - lf.y)));
-    vec3 cCal = vec3(0.58, 0.56, 0.53) * (0.9 + 0.2 * hsh(floor(lp)) * perto + 0.12 * mancha);
+    vec3 cCal = vec3(0.26, 0.25, 0.235) * (0.9 + 0.2 * hsh(floor(lp)) * perto + 0.12 * mancha);
     cCal = mix(cCal, cCal * 0.7, jl * perto);
     float cobMat = max(asf + pav + cal, 1e-3);
     vec3 cRua = (cAsf * asf + cPav * pav + cCal * cal) / cobMat;
@@ -169,7 +171,7 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, rua, cobre * 0.92);
     // leito do bonde: concreto escuro; marca de faixa branca
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.33, 0.31) * (0.9 + 0.2 * ruido), rb.b * 0.7 * uRuasOn);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.098, 0.095) * (0.9 + 0.2 * ruido), rb.b * 0.7 * uRuasOn);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.84, 0.78), rb.r * 0.85 * (0.4 + 0.6 * perto));
     // oclusão falsa junto às fachadas (só a luz indireta, mas aqui basta escurecer o chão)
     diffuseColor.rgb *= mix(1.0, 0.62, ao * uRuasOn * cobre);
