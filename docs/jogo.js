@@ -557,9 +557,9 @@ $('jogo-abrir').addEventListener('click', iniciar);
 // para a vista de rua (cidade.js): o ponto está fora de qualquer prédio, com folga de f metros? (monta a grade se preciso)
 const livreRua = (x, z, f = 1.5) => { if (!ocup) montarGrade(); for (const [dx, dz] of [[0, 0], [f, 0], [-f, 0], [0, f], [0, -f]]) if (bloqueado(x + dx, z + dz)) return false; return true; };
 // duplo clique no mapa durante a corrida: a bici salta para lá, virada no sentido do salto, e o relógio segue
-function levar(x, z) {
+function levar(x, z, rumoPedido = null) {
   if (!ativo || S.morto || bloqueado(x, z) || naAgua(x, z)) return false;
-  const rumo = Math.hypot(x - S.x, z - S.z) > 1 ? Math.atan2(x - S.x, z - S.z) : S.rumo;
+  const rumo = rumoPedido ?? (Math.hypot(x - S.x, z - S.z) > 1 ? Math.atan2(x - S.x, z - S.z) : S.rumo);
   Object.assign(S, { x, z, rumo, v: 0, h: 0, vh: 0, nado: 0, pergunta: 0 });
   S.y = piso(x, z).y; $('jogo-rio').hidden = true; if (boia) boia.visible = false;
   OLHO.yaw = OLHO.pitch = 0;

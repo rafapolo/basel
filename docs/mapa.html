@@ -63,7 +63,7 @@
   .chave:has(input:focus-visible) { outline: 2px solid var(--ouro); outline-offset: 2px; }
   .nota { font-size: 11px; color: var(--suave); margin: 10px 0 0; }
 
-  #ficha { position: fixed; left: 16px; bottom: 40px; width: min(330px, calc(100vw - 32px)); z-index: 11; background: var(--papel); border: 1px solid var(--tinta); border-radius: 6px; padding: 12px 14px; box-shadow: 4px 4px 0 var(--tinta); }
+  #ficha { position: fixed; left: 16px; bottom: 112px; width: min(330px, calc(100vw - 32px)); z-index: 11; background: var(--papel); border: 1px solid var(--tinta); border-radius: 6px; padding: 12px 14px; box-shadow: 4px 4px 0 var(--tinta); }
   #ficha[hidden] { display: none; }
   #ficha h2 { margin: 0 20px 2px 0; font: 400 22px/1.15 'IM Fell English', Georgia, serif; }
   #ficha .end { color: var(--suave); font-size: 12px; margin-bottom: 8px; }
@@ -76,8 +76,31 @@
 
   #creditos { position: fixed; left: 12px; bottom: 10px; max-width: calc(100vw - 340px); z-index: 9; font-size: 11px; color: var(--suave); background: rgba(241,239,234,.85); padding: 2px 6px; border-radius: 4px; }
   #creditos a { color: inherit; }
+  /* linha do tempo: os prédios aparecem no ano em que foram feitos; tocar ou arrastar */
+  #tempo { position: fixed; left: 16px; right: 324px; bottom: 34px; z-index: 10; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; background: rgba(251,250,247,.94); border: 1px solid var(--linha); border-radius: 8px; padding: 8px 14px 8px 8px; backdrop-filter: blur(6px); }
+  #t-play { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--tinta); color: var(--papel); cursor: pointer; font-size: 14px; display: grid; place-items: center; }
+  #t-play:focus-visible { outline: 2px solid var(--ouro); outline-offset: 2px; }
+  .trilho { position: relative; height: 38px; }
+  #t-faixas { position: absolute; left: 0; right: 0; top: 15px; height: 8px; display: flex; border-radius: 3px; overflow: hidden; }
+  #t-faixas i { display: block; height: 100%; }
+  #t-marcos { position: absolute; inset: 0; pointer-events: none; }
+  #t-marcos b { position: absolute; top: 9px; width: 1px; height: 20px; background: rgba(29,24,18,.45); }
+  #t-marcos b span { position: absolute; bottom: 21px; left: 50%; transform: translateX(-50%); font: 500 10px Inter, sans-serif; color: var(--suave); white-space: nowrap; }
+  #t-marcos b.baixo span { bottom: auto; top: 21px; }
+  #t-ano { position: absolute; left: -8px; right: -8px; top: 9px; width: calc(100% + 16px); height: 20px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; }
+  #t-ano::-webkit-slider-runnable-track { height: 20px; background: transparent; }
+  #t-ano::-moz-range-track { height: 20px; background: transparent; }
+  #t-ano::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 26px; margin-top: -3px; border-radius: 4px; background: var(--papel); border: 2px solid var(--tinta); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  #t-ano::-moz-range-thumb { width: 12px; height: 22px; border-radius: 4px; background: var(--papel); border: 2px solid var(--tinta); }
+  #t-ano:focus-visible { outline: 2px solid var(--ouro); outline-offset: 2px; }
+  .t-lado { text-align: right; min-width: 74px; }
+  #t-txt { display: block; font: 400 30px/1 'IM Fell English', Georgia, serif; font-variant-numeric: tabular-nums; }
+  #t-n { font-size: 11px; color: var(--suave); white-space: nowrap; }
   #carregando { position: fixed; inset: 0; display: grid; place-items: center; z-index: 50; background: var(--fundo); font: italic 22px 'IM Fell English', Georgia, serif; transition: opacity .6s; }
   #carregando.fora { opacity: 0; pointer-events: none; }
+  /* a marca fica à vista já na abertura, por cima da tela de carga; o resto só depois */
+  body:has(#carregando:not(.fora)) #topo { z-index: 51; }
+  body:has(#carregando:not(.fora)) #topo > :not(#marca) { visibility: hidden; }
   #carregando .caixa { display: grid; justify-items: center; gap: 14px; }
   #carregando .barra { width: min(280px, 70vw); height: 4px; border-radius: 2px; background: rgba(40,30,20,.12); overflow: hidden; }
   #carregando .barra i { display: block; height: 100%; background: var(--rubro); transform: scaleX(0); transform-origin: left; transition: transform .35s ease-out; }
@@ -92,6 +115,8 @@
     #classes { columns: 2; column-gap: 10px; } .classe { margin: 0; padding: 3px 4px; font-size: 12px; } .classe small { display: none; }
     #creditos { display: none; }
     #ficha { bottom: auto; top: 70px; }
+    #tempo { left: 12px; right: 12px; bottom: auto; top: 62px; padding: 6px 10px 6px 6px; gap: 8px; } #t-txt { font-size: 22px; } .t-lado { min-width: 52px; } #t-marcos b span { display: none; }
+    #ficha { top: 132px; }
   }
 </style>
 </head>
@@ -123,6 +148,11 @@
   <p class="nota" data-i18n="m-dica">Click a class to isolate it; click a building for its record. Drag to move, right-drag to rotate.</p>
 </aside>
 
+<section id="tempo" aria-label="Timeline" data-i18n-aria="m-tempo">
+  <button id="t-play" type="button" aria-label="Play" data-i18n-aria="m-tocar">▶</button>
+  <div class="trilho"><div id="t-faixas" aria-hidden="true"></div><div id="t-marcos" aria-hidden="true"></div><input type="range" id="t-ano" min="0" max="1000" step="1" value="1000" aria-label="Year" data-i18n-aria="m-ano-linha"></div>
+  <div class="t-lado"><output id="t-txt">2026</output><small id="t-n"></small></div>
+</section>
 <article id="ficha" hidden aria-live="polite">
   <button class="x" type="button" aria-label="Close" data-i18n-aria="fechar">×</button>
   <h2 id="f-nome"></h2>

@@ -575,9 +575,11 @@ canvas.addEventListener('dblclick', (e) => {
     p = p.clone(); p.x += v.x * d1; p.z += v.y * d1;
   }
   e.preventDefault();
-  if (naBici) { if (window.jogo.levar(p.x, p.z)) marcarPouso(p.x, p.z); return; } // na e-bike: a bici vai até lá, sem descer a pé
-  marcarPouso(p.x, p.z);
-  entrarRua(p.x, p.z);
+  // o duplo clique chama a e-bike (2026-12-04: sem mais vista a pé): fora do jogo, ele começa (ou retoma) e a bici aparece
+  // ali, virada para onde a câmera olha; já pedalando, ela salta para o ponto
+  const J = window.jogo; if (!J) return;
+  if (!naBici) { J.iniciar(); if (!J.ativo()) return; const f = new THREE.Vector3(); camera.getWorldDirection(f); if (J.levar(p.x, p.z, Math.atan2(f.x, f.z))) marcarPouso(p.x, p.z); return; }
+  if (J.levar(p.x, p.z)) marcarPouso(p.x, p.z);
 });
 // pouso da vista de rua: um anel dourado no chão, no ponto escolhido, que fecha enquanto a câmera desce até ele
 const anelRua = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.15, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf2c14e, transparent: true, depthTest: false, fog: false }));

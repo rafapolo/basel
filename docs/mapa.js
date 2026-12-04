@@ -190,22 +190,45 @@ geo.setAttribute('pid', new THREE.BufferAttribute(aPid, 1));
 const TW = 128, TH = Math.ceil(P.length / TW);
 const texCor = new THREE.DataTexture(new Uint8Array(TW * TH * 4), TW, TH, THREE.RGBAFormat);
 texCor.colorSpace = THREE.SRGBColorSpace; texCor.magFilter = texCor.minFilter = THREE.NearestFilter; texCor.generateMipmaps = false;
-const UP = { uCores: { value: texCor }, uTW: { value: new THREE.Vector2(TW, TH) }, uSel: { value: -1 } };
+// ano e base de cada prédio (R: ano de construção, 0 sem registro; G: cota da base), para a linha do tempo: o prédio
+// nasce no ano dele e sobe da base em 4 anos, com um clarão
+const texAno = (() => {
+  const d = new Float32Array(TW * TH * 4), base = new Float32Array(P.length).fill(1e9);
+  for (let v = 0; v < nVert; v++) { const i = ids16[v], y = posicoes[v * 3 + 1]; if (y < base[i]) base[i] = y; }
+  for (let i = 0; i < P.length; i++) { d[i * 4] = P[i].ano || 0; d[i * 4 + 1] = base[i] < 1e8 ? base[i] : 0; }
+  const tx = new THREE.DataTexture(d, TW, TH, THREE.RGBAFormat, THREE.FloatType);
+  tx.magFilter = tx.minFilter = THREE.NearestFilter; tx.generateMipmaps = false; tx.needsUpdate = true; return tx;
+})();
+const ANO_FIM = 2026; // sem registro: aparecem só no fim da linha
+const UP = { uCores: { value: texCor }, uTW: { value: new THREE.Vector2(TW, TH) }, uSel: { value: -1 }, uAnos: { value: texAno }, uAno: { value: ANO_FIM + 10 } };
+const GLSL_ANO = `
+  vec4 anoB = texture2D(uAnos, (vec2(mod(pid, uTW.x), floor(pid / uTW.x)) + 0.5) / uTW);
+  float anoP = anoB.r > 0.5 ? anoB.r : ${ANO_FIM}.0;
+  float cresce = clamp((uAno - anoP + 0.001) / 4.0, 0.0, 1.0);
+  cresce = 1.0 - (1.0 - cresce) * (1.0 - cresce);
+  transformed.y = mix(anoB.g, transformed.y, cresce);
+  if (uAno < anoP) transformed = vec3(0.0, -1e5, 0.0);`;
 const material = new THREE.MeshLambertMaterial({ flatShading: true });
 material.onBeforeCompile = (s) => {
   Object.assign(s.uniforms, UP);
   s.vertexShader = s.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute float pid; uniform sampler2D uCores; uniform vec2 uTW; uniform float uSel; varying vec3 vCorP;')
-    .replace('#include <begin_vertex>', `#include <begin_vertex>
+    .replace('#include <common>', '#include <common>\nattribute float pid; uniform sampler2D uCores, uAnos; uniform vec2 uTW; uniform float uSel, uAno; varying vec3 vCorP;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>${GLSL_ANO}
   vec2 uvC = (vec2(mod(pid, uTW.x), floor(pid / uTW.x)) + 0.5) / uTW;
-  vCorP = texture2D(uCores, uvC).rgb;
+  vCorP = mix(vec3(1.0, 0.93, 0.72), texture2D(uCores, uvC).rgb, 0.35 + 0.65 * cresce);
   if (abs(pid - uSel) < 0.5) vCorP = mix(vCorP, vec3(0.012, 0.010, 0.008), 0.72);`);
   s.fragmentShader = s.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vCorP;')
     .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = vCorP;');
 };
 const predios = new THREE.Group(); predios.name = 'prédios';
-for (const m of malhasPorBloco(THREE, geo, material, BLOCOS, posicoes, 'prédios')) { m.castShadow = m.receiveShadow = true; predios.add(m); }
+const matSombra = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+matSombra.onBeforeCompile = (s) => { // a sombra segue a linha do tempo: prédio que ainda não nasceu não faz sombra
+  Object.assign(s.uniforms, UP);
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float pid; uniform sampler2D uAnos; uniform vec2 uTW; uniform float uAno;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>${GLSL_ANO}`);
+};
+for (const m of malhasPorBloco(THREE, geo, material, BLOCOS, posicoes, 'prédios')) { m.castShadow = m.receiveShadow = true; m.customDepthMaterial = matSombra; predios.add(m); }
 cena.add(predios);
 
 // ---------- atributos, classes e legenda ----------
@@ -239,21 +262,25 @@ const uso = (cls) => (USO[cls] ? t(USO[cls][0], USO[cls][1], cls) : cls);
 const SEM = '#cfcbc2'; // sem registro: cinza, desenhado igual mas sem cor
 const sem = () => ({ k: 'sem', rot: t('sem registro', 'no record', 'nicht erfasst'), cor: SEM });
 // cada atributo: classes na ordem da legenda (com a cor) e classe(p) → índice da classe
+let ATRIB_ANO_B = null; // as épocas, para a linha do tempo
 const ATRIB = {
   ano: (() => {
-    // épocas de Basel: a cidade dentro das muralhas, a derrubada delas (1859) e a cidade que cresce em volta, as duas guerras,
-    // o pós-guerra, a cidade do carro, e a de agora
+    // épocas da história de Basel (2026-12-04), cada uma aberta por um marco: o terremoto de 1356, que derrubou a cidade; a
+    // Reforma de 1529; a Revolução Helvética de 1798; a derrubada das muralhas, aprovada em 1859; a Primeira Guerra; o
+    // pós-guerra até a crise do petróleo de 1973; Schweizerhalle (1986) e a Basel dos arquitetos; e as torres da Roche
     const B = [
-      [-Infinity, 1800, t('antes de 1800', 'before 1800', 'vor 1800'), t('a cidade das muralhas', 'the walled town', 'die ummauerte Stadt'), '#7a1f17'],
-      [1800, 1860, '1800–1859', t('antes de derrubarem as muralhas', 'before the walls came down', 'bevor die Mauern fielen'), '#ae3420'],
-      [1860, 1900, '1860–1899', t('a cidade sai das muralhas', 'the town spills out', 'die Stadt wächst hinaus'), '#d55a2b'],
-      [1900, 1919, '1900–1918', t('até a Grande Guerra', 'up to the Great War', 'bis zum Ersten Weltkrieg'), '#ec8b3e'],
-      [1919, 1946, '1919–1945', t('entreguerras e guerra', 'interwar and war', 'Zwischenkriegszeit und Krieg'), '#f4bd5e'],
-      [1946, 1961, '1946–1960', t('pós-guerra', 'post-war', 'Nachkriegszeit'), '#eadf94'],
-      [1961, 1981, '1961–1980', t('a cidade do carro', 'the car city', 'die Autostadt'), '#a6d0a3'],
-      [1981, 2001, '1981–2000', '', '#5ea7b6'],
-      [2001, Infinity, t('desde 2001', 'since 2001', 'seit 2001'), '', '#2c6c9e'],
+      [-Infinity, 1356, t('antes de 1356', 'before 1356', 'vor 1356'), t('a cidade medieval, até o terremoto', 'the medieval town, up to the earthquake', 'die mittelalterliche Stadt bis zum Erdbeben'), '#4a1410'],
+      [1356, 1529, '1356–1528', t('reconstrução, Concílio (1431) e universidade (1460)', 'rebuilt; the Council (1431) and the university (1460)', 'Wiederaufbau, Konzil (1431) und Universität (1460)'), '#7a1f17'],
+      [1529, 1798, '1529–1797', t('da Reforma às guildas, à seda e às fitas', 'from the Reformation to guilds, silk and ribbons', 'von der Reformation zu Zünften, Seide und Bändern'), '#a8321f'],
+      [1798, 1859, '1798–1858', t('Revolução Helvética, o cantão (1833) e o trem (1844)', 'Helvetic Revolution, the canton (1833) and the railway (1844)', 'Helvetik, der Kanton (1833) und die Eisenbahn (1844)'), '#cf5427'],
+      [1859, 1914, '1859–1913', t('as muralhas caem: química, Belle Époque', 'the walls come down: chemicals, Belle Époque', 'die Mauern fallen: Chemie, Belle Époque'), '#e8843a'],
+      [1914, 1946, '1914–1945', t('guerras e entreguerras: cooperativas e Neues Bauen', 'wars and interwar: housing co-ops and Neues Bauen', 'Kriege und Zwischenkriegszeit: Genossenschaften, Neues Bauen'), '#f2b65a'],
+      [1946, 1974, '1946–1973', t('o boom do pós-guerra, até a crise do petróleo', 'the post-war boom, up to the oil crisis', 'der Nachkriegsboom bis zur Ölkrise'), '#e6d98f'],
+      [1974, 1991, '1974–1990', t('a cidade velha protegida, Schweizerhalle (1986)', 'the old town protected, Schweizerhalle (1986)', 'die geschützte Altstadt, Schweizerhalle (1986)'), '#9fcca0'],
+      [1991, 2009, '1991–2008', t('Basel dos arquitetos: Herzog & de Meuron, Novartis Campus', 'architects’ Basel: Herzog & de Meuron, Novartis Campus', 'Architektenstadt: Herzog & de Meuron, Novartis Campus'), '#58a3b4'],
+      [2009, Infinity, t('desde 2009', 'since 2009', 'seit 2009'), t('as torres da Roche, Erlenmatt, a cidade adensada', 'the Roche towers, Erlenmatt, a denser city', 'die Roche-Türme, Erlenmatt, die dichtere Stadt'), '#2c6c9e'],
     ];
+    ATRIB_ANO_B = B;
     const classes = B.map(([, , rot, sub, cor]) => ({ rot, sub, cor })).concat(sem());
     return { classes, classe: (p) => { if (!p.ano) return B.length; return B.findIndex(([a, b]) => p.ano >= a && p.ano < b); } };
   })(),
@@ -317,6 +344,68 @@ $('atributos').addEventListener('click', (e) => {
   if (!$('ficha').hidden && selecionado >= 0) abrirFicha(selecionado);
 });
 legenda(); pintar();
+
+// ---------- linha do tempo: os prédios nascem no ano em que foram feitos (tocar ou arrastar) ----------
+// a régua não é linear: 1200–1800 tem pouco prédio de pé e ocupa pouco; de 1859 em diante (a maior parte) ganha espaço.
+// Cada faixa é uma época da legenda, na mesma cor
+const T0 = 1200, CORTES = [T0, 1356, 1529, 1798, 1859, 1914, 1946, 1974, 1991, 2009, ANO_FIM];
+const LARG = [0.05, 0.07, 0.09, 0.07, 0.17, 0.16, 0.14, 0.09, 0.08, 0.08];
+const ACUM = LARG.reduce((a, w) => (a.push(a.at(-1) + w), a), [0]);
+const fracParaAno = (f) => { for (let i = 0; i < LARG.length; i++) if (f <= ACUM[i + 1] || i === LARG.length - 1) return CORTES[i] + (CORTES[i + 1] - CORTES[i]) * Math.min(1, Math.max(0, (f - ACUM[i]) / LARG[i])); };
+const anoParaFrac = (a) => { for (let i = 0; i < LARG.length; i++) if (a <= CORTES[i + 1] || i === LARG.length - 1) return ACUM[i] + LARG[i] * Math.min(1, Math.max(0, (a - CORTES[i]) / (CORTES[i + 1] - CORTES[i]))); };
+const MARCOS = [
+  [1356, t('terremoto', 'earthquake', 'Erdbeben')], [1460, t('universidade', 'university', 'Universität')], [1529, t('Reforma', 'Reformation', 'Reformation')],
+  [1833, t('cantão', 'canton', 'Kantonstrennung')], [1859, t('muralhas abaixo', 'walls down', 'Mauern fallen')], [1896, 'Roche'],
+  [1945, t('fim da guerra', 'war ends', 'Kriegsende')], [1973, t('crise do petróleo', 'oil crisis', 'Ölkrise')], [1986, 'Schweizerhalle'], [2015, t('torre da Roche', 'Roche tower', 'Roche-Turm')],
+];
+$('t-faixas').innerHTML = LARG.map((w, i) => `<i style="flex:${w} 0 0;background:${ATRIB_ANO_B[i][4]}" title="${ATRIB_ANO_B[i][2]} · ${ATRIB_ANO_B[i][3]}"></i>`).join('');
+function marcos() { // rótulos em cima ou embaixo da régua, onde couberem (largura estimada: 5,6 px por letra)
+  const W = $('t-marcos').clientWidth || 600, fim = [-1e9, -1e9];
+  $('t-marcos').innerHTML = MARCOS.map(([a, n]) => {
+    const x = anoParaFrac(a) * W, txt = `${a} ${n}`, w = txt.length * 5.6;
+    let lin = x - w / 2 > fim[0] + 6 ? 0 : x - w / 2 > fim[1] + 6 ? 1 : -1;
+    if (lin >= 0) fim[lin] = x + w / 2;
+    return `<b class="${lin === 1 ? 'baixo' : ''}" style="left:${(anoParaFrac(a) * 100).toFixed(2)}%"${lin < 0 ? ' title="' + txt + '"' : ''}>${lin < 0 ? '' : `<span>${txt}</span>`}</b>`;
+  }).join('');
+}
+marcos(); addEventListener('resize', marcos);
+const ANOS_P = Float32Array.from(P, (p) => p.ano || ANO_FIM);
+let anoAtual = ANO_FIM, tocando = false, tAnt = 0, contaT = 0;
+const DUR = 32; // segundos para atravessar a régua inteira
+function porAno(a, { slider = true } = {}) {
+  anoAtual = Math.min(ANO_FIM, Math.max(T0, a));
+  UP.uAno.value = anoAtual >= ANO_FIM ? ANO_FIM + 10 : anoAtual;
+  $('t-txt').textContent = Math.floor(anoAtual);
+  if (slider) $('t-ano').value = Math.round(anoParaFrac(anoAtual) * 1000);
+  const agora = performance.now();
+  if (agora - contaT > 120 || !tocando) { // quantos de pé, e a legenda conta só os que já nasceram
+    contaT = agora;
+    let n = 0; for (let i = 0; i < ANOS_P.length; i++) if (ANOS_P[i] <= anoAtual) n++;
+    $('t-n').textContent = t(`${fmt(n)} prédios de pé`, `${fmt(n)} buildings standing`, `${fmt(n)} Gebäude stehen`);
+    for (const at of Object.values(ATRIB)) { at.n.fill(0); for (let i = 0; i < P.length; i++) if (ANOS_P[i] <= anoAtual) at.n[at.idx[i]]++; }
+    legenda();
+  }
+  renderer.shadowMap.needsUpdate = true; pedirQuadro();
+}
+function tocar(on) {
+  tocando = on; $('t-play').textContent = on ? '❚❚' : '▶';
+  $('t-play').setAttribute('aria-label', on ? t('Pausar', 'Pause', 'Pause') : t('Tocar a linha do tempo', 'Play the timeline', 'Zeitleiste abspielen'));
+  if (on && anoAtual >= ANO_FIM) porAno(T0);
+  tAnt = performance.now();
+  if (on) requestAnimationFrame(passoTempo);
+}
+function passoTempo(agora) {
+  if (!tocando) return;
+  const dt = Math.min(0.1, (agora - tAnt) / 1000); tAnt = agora;
+  const f = anoParaFrac(anoAtual) + dt / DUR;
+  porAno(fracParaAno(Math.min(1, f)));
+  if (f >= 1) { porAno(ANO_FIM); tocar(false); return; }
+  requestAnimationFrame(passoTempo);
+}
+$('t-play').addEventListener('click', () => tocar(!tocando));
+$('t-ano').addEventListener('input', (e) => { if (tocando) tocar(false); porAno(fracParaAno(+e.target.value / 1000), { slider: false }); });
+addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.target.closest?.('input, button, textarea')) { e.preventDefault(); tocar(!tocando); } });
+{ const a = +q.get('ano'); if (a >= T0 && a < ANO_FIM) porAno(a); else if (q.get('tocar') === '1') setTimeout(() => tocar(true), 600); }
 
 // ---------- árvores: bolas verdes de maquete (cadastro de data.bs.ch + extras do OSM, arvores.bin) ----------
 let arvores = null;
@@ -403,6 +492,7 @@ function escreverURL(ja) {
   const u = new URLSearchParams(location.search);
   u.delete('cam');
   if (atual === 'ano') u.delete('cor'); else u.set('cor', atual);
+  if (anoAtual < ANO_FIM && !tocando) u.set('ano', Math.floor(anoAtual)); else u.delete('ano');
   if (selecionado >= 0 && P[selecionado].egid) u.set('predio', P[selecionado].egid); else u.delete('predio');
   const s = u.toString(), url = `${location.pathname}?${s ? `${s}&` : ''}cam=${cam}`;
   if (url !== ultURL) { ultURL = url; history.replaceState(history.state, '', url); }
@@ -447,7 +537,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (!apertou || e.button !== 0 || Math.hypot(e.clientX - apertou[0], e.clientY - apertou[1]) > 5) return;
   const r = canvas.getBoundingClientRect();
   raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-  const hit = raio.intersectObject(predios, true)[0];
+  const hit = raio.intersectObject(predios, true).find((h) => ANOS_P[ids16[h.face.a]] <= anoAtual);
   if (hit) abrirFicha(ids16[hit.face.a]); else fecharFicha();
 });
 { const eg = +q.get('predio'); if (eg) { const i = P.findIndex((p) => p.egid === eg); if (i >= 0) abrirFicha(i); } }

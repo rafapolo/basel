@@ -136,6 +136,9 @@
   #creditos a { color: inherit; }
   #carregando { position: fixed; inset: 0; display: grid; place-items: center; z-index: 50; background: var(--papel); font: italic 22px 'IM Fell English', Georgia, serif; transition: opacity .6s; }
   #carregando.fora { opacity: 0; pointer-events: none; }
+  /* a marca fica à vista já na abertura, por cima da tela de carga; os botões só depois */
+  body:has(#carregando:not(.fora)) #topo { z-index: 51; }
+  body:has(#carregando:not(.fora)) #topo > :not(#marca) { visibility: hidden; }
   body.sem-gl::after { content: '↻'; position: fixed; inset: 0; display: grid; place-items: center; z-index: 60; background: var(--papel); font: 48px Georgia, serif; color: var(--ouro); }
   #carregando { transition: opacity .6s, background-color .5s; }
   #carregando .caixa { display: grid; justify-items: center; gap: 14px; padding: 14px 22px; margin: 0 16px; border-radius: 8px; background: rgba(239,230,210,.86); }
