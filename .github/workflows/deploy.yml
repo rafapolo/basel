@@ -20,6 +20,9 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  # deploy-pages lists this run's artifacts through the actions api; without it the lookup failed
+  # ("No artifacts named github-pages were found") on most pushes since 2026-12-04
+  actions: read
 
 # Cancel any in-progress deploy for the same branch so stale runs don't
 # queue behind a newer push and waste runner minutes.
