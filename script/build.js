@@ -18,9 +18,10 @@ rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
 const sha = (process.env.GITHUB_SHA || Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: ROOT }).stdout.toString().trim() || 'dev').slice(0, 8);
 
-// ── 1. módulos: cidade.js e tudo o que ele importa, three incluído ──────────────────────────────────────────────
+// ── 1. módulos: cidade.js e mapa.js (a maquete) e tudo o que importam, three incluído (pedaços em comum, splitting) ─
+const PAGINAS = [['index.html', 'cidade.js'], ['mapa.html', 'mapa.js']]; // página → módulo de entrada
 const r = await Bun.build({
-  entrypoints: [join(SRC, 'cidade.js')],
+  entrypoints: PAGINAS.map(([, m]) => join(SRC, m)),
   outdir: DIST, root: SRC, target: 'browser', format: 'esm', splitting: true, minify: true,
   naming: { entry: '[name].[ext]', chunk: 'js/[name]-[hash].[ext]' },
   define: { 'process.env.NODE_ENV': '"production"' },
@@ -51,35 +52,43 @@ for (const f of readdirSync(join(DIST, 'data'), { recursive: true })) {
   HASH[relative(DIST, abs)] = createHash('sha256').update(readFileSync(abs)).digest('hex').slice(0, 10);
 }
 
-// ── 4. index.html: sem importmap, scripts sob o commit, preload do que a abertura pede, service worker ───────────
-let html = readFileSync(join(SRC, 'index.html'), 'utf-8');
-const antes = html;
-html = html.replace(/<script type="importmap">[\s\S]*?<\/script>\s*/, '');
-if (html === antes) throw new Error('index.html: importmap não encontrado');
-for (const f of [...CLASSICOS, 'cidade.js']) {
-  const a = html;
-  html = html.replace(`src="${f}"`, `src="${f}?v=${sha}"`);
-  if (html === a) throw new Error(`index.html: <script src="${f}"> não encontrado`);
+// ── 4. páginas (index.html e mapa.html): sem importmap, scripts sob o commit, preload do que a abertura pede, service worker
+// pedaços importados estaticamente por um módulo de entrada (o three entre eles): o navegador os pede já, sem esperar o parse
+const estaticosDe = (m) => [...new Set([...readFileSync(join(DIST, m), 'utf-8').matchAll(/(?:^|[;}\s])import\s*(?:[^'"()]*?from\s*)?["'](\.\/js\/[^"']+)["']/g)].map((x) => x[1]))];
+const ABERTURAS = {
+  'index.html': ['data/predios.json', 'data/ruas.json', 'data/relevo.bin', 'data/entorno.json', ...MALHAS.map((m) => (comGz ? m + '.gz' : m))],
+  'mapa.html': ['data/predios.json', 'data/ruas.json', 'data/reno.json', ...MALHAS.map((m) => (comGz ? m + '.gz' : m))],
+};
+const ABERTURA = ABERTURAS['index.html']; // o service worker pré-carrega os da cidade (os da maquete são quase os mesmos)
+const estaticos = [];
+for (const [pagina, modulo] of PAGINAS) {
+  let html = readFileSync(join(SRC, pagina), 'utf-8');
+  const antes = html;
+  html = html.replace(/<script type="importmap">[\s\S]*?<\/script>\s*/, '');
+  if (html === antes) throw new Error(`${pagina}: importmap não encontrado`);
+  for (const f of [...CLASSICOS, modulo]) {
+    const a = html;
+    html = html.replace(`src="${f}"`, `src="${f}?v=${sha}"`);
+    if (html === a && (f === modulo || f === 'i18n.js')) throw new Error(`${pagina}: <script src="${f}"> não encontrado`); // a maquete não usa os de som
+  }
+  const est = estaticosDe(modulo);
+  for (const u of est) if (!estaticos.includes(u)) estaticos.push(u);
+  const pre = [
+    ...est.map((u) => `<link rel="modulepreload" href="${u}">`),
+    ...ABERTURAS[pagina].map((u) => `<link rel="preload" href="${u}" as="fetch" crossorigin>`),
+  ].join('');
+  html = html.replace('</head>', `${pre}${comGz ? '<script>window.BASEL_GZ=1</script>' : ''}</head>`);
+  html = html.replace('</body>', `<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>\n</body>`);
+  const min = await minify(html, {
+    collapseWhitespace: true, removeComments: true, removeRedundantAttributes: true, removeScriptTypeAttributes: true,
+    removeStyleLinkTypeAttributes: true, useShortDoctype: true, minifyCSS: true, minifyJS: true, sortAttributes: true,
+  });
+  writeFileSync(join(DIST, pagina), min);
+  console.log(`${pagina.padEnd(11)} preload ${est.length} módulos, ${ABERTURAS[pagina].length} arquivos de dados`);
 }
-// pedaços importados estaticamente pelo cidade.js (o three entre eles): o navegador os pede já, sem esperar o parse
-const entrada = readFileSync(join(DIST, 'cidade.js'), 'utf-8');
-const estaticos = [...new Set([...entrada.matchAll(/(?:^|[;}\s])import\s*(?:[^'"()]*?from\s*)?["'](\.\/js\/[^"']+)["']/g)].map((m) => m[1]))];
-const ABERTURA = ['data/predios.json', 'data/ruas.json', 'data/relevo.bin', 'data/entorno.json', ...MALHAS.map((m) => (comGz ? m + '.gz' : m))];
-const pre = [
-  ...estaticos.map((u) => `<link rel="modulepreload" href="${u}">`),
-  ...ABERTURA.map((u) => `<link rel="preload" href="${u}" as="fetch" crossorigin>`),
-].join('');
-html = html.replace('</head>', `${pre}${comGz ? '<script>window.BASEL_GZ=1</script>' : ''}</head>`);
-html = html.replace('</body>', `<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>\n</body>`);
-const min = await minify(html, {
-  collapseWhitespace: true, removeComments: true, removeRedundantAttributes: true, removeScriptTypeAttributes: true,
-  removeStyleLinkTypeAttributes: true, useShortDoctype: true, minifyCSS: true, minifyJS: true, sortAttributes: true,
-});
-writeFileSync(join(DIST, 'index.html'), min);
-console.log(`preload     ${estaticos.length} módulos, ${ABERTURA.length} arquivos de dados`);
 
 // ── 5. service worker: código no cache do commit, dados no cache pelo conteúdo ───────────────────────────────────
-const CODIGO = ['./', './index.html', ...[...CLASSICOS, 'cidade.js'].map((f) => `./${f}?v=${sha}`), ...estaticos];
+const CODIGO = ['./', './index.html', './mapa.html', ...[...CLASSICOS, ...PAGINAS.map(([, m]) => m)].map((f) => `./${f}?v=${sha}`), ...estaticos];
 let sw = readFileSync(join(ROOT, 'script/sw.js'), 'utf-8')
   .replace("const V = 'basel-dev';", `const V = 'basel-${sha}';`)
   .replace('const HASH = {};', `const HASH = ${JSON.stringify(HASH)};`)
