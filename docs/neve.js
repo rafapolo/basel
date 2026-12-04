@@ -5,7 +5,9 @@
 import * as THREE from 'three';
 import { TEMPO } from './nuvens.js';
 
-export const NEVE = { uNeve: { value: 0 } };
+// uNeveAgua: cota do Reno (cidade.js); abaixo dela não neva: com pouca neve, as manchas de ruído no leito do rio
+// apareciam através da água como placas verde-claras (2026-12-04)
+export const NEVE = { uNeve: { value: 0 }, uNeveAgua: { value: -1e4 } };
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // cobertura pela data (0..1): dia do ano, com o fim de dezembro valendo como antes de janeiro; fevereiro inteiro nevado,
 // derretendo na primeira semana de março
@@ -17,23 +19,22 @@ export function neveClima(data) {
 }
 
 const GLSL = `
-uniform float uNeve;
+uniform float uNeve, uNeveAgua;
+varying float vNeveY;
 float nvHs(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743); }
 float nvRu(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(nvHs(i), nvHs(i + vec2(1, 0)), f.x), mix(nvHs(i + vec2(0, 1)), nvHs(i + vec2(1, 1)), f.x), f.y); }`;
 // mancha: expressão GLSL (0..1) que tira neve (ex.: rua limpa); xz: posição no mundo para o ruído das bordas
 export function injetarNeve(s, { xz = 'vNeveXZ', tira = '0.0', forca = '1.0' } = {}) {
   Object.assign(s.uniforms, NEVE);
-  if (xz === 'vNeveXZ') {
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vNeveXZ;')
-      .replace('#include <project_vertex>', `#include <project_vertex>
+  s.vertexShader = s.vertexShader
+    .replace('#include <common>', `#include <common>\nvarying float vNeveY;${xz === 'vNeveXZ' ? '\nvarying vec2 vNeveXZ;' : ''}`)
+    .replace('#include <project_vertex>', `#include <project_vertex>
   { vec4 wN = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
     wN = instanceMatrix * wN;
   #endif
-    vNeveXZ = (modelMatrix * wN).xz; }`);
-  }
+    wN = modelMatrix * wN; vNeveY = wN.y;${xz === 'vNeveXZ' ? ' vNeveXZ = wN.xz;' : ''} }`);
   s.fragmentShader = s.fragmentShader
     .replace('#include <common>', `#include <common>\n${GLSL}${xz === 'vNeveXZ' ? '\nvarying vec2 vNeveXZ;' : ''}`)
     .replace('#include <emissivemap_fragment>', `
@@ -42,7 +43,7 @@ export function injetarNeve(s, { xz = 'vNeveXZ', tira = '0.0', forca = '1.0' } =
     float bord = nvRu(${xz} * 0.35) * 0.6 + nvRu(${xz} * 1.7) * 0.4;
     // mais neve quanto mais plana a face; as bordas da mancha seguem o ruído (telhado íngreme guarda menos)
     float nv = smoothstep(0.35, 0.75, upN + (bord - 0.5) * 0.35) * smoothstep(0.0, 0.6, uNeve * 1.25 - bord * 0.45);
-    nv *= (1.0 - clamp(${tira}, 0.0, 1.0)) * ${forca};
+    nv *= (1.0 - clamp(${tira}, 0.0, 1.0)) * ${forca} * step(uNeveAgua, vNeveY);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.92, 0.96) * (0.94 + 0.08 * bord), clamp(nv, 0.0, 1.0));
   }
 #include <emissivemap_fragment>`);

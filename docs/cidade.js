@@ -19,7 +19,7 @@ import { criarLocais } from './locais.js';
 import { criarFronteira } from './fronteira.js';
 import { decodifica, baixaBin } from './compacta.js';
 import { atualizarNuvens, TEMPO } from './nuvens.js';
-import { injetarNeve, atualizarNeve } from './neve.js';
+import { injetarNeve, atualizarNeve, NEVE } from './neve.js';
 import { criarRoche } from './roche.js';
 import { criarEntorno } from './entorno.js';
 import { ordenarPorBloco, permutar, malhasPorBloco, soltarAposSubir } from './blocos.js';
@@ -752,6 +752,7 @@ const ROCHE = q.get('roche') === '0' ? null : await criarRoche({ cena, U, recort
     m.customProgramCacheKey = () => `${chave}|neve`;
     m.needsUpdate = true;
   };
+  NEVE.uNeveAgua.value = AGUA.nivel + 0.05;
   comNeve(CH.malha.material, { xz: 'vChaoP', tira: '(texture2D(uRuasA, (vChaoP - uRuasRet.xy) * uRuasRet.zw).r * 0.85 + texture2D(uRuasA, (vChaoP - uRuasRet.xy) * uRuasRet.zw).b * 0.45) * uRuasOn' });
   cena.traverse((o) => { if ((o.isMesh || o.isInstancedMesh) && o !== CH.malha && !o.userData.semNeve) for (const m of [o.material].flat()) comNeve(m); });
 }
