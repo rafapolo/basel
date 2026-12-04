@@ -154,7 +154,9 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   function relevo(pos, cores) {
     for (let k = 0; k < pos.count; k++) {
       const d = dsig(pos.getX(k), pos.getZ(k));
-      if (d > 0) { pos.setY(k, Math.min(pos.getY(k), NIVEL - Math.min(0.7, 0.08 + 0.25 * d))); bed.toArray(cores, k * 3); }
+      // até 4 m no meio do rio (era 0,7 m): de longe, o corte oblíquo do reflexo (Reflector) perde precisão e o leito raso
+      // vazava para dentro do espelho d'água, em placas verdes no verão e brancas com neve, que mudavam ao mover e parar
+      if (d > 0) { pos.setY(k, Math.min(pos.getY(k), NIVEL - Math.min(4.0, 0.08 + 0.25 * d))); bed.toArray(cores, k * 3); }
       else if (pos.getY(k) < 2.4) terra.toArray(cores, k * 3);
     }
   }
@@ -410,7 +412,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     U.uRefl.value = reflexo ? 1 : 0;
     if (reflexo) {
       const pr = Math.min(renderer.getPixelRatio(), 1);
-      malha = new Reflector(geometria(), { textureWidth: Math.round(innerWidth * 0.5 * pr), textureHeight: Math.round(innerHeight * 0.5 * pr), clipBias: 0.003, shader: forma, multisample: 0 });
+      malha = new Reflector(geometria(), { textureWidth: Math.round(innerWidth * 0.5 * pr), textureHeight: Math.round(innerHeight * 0.5 * pr), clipBias: 0.01, shader: forma, multisample: 0 });
       mat = malha.material;
       Object.assign(mat.uniforms, U); // o Reflector clona os uniformes: volta aos compartilhados
       // a sombra já foi desenhada neste quadro; o desenho espelhado a reaproveita
