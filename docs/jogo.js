@@ -456,6 +456,7 @@ function passo(agora) {
     for (let p = 1; p <= passos; p++) {
       const px = xAnt + ((S.x - xAnt) * p) / passos + fx * 0.6, pz = zAnt + ((S.z - zAnt) * p) / passos + fz * 0.6;
       k += (window.vida?.atropela(px, pz, 0.75, fx, fz) || 0) + (C.fasnacht?.()?.derruba(px, pz, 0.75, fx, fz) || 0);
+      C.locais?.derruba?.(px, pz, 0.75, fx, fz); // bicicletas estacionadas (locais.js): tombam, sem frear a e-bike
     }
     if (k) {
       S.v *= 0.5; S.tremor = 0.25; S.derrubados = (S.derrubados || 0) + k; campainha();

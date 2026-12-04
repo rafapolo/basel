@@ -213,7 +213,8 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     ]);
     sol.castShadow = false; sol.visible = false;
     csm = new CSM({ camera, parent: cena, cascades: 3, maxFar: 1800, mode: 'practical', shadowMapSize: 2048, shadowBias: -0.0004,
-      lightDirection: new THREE.Vector3(-0.5, -1, -0.3).normalize(), lightIntensity: 3, lightNear: 1, lightFar: 4000, lightMargin: 500 });
+      lightDirection: new THREE.Vector3(-0.5, -1, -0.3).normalize(), lightIntensity: 3, lightNear: 1, lightFar: 12000, lightMargin: 1500 }); // far e margem folgados: com o sol baixo e a câmera alta,
+    // prédios fora da caixa da luz eram cortados e a cascata de longe mostrava a borda quadrada da sombra
     csm.fade = true;
     luzes = csm.lights;
     luzes.forEach((l, i) => { l.shadow.normalBias = 0.25 + i * 0.4; });
@@ -307,7 +308,7 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
       if (Math.abs(alcance - csm.maxFar) / csm.maxFar > 0.15) { csm.maxFar = alcance; csm.updateFrustums(); }
       csm.lightDirection.copy(dirLuz).negate(); luzes.forEach((l) => { l.color.copy(cor); l.intensity = intens; }); csm.update();
     }
-    else { sol.position.copy(sol.target.position).addScaledVector(dirLuz, 900); sol.color.copy(cor); sol.intensity = intens; }
+    else { sol.position.copy(sol.target.position).addScaledVector(dirLuz, 3000); sol.color.copy(cor); sol.intensity = intens; }
     hemi.color.copy(hemiDia.c).lerp(hemiNoite.c, n); hemi.groundColor.copy(hemiDia.g).lerp(hemiNoite.g, n);
     hemi.intensity = 0.35 + 0.8 * e.dia + 0.2 * n;
     // contraluz fraca do lado oposto ao sol (separa telhados e paredes na sombra), como na sim do tocador

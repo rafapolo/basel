@@ -127,7 +127,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   }
   corDaAgua();
   const rotulo = document.createElement('div');
-  rotulo.style.cssText = 'position:fixed;right:16px;bottom:14px;z-index:5;font:11px/1.2 Inter,system-ui,sans-serif;color:#6b5f48;pointer-events:none;text-shadow:0 0 3px #efe6d2';
+  rotulo.style.cssText = 'position:fixed;right:16px;bottom:30px;z-index:5;font:11px/1.2 Inter,system-ui,sans-serif;color:#6b5f48;pointer-events:none;text-shadow:0 0 3px #efe6d2';
   function pintaRotulo() {
     if (clima.temp == null && clima.turb == null) return;
     const f = (n, d = 1) => n.toFixed(d).replace('.', LANG === 'en' ? '.' : ',');

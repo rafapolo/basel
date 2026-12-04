@@ -410,7 +410,7 @@ carga?.etapa(0.92, t('fontes, postes e bancos…', 'fountains, lamps and benches
 const antesDetalhes = new Set(cena.children);
 if (q.get('detalhes') !== '0') await criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, leve, nivelAgua: () => AGUA.nivel, cotaPonte: MARC.cotaPonte });
 // Markthalle (letreiro) e as bicicletas estacionadas dela e da SBB (locais.js)
-if (q.get('detalhes') !== '0') criarLocais({ cena, altura, ceu, leve });
+const LOCAIS = q.get('detalhes') !== '0' ? criarLocais({ cena, altura, ceu, leve }) : null;
 // flores pela estação (flores.js): vasos nos fontanários, canteiros e gramados; ?flores=0 abre sem elas
 if (q.get('flores') !== '0' && q.get('detalhes') !== '0') await criarFlores({ cena, altura, ceu, leve }).catch(() => null);
 // muralha de antes de 1860 (muralha.js): liga e desliga no painel; abre desligada, ?muralha=1 abre com ela
@@ -715,8 +715,8 @@ function quadro(agora) {
   if (sol.castShadow) { // a sombra do modo leve acompanha a câmera, em passos de 8 m (sem tremer a cada quadro)
     // e cresce com a distância (2026-11-22): o quadrado fixo de 1,2 km ficava inteiro na tela vista do alto, um retângulo
     // escuro andando sobre a cidade. Em degraus de 25%, para não refazer a projeção a cada quadro
-    { const d = camera.position.distanceTo(controls.target), lado = Math.min(4000, Math.max(600, 600 * 1.25 ** Math.ceil(Math.log(Math.max(1, d * 1.1) / 600) / Math.log(1.25))));
-      const sc = sol.shadow.camera; if (sc.right !== lado) { sc.left = sc.bottom = -lado; sc.right = sc.top = lado; sc.far = 2000 + lado; sc.updateProjectionMatrix(); renderer.shadowMap.needsUpdate = true; } }
+    { const d = camera.position.distanceTo(controls.target), lado = Math.min(8000, Math.max(600, 600 * 1.25 ** Math.ceil(Math.log(Math.max(1, d * 1.1) / 600) / Math.log(1.25))));
+      const sc = sol.shadow.camera; if (sc.right !== lado) { sc.left = sc.bottom = -lado; sc.right = sc.top = lado; sc.far = 6000 + 2 * lado; sc.updateProjectionMatrix(); renderer.shadowMap.needsUpdate = true; } }
     const tx = Math.round(controls.target.x / 8) * 8, tz = Math.round(controls.target.z / 8) * 8;
     if (tx !== sol.target.position.x || tz !== sol.target.position.z) {
       const d = sol.position.clone().sub(sol.target.position);
@@ -841,7 +841,7 @@ window.cidade = {
   THREE, FACH, MARC, U, camera, renderer, arvores, centro, controls, lerCamera, porCamera, definirNoite, fecharFicha, abrirFicha,
   noite: () => ceu.estado().noite > 0.5, estat, VISTA_PFALZ, altura, ceu, cena, sairRua, rua: () => RUA.on, fasnacht: () => FAS, fasnachtSegunda: (a) => FAS_SEG(a),
   // para o modo jogo (jogo.js): plantas dos prédios, pontes e o Reno
-  posicoes, nTris: meta.n_tris, ruas, cotaPonta, cotaPonte: MARC.cotaPonte, nivelReno: AGUA.nivel, corrente: AGUA.corrente, relevo: R, ponte: MITTLERE,
+  posicoes, nTris: meta.n_tris, ruas, cotaPonta, cotaPonte: MARC.cotaPonte, nivelReno: AGUA.nivel, corrente: AGUA.corrente, locais: LOCAIS, relevo: R, ponte: MITTLERE,
 };
 await import('./tour.js');
 await import('./jogo.js');

@@ -111,5 +111,41 @@ export function criarLocais({ cena, altura, ceu, leve = false }) {
   for (let i = 0; i < n; i++) { const [x, z, a] = pos[leve ? i * 2 : i]; q.setFromAxisAngle(Y, a + Math.PI / 2 + Math.sin(i * 7.1) * 0.12); im.setMatrixAt(i, mt.compose(p.set(x, altura(x, z), z), q, um)); im.setColorAt(i, CORES[i % CORES.length]); }
   im.castShadow = !leve; im.receiveShadow = true; g.add(im);
   cena.add(g);
-  return { g, bicicletas: n };
+  // a e-bike (jogo.js) que encosta numa delas derruba a bicicleta, que tomba de lado em 0,4 s e puxa as vizinhas da
+  // fileira, uma atrás da outra (dominó, 90 ms cada); ficam no chão 25 s e voltam a ficar de pé
+  const caida = new Float64Array(n), base = [], lado = new Float32Array(n), X = new Float32Array(n), Z = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const [x, z, a] = pos[leve ? i * 2 : i]; X[i] = x; Z[i] = z; base.push({ a: a + Math.PI / 2 + Math.sin(i * 7.1) * 0.12, y: altura(x, z) }); }
+  const qT = new THREE.Quaternion(), F = new THREE.Vector3(0, 0, 1);
+  let raf = 0;
+  const anima = () => {
+    raf = 0; const agora = performance.now(); let segue = false;
+    for (let i = 0; i < n; i++) {
+      if (!caida[i]) continue;
+      const t = (agora - caida[i]) / 1000;
+      if (t < 0) { segue = true; continue; }
+      const k = t > 25 ? Math.max(0, 1 - (t - 25) / 0.6) : Math.min(1, t / 0.4), e = k * k * (3 - 2 * k);
+      q.setFromAxisAngle(Y, base[i].a); qT.setFromAxisAngle(F, lado[i] * e * 1.45); q.multiply(qT);
+      im.setMatrixAt(i, mt.compose(p.set(X[i], base[i].y + 0.04 * e, Z[i]), q, um));
+      if (t > 25.6) caida[i] = 0; else segue = true;
+    }
+    im.instanceMatrix.needsUpdate = true;
+    if (segue) raf = requestAnimationFrame(anima);
+  };
+  function derruba(x, z, r, fx, fz) {
+    let k = 0; const agora = performance.now();
+    for (let i = 0; i < n; i++) {
+      if (caida[i] || Math.hypot(X[i] - x, Z[i] - z) > r + 0.35) continue;
+      caida[i] = agora; k++;
+      // tomba para o lado para onde a e-bike empurra; as vizinhas, em cadeia pela fileira
+      const a = base[i].a, ladoX = Math.cos(a), ladoZ = -Math.sin(a); lado[i] = fx * ladoX + fz * ladoZ >= 0 ? -1 : 1;
+      for (let d = 1, j = i; d < 8; d++) {
+        const prox = [j - 1, j + 1].find((v) => v >= 0 && v < n && !caida[v] && Math.hypot(X[v] - X[j], Z[v] - Z[j]) < 1.6);
+        if (prox == null) break;
+        caida[prox] = agora + d * 90; lado[prox] = lado[i]; j = prox;
+      }
+    }
+    if (k && !raf) raf = requestAnimationFrame(anima);
+    return k;
+  }
+  return { g, bicicletas: n, derruba };
 }

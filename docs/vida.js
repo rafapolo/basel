@@ -599,6 +599,33 @@ uniform float uVidaT; uniform float uAnima;`)
       for (let j = 0; j < m && k < n; j++, k++) { const a = a0 + (TAU * j) / m, x = cx + Math.sin(a) * 0.6, z = cz + Math.cos(a) * 0.6; lugar(x, z, null, cx - x, cz - z, 1, 0.08, lim); }
     }
   }
+  // Claraplatz, a praça entre os trilhos e o prédio de escritórios do pavilhão octogonal: bêbados e junkies caídos no chão
+  // (deitados, tipo 5) e outros sentados no chão, encostados, com garrafas em volta; de dia e de noite
+  const CLARA = [[322, -397], [341.7, -401], [382.3, -417], [392, -407], [365.4, -392], [348.5, -386], [324, -384]];
+  const naClara = (x, z) => { let d = false; for (let i = 0, j = CLARA.length - 1; i < CLARA.length; j = i++) if ((CLARA[i][1] > z) !== (CLARA[j][1] > z) && x < ((CLARA[j][0] - CLARA[i][0]) * (z - CLARA[i][1])) / (CLARA[j][1] - CLARA[i][1]) + CLARA[i][0]) d = !d; return d; };
+  const GARRAFAS = [];
+  {
+    // longe dos trilhos (os bondes passam pelo meio da praça): pontos dos padrões de bonde a menos de 60 m
+    const TR = []; // segmentos [ax, az, bx, bz] dos padrões de bonde perto da praça
+    for (const pd of V.bondes.padroes) for (let i = 0; i + 3 < pd.c.length; i += 2) {
+      const ax = pd.c[i] / 10, az = pd.c[i + 1] / 10, bx = pd.c[i + 2] / 10, bz = pd.c[i + 3] / 10;
+      if (Math.hypot((ax + bx) / 2 - 355, (az + bz) / 2 + 395) < 120) TR.push([ax, az, bx, bz]);
+    }
+    const longeTrilho = (x, z) => TR.every(([ax, az, bx, bz]) => { const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)); return Math.hypot(ax + dx * k - x, az + dz * k - z) > 4.5; });
+    const sorteiaClara = () => { for (let t = 0; t < 200; t++) { const x = 320 + rnd() * 72, z = -418 + rnd() * 42; if (naClara(x, z) && longeTrilho(x, z)) return [x, z]; } return null; };
+    for (let k = 0; k < (leve ? 14 : 28); k++) {
+      const pt = sorteiaClara(); if (!pt) continue;
+      const [x, z] = pt, a = rnd() * TAU;
+      lugar(x, z, null, Math.sin(a), Math.cos(a), 5, 0, rnd() * 0.85);
+      for (let g = 0, ng = 1 + Math.floor(rnd() * 2); g < ng; g++) GARRAFAS.push([x + (rnd() - 0.5) * 2.2, z + (rnd() - 0.5) * 2.2, rnd() < 0.3]);
+    }
+    for (let k = 0; k < (leve ? 6 : 12); k++) {
+      const pt = sorteiaClara(); if (!pt) continue;
+      const [x, z] = pt, a = rnd() * TAU;
+      SENT.push([x, z, Math.sin(a), Math.cos(a), 2, rnd() * 0.85]);
+      GARRAFAS.push([x + Math.sin(a) * 0.7, z + Math.cos(a) * 0.7, rnd() < 0.5]);
+    }
+  }
   if (ponte) { // debruçados no parapeito da Mittlere, de frente para o rio (o mesmo quadro de marcos.js)
     const { A, B, larg } = ponte, L = Math.hypot(B[0] - A[0], B[1] - A[1]), ux = (B[0] - A[0]) / L, uz = (B[1] - A[1]) / L, nx = -uz, nz = ux;
     for (let sP = 18; sP < L - 18; sP += 3.2) for (const sg of [-1, 1]) {
@@ -627,6 +654,16 @@ uniform float uVidaT; uniform float uAnima;`)
     m.frustumCulled = false; m.receiveShadow = true; grupo.add(m); return m;
   })() : null;
   const yToalha = PIQ.map(([x, z]) => altura(x, z) + 0.03);
+  if (GARRAFAS.length) { // garrafas de cerveja e de destilado, em pé e tombadas, verdes e marrons
+    const m = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.04, 0.28, 6).translate(0, 0.14, 0), new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0.1 }), GARRAFAS.length);
+    const cG = new THREE.Color('#2f6b2a'), cM = new THREE.Color('#6b3c14'), o = new THREE.Object3D();
+    GARRAFAS.forEach(([x, z, verde], i) => {
+      const deitada = rnd() < 0.6;
+      o.position.set(x, altura(x, z) + (deitada ? 0.04 : 0.01), z); o.rotation.set(deitada ? Math.PI / 2 : 0, rnd() * TAU, 0, 'YXZ'); o.updateMatrix();
+      m.setMatrixAt(i, o.matrix); m.setColorAt(i, verde ? cG : cM);
+    });
+    m.castShadow = false; m.frustumCulled = false; grupo.add(m);
+  }
   for (let i = 0; i < nLug; i++) if (LUG.y[i] == null) LUG.y[i] = altura(LUG.x[i], LUG.z[i]) + 0.02;
   const ySent = SENT.map(([x, z]) => altura(x, z) + 0.02);
   function pintarParados() {
@@ -660,7 +697,7 @@ uniform float uVidaT; uniform float uAnima;`)
     if (!imPar) return 0;
     const m = parSalvo; let k = 0;
     for (let i = 0; i < nLug; i++) {
-      if (caidoP[i] > 0 || m[i * 16 + 15] !== 1) continue; // só quem está à vista
+      if (caidoP[i] > 0 || m[i * 16 + 15] !== 1 || LUG.tipo[i] === 5) continue; // só quem está à vista e de pé
       if (Math.hypot(LUG.x[i] - x, LUG.z[i] - z) < r) { caidoP[i] = CAIDO; caiPX[i] = fx; caiPZ[i] = fz; k++; algumCaidoP = true; }
     }
     return k;
@@ -678,6 +715,7 @@ uniform float uVidaT; uniform float uAnima;`)
       0.6 * lim(0.15 + 0.9 * f, 0, 1),                                         // parapeito da ponte
       0.5 * lim(0.1 + 0.9 * f, 0, 1),                                          // paradas de bonde
       dParque,                                                                 // famílias nos parques
+      0.9,                                                                     // caídos da Claraplatz: sempre lá
     ];
     // Rheinbord: tardes e começo de noite, sobretudo no verão
     const dRio = 0.5 * lim(f * 1.2, 0, 1) * suave(10, 15, h) * (1 - 0.7 * suave(21, 24, h)) * ESTACAO_RIO[S.estacao];
@@ -688,7 +726,8 @@ uniform float uVidaT; uniform float uAnima;`)
       let ult = -1;
       for (let i = 0; i < nLug; i++) {
         if (caidoP[i] > 0) { n++; ult = i; continue; } // no chão: caidosParados() cuida
-        if (LUG.lim[i] < dens[LUG.tipo[i]]) { matriz(imPar, i, LUG.x[i], LUG.y[i], LUG.z[i], LUG.hx[i], LUG.hz[i], LUG.larg[i], LUG.alt[i], LUG.larg[i]); n++; ult = i; }
+        if (LUG.tipo[i] === 5 && LUG.lim[i] < dens[5]) { matrizCaida(m, i, LUG.x[i], LUG.y[i], LUG.z[i], LUG.hx[i], LUG.hz[i], CAIDO / 2, LUG.larg[i], LUG.alt[i]); n++; ult = i; }
+        else if (LUG.lim[i] < dens[LUG.tipo[i]]) { matriz(imPar, i, LUG.x[i], LUG.y[i], LUG.z[i], LUG.hx[i], LUG.hz[i], LUG.larg[i], LUG.alt[i], LUG.larg[i]); n++; ult = i; }
         else m.fill(0, i * 16, i * 16 + 16);
       }
       imPar.count = ult + 1; parSalvo.set(imPar.instanceMatrix.array);
@@ -698,7 +737,7 @@ uniform float uVidaT; uniform float uAnima;`)
       const m = imSent.instanceMatrix.array;
       for (let i = 0; i < SENT.length; i++) {
         const [x, z, hx, hz] = SENT[i];
-        if (limSent[i] < (SENT[i][4] === 1 ? dParque : dRio)) { matriz(imSent, i, x, ySent[i], z, hx, hz, 1, altSent[i], 1); n++; }
+        if (limSent[i] < (SENT[i][4] === 1 ? dParque : SENT[i][4] === 2 ? 0.9 : dRio)) { matriz(imSent, i, x, ySent[i], z, hx, hz, 1, altSent[i], 1); n++; }
         else m.fill(0, i * 16, i * 16 + 16);
       }
       imSent.instanceMatrix.needsUpdate = true;
