@@ -1049,7 +1049,8 @@ uniform float uVidaT; uniform float uAnima;`)
       // saiu da água ou da zona de nado? confere 1 em 8 quadros por nadador (5000 polígonos por quadro custavam ~1 ms)
       if (s.vida <= 0 || ((i + quadroNad) % 8 === 0 && (!noNado(s.x, s.z) || !ehAgua(s.x, s.z)))) { lancar(s, i); if (s.vida <= 0) continue; }
       fluxo(s.x, s.z, fl);
-      s.x += fl.x * (1.1 + s.v * 0.5) * dt; s.z += fl.z * (1.1 + s.v * 0.5) * dt; s.vida -= dt;
+      const cr = (window.cidade?.corrente?.() ?? 1) * (1.1 + s.v * 0.5); // a correnteza do mês (agua.js): cheia em junho, mansa no inverno
+      s.x += fl.x * cr * dt; s.z += fl.z * cr * dt; s.vida -= dt;
       const y = nivelAgua() + 0.02 + Math.sin(S.relogio * 1.6 + s.ph) * 0.03;
       const dx = s.x - cx, dz = s.z - cz;
       if (cam && k < maxP && dx * dx + dz * dz < PERTO2) {

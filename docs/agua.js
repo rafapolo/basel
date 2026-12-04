@@ -97,6 +97,28 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
 
   // ---- cor pela temperatura e turbidez ----
   const clima = { ...reno.clima };
+  // o Reno ao longo do ano, para quando a data não é a de agora. Vazão: médias mensais de Basel-Rheinhalle, 1891–2020
+  // (BAFU, hydrodaten.admin.ch, estação 2289; média 1048 m³/s): regime nival, baixo no inverno e cheio em junho com o degelo
+  // dos Alpes. Temperatura: ciclo aproximado da água em Basel (6 °C em fevereiro, 22 °C em agosto). Turbidez: sobe com a
+  // vazão (o degelo e as chuvas de verão trazem sedimento; no inverno os lagos suíços deixam o Reno verde e claro)
+  const ANO = {
+    vazao: [784, 787, 864, 1045, 1295, 1532, 1452, 1252, 1052, 878, 820, 801],
+    temp: [6.4, 6.2, 7.8, 10.4, 13.9, 17.6, 20.6, 21.8, 19.4, 15.6, 11.4, 8.2],
+  };
+  const doMes = (serie, data) => { // interpola entre os meios dos meses
+    const [, m, d] = data.split('-').map(Number), f = m - 1 + (d - 15) / 30.5, i = Math.floor(f), k = f - i;
+    return serie[(i + 12) % 12] * (1 - k) + serie[(i + 13) % 12] * k;
+  };
+  const vivo = { ...clima }; // o que data.bs.ch disse (ou o instantâneo de reno.json)
+  let fatorCorrente = 1; // velocidade da correnteza em relação à média: ~ (Q / Qmédio)^0,4 (fórmula de regime, v ∝ Q^0,4)
+  function climaDoDia(e) {
+    const q = doMes(ANO.vazao, e.data);
+    fatorCorrente = (q / 1048) ** 0.4;
+    if (ceu.aoVivo) Object.assign(clima, vivo);
+    else Object.assign(clima, { temp: doMes(ANO.temp, e.data), turb: 2.5 + 14 * smooth(800, 1550, q) });
+    clima.vazao = q;
+    corDaAgua(); pintaRotulo(); if (mat) aplicaCores();
+  }
   const cRasa = new THREE.Color(), cFunda = new THREE.Color();
   function corDaAgua() {
     const k = smooth(2, 45, clima.turb ?? 6), f = smooth(4, 24, clima.temp ?? 11); // turvo → marrom-verde; quente → mais verde (algas)
@@ -109,7 +131,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   function pintaRotulo() {
     if (clima.temp == null && clima.turb == null) return;
     const f = (n, d = 1) => n.toFixed(d).replace('.', LANG === 'en' ? '.' : ',');
-    rotulo.textContent = `${t('Reno', 'Rhine', 'Rhein')}: ${clima.temp != null ? f(clima.temp) + ' °C' : ''}${clima.turb != null ? ` · ${f(clima.turb)} FNU` : ''} (data.bs.ch)`;
+    rotulo.textContent = `${t('Reno', 'Rhine', 'Rhein')}: ${clima.temp != null ? f(clima.temp) + ' °C' : ''}${clima.turb != null ? ` · ${f(clima.turb)} FNU` : ''}${clima.vazao ? ` · ~${Math.round(clima.vazao / 10) * 10} m³/s` : ''} (${ceu.aoVivo ? 'data.bs.ch' : t('média do mês', 'monthly mean', 'Monatsmittel')})`;
   }
   pintaRotulo(); document.body.appendChild(rotulo);
   // dados ao vivo; se falhar (offline), fica o instantâneo de reno.json
@@ -119,7 +141,8 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     fetch(`${base}/100323/records?limit=4&order_by=startzeitpunkt%20desc&select=startzeitpunkt,rus_w_o_ms_tr`).then((r) => r.json()),
   ]).then(([a, b]) => {
     const te = a.results.find((r) => r.rus_w_o_s3_te != null)?.rus_w_o_s3_te, tr = b.results.find((r) => r.rus_w_o_ms_tr != null)?.rus_w_o_ms_tr;
-    if (te != null) clima.temp = te; if (tr != null) clima.turb = tr;
+    if (te != null) vivo.temp = te; if (tr != null) vivo.turb = tr;
+    if (ceu.aoVivo) { if (te != null) clima.temp = te; if (tr != null) clima.turb = tr; }
     corDaAgua(); pintaRotulo(); if (mat) aplicaCores();
   }).catch(() => {});
 
@@ -269,7 +292,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   // ---- superfície ----
   let mat = null, malha = null, reflexo = false, aoMudarOff = null;
   const U = {
-    uTempo: { value: 0 }, uDist: { value: texDist }, uDim: { value: new THREE.Vector4(JX0, JZ0, JW, JH) },
+    uTempo: { value: 0 }, uDeriva: { value: 0 }, uDist: { value: texDist }, uDim: { value: new THREE.Vector4(JX0, JZ0, JW, JH) },
     uRasa: { value: cRasa }, uFunda: { value: cFunda }, uFluxo: { value: new THREE.Vector2(...FLUXO) },
     uSolDir: { value: new THREE.Vector3(0, 1, 0) }, uSolCor: { value: new THREE.Color(1, 1, 1) }, uSolI: { value: 1 },
     uZenite: { value: new THREE.Color(0.1, 0.2, 0.5) }, uHoriz: { value: new THREE.Color(0.5, 0.6, 0.7) },
@@ -277,7 +300,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     uFogCor: { value: new THREE.Color() }, uFogPerto: { value: 900 }, uFogLonge: { value: 2600 },
   };
   const COMUM = `
-    uniform float uTempo, uLuz, uNoite, uRefl, uSolI, uFogPerto, uFogLonge;
+    uniform float uTempo, uDeriva, uLuz, uNoite, uRefl, uSolI, uFogPerto, uFogLonge;
     uniform vec4 uDim; uniform vec2 uFluxo; uniform sampler2D uDist;
     uniform vec3 uRasa, uFunda, uSolDir, uSolCor, uZenite, uHoriz, uFogCor;`;
   const VERT = `
@@ -355,7 +378,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       corpo += uHoriz * 0.04;
       vec3 cor = mix(corpo, refl, fres) + brilho * fres * 1.2;
       // espuma: manchas que descem a corrente, coladas nas margens e nos pilares
-      vec2 pf = p * 0.8 - uFluxo * uTempo * 1.3;
+      vec2 pf = p * 0.8 - uFluxo * uDeriva * 1.3; // uDeriva: o tempo vezes a força da correnteza do mês
       float ru = vn(pf) * 0.6 + vn(pf * 2.3 + 7.0) * 0.4;
       float perto = 1.0 - smoothstep(0.2, 3.2, dPil + ru * 1.6);
       // rastro depois do pilar (a jusante): amostra a máscara rio acima
@@ -403,8 +426,8 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     mat.transparent = true; mat.depthWrite = false; mat.side = THREE.DoubleSide;
     malha.rotation.x = -Math.PI / 2; malha.position.y = NIVEL; malha.name = 'rio'; malha.renderOrder = 2;
     cena.add(malha);
-    aoMudarOff = ceu.aoMudar(sol);
-    sol(ceu.estado());
+    aoMudarOff = ceu.aoMudar((e) => { sol(e); climaDoDia(e); });
+    sol(ceu.estado()); climaDoDia(ceu.estado());
   }
 
   const lua = new THREE.Vector3(-0.35, 0.8, 0.45).normalize(), vTopo = new THREE.Vector3(0, 1, 0);
@@ -418,11 +441,13 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     const z = corDoCeu(vTopo, U.uSolDir.value, e.noite);
     U.uZenite.value.setRGB(z[0], z[1], z[2], THREE.LinearSRGBColorSpace);
   }
+  let tAnt = 0;
   function atualizar(agora) {
     if (!malha) return;
-    U.uTempo.value = agora / 1000;
+    const dt = tAnt ? Math.min(0.1, (agora - tAnt) / 1000) : 0; tAnt = agora;
+    U.uTempo.value = agora / 1000; U.uDeriva.value += dt * fatorCorrente;
     U.uHoriz.value.copy(cena.fog.color);
     U.uFogCor.value.copy(cena.fog.color); U.uFogPerto.value = cena.fog.near; U.uFogLonge.value = cena.fog.far;
   }
-  return { relevo, iniciar, atualizar, nivel: NIVEL, distancia: dsig, reno, clima, grupo, get malha() { return malha; } };
+  return { relevo, iniciar, atualizar, corrente: () => fatorCorrente, nivel: NIVEL, distancia: dsig, reno, clima, grupo, get malha() { return malha; } };
 }

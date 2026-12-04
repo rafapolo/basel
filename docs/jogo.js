@@ -30,19 +30,33 @@ function montarGrade() {
   hPonte = new Float32Array(G.nx * G.nz).fill(NaN);
   const p = C.posicoes, nt = C.nTris;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
-  for (let t = 0; t < nt; t++) {
-    a.fromArray(p, t * 9); b.fromArray(p, t * 9 + 3); c.fromArray(p, t * 9 + 6);
-    n.subVectors(b, a).cross(c.clone().sub(a));
-    if (Math.abs(n.y) < 0.35 * n.length()) continue; // só telhados e topos: a projeção deles é a planta do prédio
+  // passagens (túneis sob prédios, o Messeplatz): por célula, a superfície horizontal mais baixa do prédio (piso, ou o teto
+  // do vão) em decímetros; onde ela fica a mais de 2,4 m do chão e há outra por cima (o telhado), passa-se por baixo.
+  // O sentido da normal não serve: no LOD2 muitos telhados vêm com os vértices na ordem trocada
+  const baixo = new Uint16Array(G.nx * G.nz).fill(65535), cima = new Uint8Array(G.nx * G.nz);
+  const dm = (y) => Math.max(0, Math.min(65534, Math.round((y + 200) * 10)));
+  const varre = (d, fn) => {
     const x0 = Math.floor(Math.min(a.x, b.x, c.x) - G.x0), x1 = Math.ceil(Math.max(a.x, b.x, c.x) - G.x0);
     const z0 = Math.floor(Math.min(a.z, b.z, c.z) - G.z0), z1 = Math.ceil(Math.max(a.z, b.z, c.z) - G.z0);
-    const d = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
-    if (Math.abs(d) < 1e-6) continue;
     for (let j = Math.max(0, z0); j <= Math.min(G.nz - 1, z1); j++) for (let i = Math.max(0, x0); i <= Math.min(G.nx - 1, x1); i++) {
       const px = G.x0 + i + 0.5, pz = G.z0 + j + 0.5;
       const u = ((b.x - px) * (c.z - pz) - (c.x - px) * (b.z - pz)) / d, v = ((c.x - px) * (a.z - pz) - (a.x - px) * (c.z - pz)) / d;
-      if (u >= -0.02 && v >= -0.02 && u + v <= 1.04) ocup[j * G.nx + i] = 1;
+      if (u >= -0.02 && v >= -0.02 && u + v <= 1.04) fn(j * G.nx + i, a.y * u + b.y * v + c.y * (1 - u - v));
     }
+  };
+  for (let passe = 0; passe < 2; passe++) for (let t = 0; t < nt; t++) {
+    a.fromArray(p, t * 9); b.fromArray(p, t * 9 + 3); c.fromArray(p, t * 9 + 6);
+    n.subVectors(b, a).cross(c.clone().sub(a));
+    if (Math.abs(n.y) < 0.35 * n.length()) continue; // só telhados, pisos e tetos: a projeção deles é a planta do prédio
+    const d = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+    if (Math.abs(d) < 1e-6) continue;
+    if (passe === 0) varre(d, (q, y) => { ocup[q] = 1; const h = dm(y); if (h < baixo[q]) baixo[q] = h; });
+    else varre(d, (q, y) => { if (dm(y) > baixo[q] + 15) cima[q] = 1; });
+  }
+  for (let q = 0; q < ocup.length; q++) {
+    if (!cima[q]) continue;
+    const x = G.x0 + (q % G.nx) + 0.5, z = G.z0 + Math.floor(q / G.nx) + 0.5;
+    if (baixo[q] / 10 - 200 > altura(x, z) + 2.4) ocup[q] = 0;
   }
   // pontes: cada faixa do OSM com ponte vira uma tira de altura (reta entre as cabeceiras, como em cidade.js)
   for (const l of C.ruas.linhas) {
@@ -357,6 +371,14 @@ function pegarBoia() {
   if (!S.pergunta) return;
   if (!boia) { boia = criarBoia(); C.cena.add(boia); }
   S.pergunta = 0; S.nado = 1; S.v = 0.6; $('jogo-rio').hidden = true; campainha();
+  // alguns metros para dentro do rio: na beirada a máscara do rio ainda dava margem, a boia saía na hora e a pergunta
+  // voltava, em laço. Procura em frente e, se não der, em volta, um ponto com água a 4 m para todos os lados
+  const rio = (x, z) => window.vida?.ehAgua?.(x, z) ?? naAgua(x, z);
+  const fundo = (x, z) => rio(x, z) && [[4, 0], [-4, 0], [0, 4], [0, -4]].every(([dx, dz]) => rio(x + dx, z + dz));
+  achar: for (let d = 3; d <= 30; d += 1) for (let k = 0; k < 16; k++) {
+    const a = S.rumo + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (TAU / 16), x = S.x + Math.sin(a) * d, z = S.z + Math.cos(a) * d;
+    if (fundo(x, z)) { Object.assign(S, { x, z, rumo: a }); break achar; }
+  }
   mensagem(t('Tchibum! De boia no Reno', 'Splash! Floating down the Rhine', 'Platsch! Im Rhein'), t('A/D nada para os lados · W nada mais rápido · na margem, volta para a bici', 'A/D swim sideways · W swim faster · at the bank you get back on the bike', 'A/D seitwärts · W schneller · am Ufer zurück aufs Velo'), 3200);
 }
 function voltarDoRio() {
@@ -409,7 +431,7 @@ function passo(agora) {
   let nx = S.x + fx * S.v * dt, nz = S.z + fz * S.v * dt;
   if (S.nado) { // a corrente do Reno leva (~1,5–2,5 m/s); a pessoa só nada um pouco para os lados
     const fl = window.vida?.fluxo?.(S.x, S.z) ?? { x: 0, z: 0 };
-    nx += fl.x * 1.6 * dt; nz += fl.z * 1.6 * dt;
+    const cr = 1.6 * (C.corrente?.() ?? 1); nx += fl.x * cr * dt; nz += fl.z * cr * dt; // correnteza do mês (agua.js)
     const rio = (x, z) => window.vida?.ehAgua?.(x, z) ?? naAgua(x, z); // a máscara do rio: por baixo das pontes também é água
     if (!rio(nx + fx * 1.2, nz + fz * 1.2) && !rio(nx, nz)) { sairDaAgua(nx, nz); nx = S.x; nz = S.z; }
   } else if (!naAgua(S.x, S.z)) { S.secoX = S.x; S.secoZ = S.z; S.secoRumo = S.rumo; } // último chão firme (para voltar do Reno)
@@ -499,6 +521,9 @@ function passo(agora) {
     let dist = 6.5;
     for (let k = 1; k <= 8; k++) { const s = (k / 8) * 6.5; if (bloqueado(S.x - gx * s, S.z - gz * s)) { dist = Math.max(1.8, s - 1); break; } }
     camAlvo.set(S.x - gx * dist, yH + 2.4 + (6.5 - dist) * 0.25 + OLHO.pitch * 5, S.z - gz * dist);
+    // olhando de baixo (arrastar para baixo) a câmera ia para dentro do chão; cidade.js a empurrava de volta a 1,5 m depois
+    // do lookAt, e as duas brigavam a cada quadro: presa e tremendo. O mesmo piso aqui, antes de mirar
+    { const h = altura(camAlvo.x, camAlvo.z); camAlvo.y = Math.max(camAlvo.y, (Number.isFinite(h) ? Math.max(h, C.nivelReno) : C.nivelReno) + 1.55, piso(camAlvo.x, camAlvo.z).y + 1.55); }
     camera.position.lerp(camAlvo, 1 - Math.exp(-dt * (OLHO.arrasta ? 14 : S.nado ? 1.8 : 5))); // de boia, a câmera vem macia (a correnteza sacudia)
     olhar.set(S.x + gx * 3, yH + 1.2, S.z + gz * 3);
     olharS.lerp(olhar, 1 - Math.exp(-dt * (OLHO.arrasta ? 16 : S.nado ? 2.5 : 8)));
@@ -530,5 +555,14 @@ $('jogo-sair').addEventListener('click', parar);
 $('jogo-abrir').addEventListener('click', iniciar);
 // para a vista de rua (cidade.js): o ponto está fora de qualquer prédio, com folga de f metros? (monta a grade se preciso)
 const livreRua = (x, z, f = 1.5) => { if (!ocup) montarGrade(); for (const [dx, dz] of [[0, 0], [f, 0], [-f, 0], [0, f], [0, -f]]) if (bloqueado(x + dx, z + dz)) return false; return true; };
-window.jogo = { iniciar, parar, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua };
+// duplo clique no mapa durante a corrida: a bici salta para lá, virada no sentido do salto, e o relógio segue
+function levar(x, z) {
+  if (!ativo || S.morto || bloqueado(x, z) || naAgua(x, z)) return false;
+  const rumo = Math.hypot(x - S.x, z - S.z) > 1 ? Math.atan2(x - S.x, z - S.z) : S.rumo;
+  Object.assign(S, { x, z, rumo, v: 0, h: 0, vh: 0, nado: 0, pergunta: 0 });
+  S.y = piso(x, z).y; $('jogo-rio').hidden = true; if (boia) boia.visible = false;
+  OLHO.yaw = OLHO.pitch = 0;
+  return true;
+}
+window.jogo = { iniciar, parar, levar, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua };
 if (new URLSearchParams(location.search).get('jogo') === '1') iniciar();

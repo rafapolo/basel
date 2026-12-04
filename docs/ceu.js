@@ -186,13 +186,20 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
       vec3 corN = vec3(lumC * 1.9 + 0.12) * mix(vec3(1.0), vec3(0.62, 0.65, 0.7), smoothstep(0.3, 1.0, d) * (0.5 + 0.5 * uNuvBaixa)) + brilho;
       corN *= 1.0 - 0.5 * mapaNuv(cameraPosition.xz + dH * 1200.0).a; // onde o radar vê chuva: nuvem de chuva, cinza-chumbo
       retColor = mix(retColor, corN * noiteK, d * 0.94);
+      // o disco do sol onde ele está (e.dir): ~1,1° (o dobro do real, para se ver na tela) e um halo, atrás das nuvens; o
+      // disco do Preetham (0,5°) sumia no tone mapping e na bruma
+      float cs = dot(direction, vSunDirection), vis = (1.0 - d * 0.94) * (1.0 - m * 0.8) * (1.0 - a * 0.4);
+      float disco = smoothstep(0.99989, 0.99994, cs), halo = pow(max(cs, 0.0), 900.0) * 0.9 + pow(max(cs, 0.0), 60.0) * 0.12;
+      float baixo = smoothstep(0.0, 0.12, vSunDirection.y); // perto do horizonte, vermelho e mais fraco
+      vec3 corSol = mix(vec3(1.0, 0.45, 0.2), vec3(1.0, 0.95, 0.85), baixo);
+      retColor += corSol * (disco * mix(3.0, 12.0, baixo) + halo) * vis * (1.0 - uNoite) * smoothstep(-0.02, 0.01, vSunDirection.y);
     }
     retColor += uNoite * mix(vec3(${NOITE_H.join(',')}), vec3(${NOITE_Z.join(',')}), clamp(direction.y * 1.5, 0.0, 1.0));
     gl_FragColor = vec4( retColor, 1.0 );`);
   };
   cenaCeu.add(sky);
 
-  const dirLuz = new THREE.Vector3(), lua = new THREE.Vector3(-0.35, 0.8, 0.45).normalize(), luaCor = new THREE.Color(0x8fa6e6);
+  const vRoda = new THREE.Vector3(), dirLuz = new THREE.Vector3(), lua = new THREE.Vector3(-0.35, 0.8, 0.45).normalize(), luaCor = new THREE.Color(0x8fa6e6);
   const hemiDia = { c: new THREE.Color(0xfff6e4), g: new THREE.Color(0xb9a785) }, hemiNoite = { c: new THREE.Color(0x4a5a86), g: new THREE.Color(0x1d1a22) };
   const contra = new THREE.DirectionalLight(0xffffff, 0), corContra = new THREE.Color(0xffd9a8); cena.add(contra);
   let luzes = [sol], csm = null, composer = null, gtao = null, bloom = null, expo = 1, fundoOculto = false, csmPronto = false;
@@ -312,16 +319,24 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     su.uNoite.value = n;
     camera.getWorldDirection(vFrente); vFrente.y = 0; if (vFrente.lengthSq() < 1e-4) vFrente.set(0, 0, -1);
     vFrente.normalize(); vFrente.y = 0.03; vFrente.normalize();
-    const [fr, fg, fb] = corDoCeu(vFrente, e.dir, n);
+    // a névoa toma a cor do céu à frente, metade dela da média das quatro direções: olhando para o sol, o brilho em volta
+    // dele virava uma névoa branca que lavava a cidade inteira (2026-12-04); e um pouco mais escura que o céu, para os
+    // telhados de longe não sumirem
+    let [fr, fg, fb] = corDoCeu(vFrente, e.dir, n);
+    { let r = 0, g = 0, b = 0;
+      for (const [x, z] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { vRoda.set(x, 0.03, z).normalize(); const c = corDoCeu(vRoda, e.dir, n); r += c[0] / 4; g += c[1] / 4; b += c[2] / 4; }
+      fr = (fr + r) * 0.5 * 0.9; fg = (fg + g) * 0.5 * 0.92; fb = (fb + b) * 0.5 * 0.95; }
     cena.fog.color.setRGB(fr, fg, fb, THREE.LinearSRGBColorSpace);
     // névoa que acompanha a câmera (como na sim do tocador): de 900–2600 m fixos, a câmera alta (500–900 m) via a
     // cidade do outro lado do recorte já leitosa; o começo e o fim crescem com a distância da câmera ao centro
     const dc = camera.position.length();
-    cena.fog.near = Math.max(900, 300 + 0.9 * dc); cena.fog.far = cena.fog.near + 1700 + dc;
+    // (2026-12-04) mais longe e mais rala: olhando para o horizonte, sobretudo contra o sol, a cidade a 1–2 km sumia num
+    // branco leitoso que não parecia real
+    cena.fog.near = Math.max(1500, 600 + 1.0 * dc); cena.fog.far = cena.fog.near + 3200 + 1.5 * dc;
     if (fundo) fundo.copy(cena.fog.color);
 
     // exposição: mais aberta com o sol baixo e de noite, devagar (constante de ~1,2 s)
-    const alvoExpo = 0.62 + 0.55 * smooth(25, 0, e.altitudeGraus) + 0.55 * n;
+    const alvoExpo = 0.62 + 0.35 * smooth(25, 0, e.altitudeGraus) + 0.55 * n; // sol baixo: abria demais e estourava o céu e a névoa
     expo += (alvoExpo - expo) * (1 - Math.exp(-dt / 1.2));
     renderer.toneMappingExposure = expo;
     if (bloom) { bloom.strength = 0.75 * n; bloom.enabled = n > 0.03; }

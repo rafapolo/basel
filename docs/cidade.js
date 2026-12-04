@@ -13,7 +13,7 @@ import { criarChao, cotaPonta } from './chao.js';
 import { criarDetalhes } from './detalhes.js';
 import { criarMuralha } from './muralha.js';
 import { criarFlores } from './flores.js';
-import { criarFundo } from './fundo.js';
+import { criarFundo, mascaraPais } from './fundo.js';
 import { criarBarras } from './barras.js';
 import { criarLocais } from './locais.js';
 import { criarFronteira } from './fronteira.js';
@@ -68,7 +68,7 @@ const COR = {
 cena.background = COR.papel.clone();
 cena.fog = new THREE.Fog(COR.papel.clone(), 900, 2600);
 
-const camera = new THREE.PerspectiveCamera(42, 1, 1, 6000);
+const camera = new THREE.PerspectiveCamera(42, 1, 1, 12000); // 12 km: a névoa (ceu.js) vai até ~6 km da câmera
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
@@ -171,8 +171,10 @@ const ruasObj = new THREE.Group();
       const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
       const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1;
       const nx = (-dz / L) * larg / 2, nz = (dx / L) * larg / 2;
-      const ya = ponte ? hA + (hB - hA) * (i / (pts.length - 1)) + 0.6 : altura(ax, az) + eleva;
-      const yb = ponte ? hA + (hB - hA) * ((i + 1) / (pts.length - 1)) + 0.6 : altura(bx, bz) + eleva;
+      // na ponte, calçada 7 cm acima da pista: as duas na mesma cota brigavam pelo pixel (listras escuras ao girar)
+      const yp = 0.6 + (cc === cPe ? 0.07 : 0);
+      const ya = ponte ? hA + (hB - hA) * (i / (pts.length - 1)) + yp : altura(ax, az) + eleva;
+      const yb = ponte ? hA + (hB - hA) * ((i + 1) / (pts.length - 1)) + yp : altura(bx, bz) + eleva;
       pos.push(ax + nx, ya, az + nz, ax - nx, ya, az - nz, bx + nx, yb, bz + nz,
         ax - nx, ya, az - nz, bx - nx, yb, bz - nz, bx + nx, yb, bz + nz);
       for (let k = 0; k < 6; k++) cor.push(cc.r, cc.g, cc.b);
@@ -217,7 +219,7 @@ const ruasObj = new THREE.Group();
         }
       }
       const hA = cotaPonta(altura, ax, az, ax + ux * 4, az + uz * 4), hB = cotaPonta(altura, ax + dx, az + dz, ax + dx - ux * 4, az + dz - uz * 4);
-      const yTop = (s) => hA + (hB - hA) * (s / L) + 0.55; // 5 cm sob as faixas (0,6 m)
+      const yTop = (s) => hA + (hB - hA) * (s / L) + 0.45; // 15 cm sob as faixas (0,6 m): com 5 cm a laje piscava por cima delas de longe
       const P = (s, b, y) => [ax + ux * s + nx * b, y, az + uz * s + nz * b];
       const quad = (a, b, c, d) => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); for (let k = 0; k < 6; k++) cor.push(cConc.r, cConc.g, cConc.b); };
       const n = Math.max(1, Math.ceil((s1 - s0) / 8));
@@ -411,12 +413,12 @@ if (q.get('detalhes') !== '0') await criarDetalhes({ THREE, cena, renderer, U, a
 if (q.get('detalhes') !== '0') criarLocais({ cena, altura, ceu, leve });
 // flores pela estação (flores.js): vasos nos fontanários, canteiros e gramados; ?flores=0 abre sem elas
 if (q.get('flores') !== '0' && q.get('detalhes') !== '0') await criarFlores({ cena, altura, ceu, leve }).catch(() => null);
-// muralha de antes de 1860 (muralha.js): liga e desliga no painel; ?muralha=0 abre sem ela
+// muralha de antes de 1860 (muralha.js): liga e desliga no painel; abre desligada, ?muralha=1 abre com ela
 const MURALHA = await criarMuralha({ cena, altura, dentro: CH.dentro, ponte: MITTLERE }).catch((e) => { console.warn('muralha', e); return null; });
 if (MURALHA) {
   const cm = $('c-muralha');
   const ligaMuralha = (on) => { MURALHA.ligar(on); cm.checked = on; renderer.shadowMap.needsUpdate = true; };
-  ligaMuralha(q.get('muralha') !== '0');
+  ligaMuralha(q.get('muralha') === '1');
   cm.addEventListener('change', (e) => ligaMuralha(e.target.checked));
 } else $('c-muralha')?.closest('label')?.remove();
 // fronteiras: a nacional e a de Basel-Stadt (fronteira.js); ?fronteiras=0 abre sem elas
@@ -552,7 +554,8 @@ function sairRua(voo = true) {
   voarPara(alvo.clone().addScaledVector(f, -90).add(new THREE.Vector3(0, 80, 0)), alvo, 1100);
 }
 canvas.addEventListener('dblclick', (e) => {
-  if ((typeof window.tour?.ativo === 'function' && window.tour.ativo()) || window.jogo?.ativo()) return;
+  if (typeof window.tour?.ativo === 'function' && window.tour.ativo()) return;
+  const naBici = !!window.jogo?.ativo();
   const r = canvas.getBoundingClientRect();
   raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
   const chao = raio.intersectObject(CH.malha, true)[0], pr = raio.intersectObject(predios, true).find((h) => !OCULTOS.has(ids16[h.face.a]));
@@ -572,6 +575,7 @@ canvas.addEventListener('dblclick', (e) => {
     p = p.clone(); p.x += v.x * d1; p.z += v.y * d1;
   }
   e.preventDefault();
+  if (naBici) { if (window.jogo.levar(p.x, p.z)) marcarPouso(p.x, p.z); return; } // na e-bike: a bici vai até lá, sem descer a pé
   marcarPouso(p.x, p.z);
   entrarRua(p.x, p.z);
 });
@@ -731,8 +735,8 @@ function quadro(agora) {
 const camAnt = new Float32Array(16); let nQuadro = 0;
 renderer.shadowMap.autoUpdate = false;
 // entorno (entorno.js): o chão em volta e o Reno da fronteira alemã à francesa; a cidade não termina mais numa borda
-const ENTORNO = q.get('entorno') === '0' ? null : await criarEntorno({ cena }).catch(() => null);
-const FUNDO = criarFundo({ cena, dados: FRONTEIRA }); // chão escuro fora do quadrado, mais escuro fora da Suíça
+const ENTORNO = q.get('entorno') === '0' ? null : await criarEntorno({ cena, pais: mascaraPais(FRONTEIRA) }).catch(() => null);
+const FUNDO = criarFundo({ cena, dados: FRONTEIRA }); // chão escuro fora do quadrado, preto fora da Suíça
 let diaCeu = ceu.estado().dia; ceu.aoMudar((e) => { diaCeu = e.dia; });
 // torres da Roche (roche.js)
 const ROCHE = q.get('roche') === '0' ? null : await criarRoche({ cena, U, recorte: (() => { const T = meta.terreno, L = (T.nvlado ?? 2048) * T.passo; return { x0: T.x0 + 0.3, x1: T.x0 + L - 0.3, z0: T.z0 + 0.3, z1: T.z0 + L - 0.3, y: 8 }; })() }); // buraco do tamanho do relevo fino (chao.py), não do relevo de 5 m
@@ -837,7 +841,7 @@ window.cidade = {
   THREE, FACH, MARC, U, camera, renderer, arvores, centro, controls, lerCamera, porCamera, definirNoite, fecharFicha, abrirFicha,
   noite: () => ceu.estado().noite > 0.5, estat, VISTA_PFALZ, altura, ceu, cena, sairRua, rua: () => RUA.on, fasnacht: () => FAS, fasnachtSegunda: (a) => FAS_SEG(a),
   // para o modo jogo (jogo.js): plantas dos prédios, pontes e o Reno
-  posicoes, nTris: meta.n_tris, ruas, cotaPonta, cotaPonte: MARC.cotaPonte, nivelReno: AGUA.nivel, relevo: R, ponte: MITTLERE,
+  posicoes, nTris: meta.n_tris, ruas, cotaPonta, cotaPonte: MARC.cotaPonte, nivelReno: AGUA.nivel, corrente: AGUA.corrente, relevo: R, ponte: MITTLERE,
 };
 await import('./tour.js');
 await import('./jogo.js');

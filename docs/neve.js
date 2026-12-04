@@ -7,12 +7,13 @@ import { TEMPO } from './nuvens.js';
 
 export const NEVE = { uNeve: { value: 0 } };
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-// cobertura pela data (0..1): dia do ano, com o fim de dezembro valendo como antes de janeiro
+// cobertura pela data (0..1): dia do ano, com o fim de dezembro valendo como antes de janeiro; fevereiro inteiro nevado,
+// derretendo na primeira semana de março
 export function neveClima(data) {
   const [a, m, d] = data.split('-').map(Number);
   let doy = Math.round((Date.UTC(a, m - 1, d) - Date.UTC(a, 0, 0)) / 86400000);
   if (doy > 340) doy -= 365;
-  return ss(-14, 4, doy) * (1 - ss(32, 52, doy));
+  return ss(-14, 4, doy) * (1 - ss(59, 67, doy));
 }
 
 const GLSL = `

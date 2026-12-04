@@ -1,7 +1,22 @@
 // Fundo (2026-11-21): fora do quadrado da cidade não há dados; o chão vira um campo verde variado (prados, lavouras,
 // matas), abaixo de tudo, que escurece com a hora; fora do país (Alemanha e França, pelo polígono da swisstopo em
-// fronteira.json) o mesmo campo, mais escuro.
+// fronteira.json) tudo preto (2026-12-04).
 import * as THREE from 'three';
+
+// máscara do país (1 dentro da Suíça, 0 fora), com borda macia de ~40 m; a mesma para o chão daqui e o Reno de fora
+// (entorno.js). Sem o polígono, null. uv: u = (x + J) / 2J, v = (z + J) / 2J
+let MASC = null;
+export function mascaraPais(dados) {
+  if (MASC || !dados?.pais) return MASC;
+  const J = dados.janela ?? 20000, N = 2048, cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const m = cv.getContext('2d'); m.fillStyle = '#000'; m.fillRect(0, 0, N, N);
+  m.filter = 'blur(2px)'; m.fillStyle = '#fff';
+  for (const a of dados.pais) { m.beginPath(); for (let i = 0; i < a.length; i += 2) { const u = ((a[i] + J) / (2 * J)) * N, v = ((a[i + 1] + J) / (2 * J)) * N; i ? m.lineTo(u, v) : m.moveTo(u, v); } m.closePath(); m.fill(); }
+  const tex = new THREE.CanvasTexture(cv); tex.flipY = false; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  MASC = { tex, J };
+  return MASC;
+}
+export const GLSL_PAIS = (J) => `uniform sampler2D uPais; float pais(vec2 xz) { return texture2D(uPais, (xz + ${J.toFixed(1)}) / ${(2 * J).toFixed(1)}).r; }`;
 
 // a cor do campo vem da textura; o material só escurece com a hora (dia 1 → noite ~0,1)
 const DIA = new THREE.Color('#e2e2d6'), NOITE = new THREE.Color('#1a1d26');
@@ -22,19 +37,20 @@ export function criarFundo({ cena, dados, y = -6 }) {
     g.globalAlpha = 0.28; g.fillStyle = rnd() < 0.5 ? '#4e6c38' : '#456334'; g.beginPath(); g.ellipse(x, z, r, r * (0.5 + rnd()), rnd() * 3, 0, Math.PI * 2); g.fill();
   }
   g.globalAlpha = 1;
-  // fora da Suíça: o mesmo campo, mais escuro
-  if (dados?.pais) {
-    const masc = document.createElement('canvas'); masc.width = masc.height = N; const m = masc.getContext('2d');
-    m.fillStyle = 'rgba(0,0,0,0.22)'; m.fillRect(0, 0, N, N); // um pouco mais escuro só (a 50% e com borda dura, na névoa parecia a sombra de uma nuvem enorme) m.globalCompositeOperation = 'destination-out'; m.fillStyle = '#000';
-    for (const a of dados.pais) { m.beginPath(); for (let i = 0; i < a.length; i += 2) { const u = ((a[i] + J) / (2 * J)) * N, v = ((a[i + 1] + J) / (2 * J)) * N; i ? m.lineTo(u, v) : m.moveTo(u, v); } m.closePath(); m.fill(); }
-    g.filter = 'blur(6px)'; g.drawImage(masc, 0, 0); g.filter = 'none'; // borda macia (~120 m)
-  }
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   // plano no xz: u segue +x e v segue +z (a mesma convenção do canvas acima)
   const geo = new THREE.PlaneGeometry(2 * J, 2 * J).rotateX(-Math.PI / 2);
   const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
   const mat = new THREE.MeshBasicMaterial({ map: tex, color: DIA.clone(), fog: true }); // com névoa: o campo some no horizonte como a cidade
   mat.userData.semNeve = true;
+  const P = mascaraPais(dados);
+  if (P) mat.onBeforeCompile = (sh) => { // antes da névoa: preto junto da fronteira, que some na bruma do horizonte (sem ela,
+    // uma faixa preta e dura recortada contra o céu claro)
+    sh.uniforms.uPais = { value: P.tex };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vFundoP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFundoP = (modelMatrix * vec4(position, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vFundoP;\n${GLSL_PAIS(P.J)}`)
+      .replace('#include <fog_fragment>', '  gl_FragColor.rgb *= pais(vFundoP);\n#include <fog_fragment>');
+  };
   const chao = new THREE.Mesh(geo, mat); chao.position.y = y; chao.renderOrder = -1; chao.name = 'fundo';
   cena.add(chao);
   const c = new THREE.Color();
