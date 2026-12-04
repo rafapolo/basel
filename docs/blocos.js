@@ -46,3 +46,45 @@ export function malhasPorBloco(THREE, geo, material, faixas, pos, nome) {
 
 // libera a cópia em JS de um atributo depois de subir para a GPU (cores, atributos das fachadas: ~120 MB nos prédios)
 export function soltarAposSubir(...attrs) { for (const a of attrs) a.onUpload(function () { this.array = null; }); }
+
+// ---- instâncias por célula, com corte por distância (2026-12-04) ----
+// Uma InstancedMesh com objetos espalhados pela cidade inteira (bancos, postes, bicicletários…) tem a esfera envolvente do
+// tamanho da cidade: o three nunca a descarta e desenha os milhares de cópias em todo passe, mesmo as que viram menos de um
+// pixel a 1 km. Aqui ela vira uma peça por célula de `lado` metros, cada uma com a própria esfera (o frustum descarta) e
+// escondida além de `dist` metros da câmera (atualizarLOD, no laço). Devolve um Group que faz as vezes da malha original
+// (.visible, .material, .name); a geometria e o material são os mesmos (compartilhados na GPU).
+const LOD_ITENS = [];
+export function fatiarInstancias(THREE, im, lado = 120, dist = 400) {
+  const n = im.count, m4 = new THREE.Matrix4(), v = new THREE.Vector3(), cel = new Map();
+  for (let i = 0; i < n; i++) {
+    im.getMatrixAt(i, m4); v.setFromMatrixPosition(m4);
+    const k = `${Math.floor(v.x / lado)},${Math.floor(v.z / lado)}`;
+    if (!cel.has(k)) cel.set(k, []); cel.get(k).push(i);
+  }
+  const g = new THREE.Group(); g.name = im.name; g.material = im.material; g.userData = im.userData;
+  const c = new THREE.Color();
+  for (const ids of cel.values()) {
+    const p = new THREE.InstancedMesh(im.geometry, im.material, ids.length);
+    ids.forEach((i, j) => { im.getMatrixAt(i, m4); p.setMatrixAt(j, m4); if (im.instanceColor) { im.getColorAt(i, c); p.setColorAt(j, c); } });
+    p.castShadow = im.castShadow; p.receiveShadow = im.receiveShadow; p.customDepthMaterial = im.customDepthMaterial;
+    p.renderOrder = im.renderOrder; p.name = im.name; p.matrixAutoUpdate = false;
+    p.computeBoundingSphere(); p.frustumCulled = true; p.userData.lodDist = dist;
+    g.add(p); LOD_ITENS.push(p);
+  }
+  im.dispose?.();
+  return g;
+}
+// liga e desliga as peças pela distância da câmera à esfera de cada uma; só quando a câmera anda 10 m (ou a cada 0,5 s)
+const camAntLOD = { x: 1e9, y: 0, z: 0, t: 0 };
+export function atualizarLOD(camera, agora = performance.now()) {
+  const p = camera.position, dx = p.x - camAntLOD.x, dy = p.y - camAntLOD.y, dz = p.z - camAntLOD.z;
+  if (dx * dx + dy * dy + dz * dz < 100 && agora - camAntLOD.t < 500) return false;
+  camAntLOD.x = p.x; camAntLOD.y = p.y; camAntLOD.z = p.z; camAntLOD.t = agora;
+  let mudou = false;
+  for (const m of LOD_ITENS) {
+    const s = m.boundingSphere, ex = s.center.x - p.x, ey = s.center.y - p.y, ez = s.center.z - p.z;
+    const vis = Math.sqrt(ex * ex + ey * ey + ez * ez) - s.radius < m.userData.lodDist;
+    if (m.visible !== vis) { m.visible = vis; mudou = true; }
+  }
+  return mudou;
+}

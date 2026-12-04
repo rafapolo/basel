@@ -15,6 +15,7 @@ Rodada 2: deixar a cidade mais real. As tarefas 01–10 estão em [`done/`](done
 | 19 | [Gente e movimento](done/19-vida.md) | 15 | feita em 2026-11-18 (`docs/vida.js`, `docs/ambiente-som.js`, GTFS estático) |
 | 20 | [Cidade inteira e peso](20-escala-e-peso.md) | 11, 12 | aberta |
 | 21 | [Comparar com a cidade real](done/21-referencia-visual.md) | — | feita em 2026-11-18 (`?cam=`, `script/capturas.py`, `design/comparacao/`) |
+| 23 | [Realismo a partir do Street View](23-streetview-realismo.md) | 21 | aberta: chão, gente, Rathaus e Reno feitos; fachadas, bonde e mobiliário por fazer |
 
 Sugestão de ordem: 21 (capturas do "antes") → 13 → 11 → 12 → 14 → 15 → 16 → 18 → 17 → 19 → 20.
 

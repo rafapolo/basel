@@ -7,6 +7,7 @@ import { desenharStab } from './baselstab.js';
 // Modo leve (`ceu.leve`): sem sombras, sem poça de luz, menos postes e menos gotas.
 // criarDetalhes({ THREE, cena, renderer, camera, U, altura, ceu, P, nivelAgua, leve, base }) -> { grupo, estat, ... }
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { fatiarInstancias } from './blocos.js';
 
 export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, nivelAgua, cotaPonte = () => null, leve = false, base = 'data/' }) {
   const D = await fetch(base + 'detalhes.json').then((r) => r.json());
@@ -61,7 +62,9 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
 
   const q = new THREE.Quaternion(), e = new THREE.Vector3(), esc = new THREE.Vector3(), m4 = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0);
   // itens: [{ x, y, z, r (rotação em Y), s (escala) ou sx, sy, sz, cor }]
-  function instanciar(nome, geo, mat, itens, { sombra = false, recebe = true, cores = false } = {}) {
+  // dist: além disso (m) da câmera a peça some; fatiar: false para quem tem atributo por instância na geometria (letreiros)
+  const DIST = { postes: 700, 'lampadas-parede': 350, 'pocas-de-luz': 500, bancos: 300, lixeiras: 250, 'bicicletario-arcos': 350, 'bicicletario-tetos': 500, 'bicicletario-pilares': 400, fontanarios: 600, 'fontanarios-agua': 400, toldos: 600, mesas: 450, 'guarda-sois': 600, 'bandeiras-mastros': 600, bandeiras: 600 };
+  function instanciar(nome, geo, mat, itens, { sombra = false, recebe = true, cores = false, fatiar = true } = {}) {
     if (!itens.length) return null;
     const im = new THREE.InstancedMesh(geo, mat, itens.length);
     itens.forEach((it, i) => {
@@ -75,7 +78,9 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
     im.castShadow = sombra && !leve; im.receiveShadow = recebe && !leve;
     if (im.castShadow) im.customDepthMaterial = profundidade();
     im.frustumCulled = false; im.name = nome;
-    grupo.add(im); estat.instancias += itens.length; estat.malhas++;
+    estat.instancias += itens.length; estat.malhas++;
+    if (fatiar && DIST[nome]) { const g = fatiarInstancias(THREE, im, 120, DIST[nome]); grupo.add(g); return g; }
+    grupo.add(im);
     return im;
   }
   // na Mittlere Brücke o chão é o tabuleiro (marcos.js), não o leito do rio: os postes do parapeito ficavam na água
@@ -284,7 +289,7 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
     };
     mat.customProgramCacheKey = () => 'det-letreiro';
     const itens = D.letreiros.map(([x, z, a, cat, bid]) => ({ x, z, y: altura(x, z), r: a }));
-    const im = instanciar('letreiros', gs, mat, itens, { sombra: false });
+    const im = instanciar('letreiros', gs, mat, itens, { sombra: false, fatiar: false });
     if (im) gs.setAttribute('iCat', new THREE.InstancedBufferAttribute(Float32Array.from(D.letreiros, (l) => l[3]), 1));
   }
 

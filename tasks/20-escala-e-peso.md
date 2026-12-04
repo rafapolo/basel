@@ -60,3 +60,18 @@ Pendente: Basel-Stadt inteiro em tiles, KTX2 (a ortofoto num canvas de 4096 px c
 - Relevo fino: grade 4097² a 0,6 m, centrada no meio do recorte.
 - Os marcos são achados pelo EGID, e não mais pelo índice.
 - O OSM é baixado por `script/baixa_osm.py`, com a caixa do recorte.
+
+## Abertura progressiva, como no Google Earth (2026-12-04)
+
+- Feito, etapa 1: `docs/previa.js` desenha em ~2 s uma cidade leve (relevo de 5 m, foto aérea geral, cada prédio em
+  bloco de `data/caixas.bin`, 340 KB, gerado por `script/caixas.py`) enquanto as malhas finas (21 MB) baixam; some e
+  solta o contexto WebGL quando a cidade completa entra.
+- Feito, etapa 2a/2b: blocos de 300 m a mais de 1,5 km da câmera desenham as caixas em vez do LOD2 com fachadas
+  (`trocarLOD` em `cidade.js`); bancos, postes, bicicletários, fontes, toldos e bandeiras viraram peças por célula de
+  120 m com corte por distância (`fatiarInstancias`/`atualizarLOD` em `blocos.js`); gente, carros, flores e bicicletas
+  estacionadas somem com a câmera a mais de 700 m do alvo. Na vista de abertura: 22,8 → 15,7 milhões de triângulos por
+  quadro (todos os passes), medido no Chromium headless com swiftshader.
+- Aberto, etapa 2c: baixar prédios e relevo fino por bloco, só perto da câmera. É o que reduz de fato a memória e o
+  download; exige que `fachadas.js`, `marcos.js` e `jogo.js` trabalhem com prédios parciais (hoje leem todos os
+  triângulos de uma vez). Também: relevo fino de longe trocado pelo de 5 m, e meio-fio, trilhos e gramados (malhas da
+  cidade inteira) divididos por bloco.

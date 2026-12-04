@@ -23,7 +23,7 @@ import { atualizarNuvens, TEMPO } from './nuvens.js';
 import { injetarNeve, atualizarNeve, NEVE } from './neve.js';
 import { criarRoche } from './roche.js';
 import { criarEntorno } from './entorno.js';
-import { ordenarPorBloco, permutar, malhasPorBloco, soltarAposSubir } from './blocos.js';
+import { ordenarPorBloco, permutar, malhasPorBloco, soltarAposSubir, atualizarLOD } from './blocos.js';
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
@@ -31,6 +31,7 @@ const q = new URLSearchParams(location.search);
 const carga = window.carga;
 carga?.etapa(0.03, t('baixando os dados…', 'downloading the data…', 'Daten werden geladen…'));
 let binTerreno = baixaBin('data/terreno.v2.bin'); // em paralelo com os prédios: a barra da abertura conta os dois
+const binCaixas = fetch('data/caixas.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null); // prédios em bloco: os de longe (abaixo)
 let [meta, ruas, bin, rel, RETOQUES, FRONTEIRA] = await Promise.all([
   fetch('data/predios.json').then((r) => r.json()),
   fetch('data/ruas.json').then((r) => r.json()),
@@ -403,6 +404,72 @@ arvores = q.get('arvores') === '0' ? null : await criarArvores({ THREE, cena, ca
 carga?.etapa(0.88, t('o Münster, o Rathaus e as pontes…', 'the Münster, the Rathaus and the bridges…', 'Münster, Rathaus und Brücken…'));
 const MARC = criarMarcos({ renderer, cena, meta, posicoes, ids16, altura, nivelReno: NIVEL_RENO, U });
 const OCULTOS = MARC.esconde(geo);
+// ---- prédios de longe em bloco (etapa 2 da abertura rápida, 2026-12-04): cada bloco de 300 m mais longe que LONGE_DET da
+// câmera troca o LOD2 com fachadas (o grosso dos triângulos e do custo de sombra) pela caixa do prédio (caixas.bin,
+// script/caixas.py): a planta extrudada até o telhado, nas mesmas cores de colorir(). Perto, o detalhe volta
+const LONGE_DET = 1500; // m até a borda do bloco; a névoa (ceu.js) começa por volta daí
+const caixasPorBloco = [];
+{
+  const blocoDe = new Int32Array(P.length).fill(-1);
+  BLOCOS.forEach(([t0, n], b) => { for (let t = t0; t < t0 + n; t++) blocoDe[ids16[t * 3]] = b; });
+  const bc = await binCaixas;
+  if (bc) {
+    const parede = ['#e6d6b8', '#dcc59c', '#e8dccb', '#d7c7a6', '#d2c8b6', '#e2c7a2', '#d9b9a6', '#c9ccbb', '#d8b07e', '#c99f93', '#b9c1b2', '#ece3d2'].map((c) => new THREE.Color(c));
+    const telhas = ['#9c4f35', '#8e4a33', '#a85d3d', '#7f4636', '#6e5a4e'].map((c) => new THREE.Color(c)), cinza = new THREE.Color('#8c8578');
+    const porB = BLOCOS.map(() => ({ pos: [], cor: [], idx: [] }));
+    const dv = new DataView(bc), n = dv.getUint32(0, true), v2 = [];
+    let o = 4;
+    for (let a = 0; a < n; a++) {
+      const id = dv.getUint16(o, true), y0 = dv.getInt16(o + 2, true) / 16, y1 = dv.getInt16(o + 4, true) / 16, np = dv.getUint16(o + 6, true); o += 8;
+      v2.length = 0; for (let k = 0; k < np; k++, o += 4) v2.push(new THREE.Vector2(dv.getInt16(o, true) / 16, dv.getInt16(o + 2, true) / 16));
+      const b = blocoDe[id]; if (b < 0 || OCULTOS.has(id)) continue;
+      const B = porB[b], h = hash(id), p = P[id];
+      const cp = p.cor ? new THREE.Color(p.cor) : parede[Math.floor(h * parede.length)];
+      const ct = p.telha ? new THREE.Color(p.telha) : (p.ano ?? 0) > 1945 ? cinza : telhas[Math.floor(h * telhas.length)];
+      for (let k = 0; k < np; k++) {
+        const A = v2[k], C = v2[(k + 1) % np], i0 = B.pos.length / 3;
+        B.pos.push(A.x, y0, A.y, C.x, y0, C.y, C.x, y1, C.y, A.x, y1, A.y);
+        for (let r = 0; r < 4; r++) B.cor.push(cp.r, cp.g, cp.b);
+        B.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0, i0 + 2, i0 + 1, i0, i0 + 3, i0 + 2);
+      }
+      const i0 = B.pos.length / 3;
+      for (const q of v2) { B.pos.push(q.x, y1, q.y); B.cor.push(ct.r, ct.g, ct.b); }
+      for (const [a0, a1, a2] of THREE.ShapeUtils.triangulateShape(v2, [])) B.idx.push(i0 + a0, i0 + a2, i0 + a1, i0 + a0, i0 + a1, i0 + a2);
+    }
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    porB.forEach((B, b) => {
+      if (!B.idx.length) { caixasPorBloco.push(null); return; }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setIndex(B.idx);
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, mat); m.name = 'prédios em bloco'; m.matrixAutoUpdate = false; m.visible = false; m.receiveShadow = true;
+      cena.add(m); caixasPorBloco.push(m);
+    });
+  }
+}
+// o que se mexe ou muda com a data (gente, carros, bicicletas, flores) não dá para fatiar por célula: some inteiro quando a
+// câmera está longe do alvo (a 700 m uma pessoa tem menos de 2 px); os bondes ficam
+let zoomAnt = -1;
+function zoomLOD() {
+  const d = camera.position.distanceTo(controls.target), perto = d < 700;
+  if (perto === zoomAnt) return; zoomAnt = perto;
+  for (const nome of ['vida', 'flores', 'locais']) {
+    const g = cena.getObjectByName(nome); if (!g) continue;
+    for (const o of g.children) if (o.isInstancedMesh && o.name !== 'bondes') o.visible = perto;
+  }
+  renderer.shadowMap.needsUpdate = true;
+}
+// troca por distância: no laço, quando a câmera anda (ou a cada 0,5 s)
+const vB = new THREE.Vector3(), camLOD = new THREE.Vector3(1e9, 0, 0); let tLOD = 0;
+function trocarLOD(agora) {
+  if (!caixasPorBloco.length || (camera.position.distanceToSquared(camLOD) < 400 && agora - tLOD < 500)) return;
+  camLOD.copy(camera.position); tLOD = agora;
+  const det = predios.children;
+  for (let b = 0; b < det.length; b++) {
+    const s = det[b].geometry.boundingSphere, perto = camera.position.distanceTo(vB.copy(s.center)) - s.radius < LONGE_DET;
+    if (det[b].visible !== perto) { det[b].visible = perto; if (caixasPorBloco[b]) caixasPorBloco[b].visible = !perto; renderer.shadowMap.needsUpdate = true; }
+  }
+}
 soltarAposSubir(geo.attributes.color, geo.attributes.pid, geo.attributes.fa, geo.attributes.fb); // a GPU guarda; o JS não relê
 
 AGUA.iniciar({ leve }); // superfície do Reno, depois do céu (usa o sol e a névoa dele)
@@ -673,6 +740,7 @@ function quadro(agora) {
   requestAnimationFrame(quadro);
   const dtq = agora - (tQuadro || agora);
   andarRua(Math.min(0.05, dtq / 1000)); tQuadro = agora;
+  trocarLOD(agora); if (atualizarLOD(camera, agora)) renderer.shadowMap.needsUpdate = true; zoomLOD();
   adaptarResolucao(dtq, agora);
   if (!(typeof window.tour?.ativo === "function" && window.tour.ativo()) && !window.jogo?.ativo()) controls.update();
   // nunca abaixo do chão nem dentro do Reno: a câmera fica ao menos 1,5 m acima do relevo (ou da água)
