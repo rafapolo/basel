@@ -58,7 +58,8 @@ export function injetarSombra(s, xz) {
     reflectedLight.indirectDiffuse *= 1.0 - 0.18 * sn; }`);
 }
 
-let ultimo = null, buscado = false;
+let ultimo = null, buscado = false, diaNuv = '';
+const NUVD = { cob: 0.5, baixa: 0.3, media: 0.2, alta: 0.2 };
 export function atualizarNuvens(agora, ceu) {
   const dt = ultimo == null ? 0 : Math.min(0.1, (agora - ultimo) / 1000);
   ultimo = agora;
@@ -68,8 +69,16 @@ export function atualizarNuvens(agora, ceu) {
   NUV.uNuvDia.value = THREE.MathUtils.smoothstep(e.altitudeGraus, -2, 8);
   NUV.uNuvMapaOn.value = ceu.aoVivo && NUV.uNuvMapa.value ? 1 : 0; // o mapa é o de agora: com outra data, a média do mês
   if ((!ceu.aoVivo || !NUV.vivo) && !TEMPO.forcado) { // média do mês, repartida entre as camadas (as baixas mandam no inverno de Basel)
-    const m = MEDIA[+e.data.slice(5, 7) - 1], inv = m > 0.7 ? 1 : 0;
-    NUV.uNuvCob.value = m; NUV.uNuvBaixa.value = m * (0.55 + 0.25 * inv); NUV.uNuvMedia.value = m * 0.4; NUV.uNuvAlta.value = 0.25 + 0.2 * (1 - inv);
+    // a média do mês espalhada igual todo dia deixava o céu sempre meio branco (cirros a 45% até em julho). Agora cada data é
+    // um dia típico, sorteado de forma estável em volta da média: no verão, metade dos dias sai limpa e azul; no inverno de
+    // Basel, a maioria fica fechada (estratos baixos, o Hochnebel)
+    if (e.data !== diaNuv) {
+      diaNuv = e.data;
+      const m = MEDIA[+e.data.slice(5, 7) - 1], h = (k) => { let x = 0; for (const c of e.data + k) x = (x * 31 + c.charCodeAt(0)) >>> 0; return ((x * 2654435761) >>> 0) / 4294967296; };
+      const cob = THREE.MathUtils.clamp(m + (h('c') - 0.5) * 1.1, 0.04, 0.98), inv = m > 0.7 ? 1 : 0;
+      Object.assign(NUVD, { cob, baixa: cob * (0.55 + 0.3 * inv), media: cob * 0.4, alta: THREE.MathUtils.clamp(0.06 + 0.32 * h('a') * (1 - 0.5 * inv), 0, 1) });
+    }
+    NUV.uNuvCob.value = NUVD.cob; NUV.uNuvBaixa.value = NUVD.baixa; NUV.uNuvMedia.value = NUVD.media; NUV.uNuvAlta.value = NUVD.alta;
   }
   if (ceu.aoVivo && !buscado) { buscado = true; tempoAgora(); }
 }

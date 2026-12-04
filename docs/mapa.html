@@ -96,6 +96,15 @@
   .t-lado { text-align: right; min-width: 74px; }
   #t-txt { display: block; font: 400 30px/1 'IM Fell English', Georgia, serif; font-variant-numeric: tabular-nums; }
   #t-n { font-size: 11px; color: var(--suave); white-space: nowrap; }
+  /* modo escuro (botão ao lado das línguas): papel escuro, a maquete em mesa preta, as cores dos prédios iguais */
+  #tema { width: 34px; height: 32px; border: 1px solid var(--linha); border-radius: 999px; background: rgba(251,250,247,.92); cursor: pointer; display: grid; place-items: center; font-size: 15px; color: var(--tinta); }
+  body.escuro { --fundo: #16171b; --papel: #23252b; --papel2: #2d3037; --tinta: #ece6da; --suave: #a39b8e; --linha: rgba(236,230,218,.16); }
+  body.escuro .btn, body.escuro #linguas, body.escuro #tema, body.escuro #painel, body.escuro #tempo { background: rgba(35,37,43,.92); }
+  body.escuro #creditos { background: rgba(22,23,27,.85); }
+  body.escuro #linguas button[aria-pressed="true"], body.escuro .seg button[aria-pressed="true"], body.escuro .chave:has(input:checked), body.escuro #t-play { background: var(--tinta); color: #16171b; }
+  body.escuro .chave:has(input:checked) { border-color: var(--tinta); }
+  body.escuro #t-marcos b { background: rgba(236,230,218,.45); }
+  body.escuro .classe:hover { background: rgba(236,230,218,.07); }
   #carregando { position: fixed; inset: 0; display: grid; place-items: center; z-index: 50; background: var(--fundo); font: italic 22px 'IM Fell English', Georgia, serif; transition: opacity .6s; }
   #carregando.fora { opacity: 0; pointer-events: none; }
   /* a marca fica à vista já na abertura, por cima da tela de carga; o resto só depois */
@@ -128,6 +137,7 @@
   <div id="marca"><h1>Basel <em data-i18n="maquete">Model</em></h1><p data-i18n="m-sub">Every building in town, by colour</p></div>
   <div class="acoes">
     <a id="voltar" class="btn" href="index.html" data-com-lang data-i18n-title="m-voltar-titulo" title="Back to the live city, same view"><span data-i18n="m-voltar">City</span></a>
+    <button id="tema" type="button" aria-pressed="false" aria-label="Dark mode" data-i18n-aria="m-escuro" title="Dark mode" data-i18n-title="m-escuro">☾</button>
     <div id="linguas" role="group" aria-label="Language / Sprache"><button type="button" data-lang="en">EN</button><button type="button" data-lang="de">DE</button></div>
   </div>
 </header>

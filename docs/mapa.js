@@ -99,6 +99,7 @@ const CX = (REC.x0 + REC.x1) / 2, CZ = (REC.z0 + REC.z1) / 2;
 barra(0.6);
 const CH = await criarChao(THREE, { meta, ruas, orto: { chao() {} }, nivelReno: NIVEL_RENO, binTerreno, fora: FRONTEIRA?.fora });
 const altura = CH.altura;
+let MAT_AGUA = null;
 const COR_CHAO = new THREE.Color('#e6e2d8'), COR_AGUA = new THREE.Color('#86b4d3'), COR_RUA = new THREE.Color('#fbfaf6');
 {
   const g = CH.malha.geometry, pos = g.attributes.position.array, cor = g.attributes.color.array;
@@ -130,7 +131,7 @@ const COR_CHAO = new THREE.Color('#e6e2d8'), COR_AGUA = new THREE.Color('#86b4d3
 {
   const forma = (a) => { const v = []; for (let i = 0; i < a.length; i += 2) v.push(new THREE.Vector2(a[i], -a[i + 1])); return new THREE.Shape(v); };
   const geos = reno.aneis.map((a) => new THREE.ShapeGeometry(forma(a)));
-  const mat = new THREE.MeshLambertMaterial({ color: COR_AGUA, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const mat = new THREE.MeshLambertMaterial({ color: COR_AGUA, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }); MAT_AGUA = mat;
   for (const g of geos) {
     g.rotateX(-Math.PI / 2); // (x, −z) do Shape → (x, 0, z)
     const m = new THREE.Mesh(g, mat); m.position.y = NIVEL_RENO - 0.6; m.receiveShadow = true; m.name = 'Reno'; cena.add(m);
@@ -545,6 +546,23 @@ canvas.addEventListener('pointerup', (e) => {
 // ---------- chaves ----------
 $('c-arvores').addEventListener('change', (e) => { if (arvores) arvores.visible = e.target.checked; renderer.shadowMap.needsUpdate = true; pedirQuadro(); });
 $('c-ruas').addEventListener('change', (e) => { window.ruasMaquete(e.target.checked); pedirQuadro(); });
+
+// ---------- modo escuro: mesa preta, ruas e água escuras, luz mais baixa; guardado no navegador, ?tema=escuro no link ----------
+const RUA_CLARA = COR_RUA.clone();
+function tema(escuro) {
+  document.body.classList.toggle('escuro', escuro);
+  $('tema').setAttribute('aria-pressed', escuro); $('tema').textContent = escuro ? '☀' : '☾';
+  FUNDO.set(escuro ? '#16171b' : '#f1efea'); cena.fog.color.copy(FUNDO);
+  CH.malha.traverse((m) => { if (m.isMesh) m.material.color.setScalar(escuro ? 0.17 : 1); });
+  COR_RUA.copy(escuro ? new THREE.Color('#3a3d45') : RUA_CLARA);
+  MAT_AGUA?.color.set(escuro ? '#26415a' : '#86b4d3');
+  hemi.intensity = escuro ? 1.2 : 1.75; hemi.groundColor.set(escuro ? 0x2a2a30 : 0xb8b2a6);
+  try { localStorage.setItem('basel-tema', escuro ? 'escuro' : 'claro'); } catch { /* sem armazenamento */ }
+  pedirQuadro();
+}
+$('tema').addEventListener('click', () => tema(!document.body.classList.contains('escuro')));
+{ let g = null; try { g = localStorage.getItem('basel-tema'); } catch { /* */ }
+  const pedido = q.get('tema') || g; tema(pedido ? pedido === 'escuro' : matchMedia('(prefers-color-scheme: dark)').matches); }
 
 // ---------- laço: desenha só quando algo muda (a câmera, a cor, a ficha) ----------
 controls.addEventListener('change', pedirQuadro);

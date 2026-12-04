@@ -54,7 +54,23 @@ function agoraEmBasel() {
 const hhmm = (h) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
 
 // ---------- céu Preetham em JS (o mesmo cálculo do shader do Sky, para a névoa) ----------
-const PARAM = { turbidez: 4, rayleigh: 2, mie: 0.005, g: 0.8 };
+const PARAM = { turbidez: 4, rayleigh: 2, mie: 0.005, g: 0.8, azul: 0.85 };
+// o céu ao longo do ano em Basel (47,5° N), por mês (2026-12-04). O aerossol dos Alpes e do Mittelland tem o ciclo das
+// latitudes médias, máximo em julho e mínimo em dezembro (AERONET de Davos e Innsbruck, 2007–2023), e entra aqui como
+// turbidez e coeficiente de Mie. Mesmo com mais aerossol, o céu de verão é o mais azul: ao meio-dia o sol está a 66° e a
+// luz cruza pouca atmosfera, enquanto o sol de inverno (19°) clareia o céu inteiro. A turbidez 4 fixa de antes deixava o
+// céu leitoso o ano todo; nos dias limpos ela fica entre 2 e 3. "azul": o reforço de azul no alto, maior no verão
+const CEU_MES = { // jan … dez: [turbidez, mie, azul]
+  turb: [2.3, 2.3, 2.5, 2.6, 2.7, 2.8, 3.0, 3.0, 2.7, 2.5, 2.4, 2.3],
+  mie: [0.0032, 0.0033, 0.0036, 0.004, 0.0043, 0.0046, 0.005, 0.0049, 0.0044, 0.0039, 0.0035, 0.0032],
+  azul: [0.72, 0.74, 0.8, 0.86, 0.92, 0.98, 1.0, 0.98, 0.9, 0.82, 0.75, 0.72],
+};
+function ceuDoMes(data) { // interpola entre os meios dos meses
+  const [, m, d] = data.split('-').map(Number), f = m - 1 + (d - 15) / 30.5, i = Math.floor(f), k = f - i, a = (i + 12) % 12, b = (i + 13) % 12;
+  PARAM.turbidez = CEU_MES.turb[a] * (1 - k) + CEU_MES.turb[b] * k;
+  PARAM.mie = CEU_MES.mie[a] * (1 - k) + CEU_MES.mie[b] * k;
+  PARAM.azul = CEU_MES.azul[a] * (1 - k) + CEU_MES.azul[b] * k;
+}
 function corDoCeu(dir, sol, noite) {
   const TR = [5.804542996261093e-6, 1.3562911419845635e-5, 3.0265902468824876e-5];
   const MC = [1.8399918514433978e14, 2.7798023919660528e14, 4.0790479543861094e14];
@@ -159,11 +175,11 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
   sky.scale.setScalar(450000);
   const su = sky.material.uniforms;
   su.turbidity.value = PARAM.turbidez; su.rayleigh.value = PARAM.rayleigh; su.mieCoefficient.value = PARAM.mie; su.mieDirectionalG.value = PARAM.g;
-  su.uNoite = { value: 0 };
+  su.uNoite = { value: 0 }; su.uAzul = { value: PARAM.azul };
   Object.assign(su, NUV); // a mesma camada de nuvens que faz sombra no chão (nuvens.js)
   sky.material.onBeforeCompile = (s) => {
     s.fragmentShader = s.fragmentShader
-      .replace('void main() {', `uniform float uNoite;\n${GLSL_NUVEM}\nvoid main() {`)
+      .replace('void main() {', `uniform float uNoite, uAzul;\n${GLSL_NUVEM}\nvoid main() {`)
       // abaixo do horizonte (fora do recorte, vista de cima) o Preetham dava um cinza-claro chapado (#e8e8ea): escurece
     // para uma bruma de terra distante, verde-acinzentada, que deixa a borda da cidade legível
     .replace('gl_FragColor = vec4( retColor, 1.0 );', `retColor = mix(retColor, retColor * vec3(0.3, 0.34, 0.32), smoothstep(0.0, -0.35, direction.y));
@@ -171,7 +187,7 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     // somem perto do horizonte (a camada fica longe demais) e escurecem à noite
     // degradê próprio: o Preetham com a bruma de Basel saía quase branco até o zênite; azul mais fundo no alto
     float zen = smoothstep(0.02, 0.65, direction.y) * (1.0 - uNoite);
-    retColor *= mix(vec3(1.0), vec3(0.50, 0.66, 0.98), zen * 0.85);
+    retColor *= mix(vec3(1.0), vec3(0.50, 0.66, 0.98), zen * uAzul);
     if (direction.y > 0.0) {
       // três camadas com as coberturas de agora (Open-Meteo: baixa, média, alta), de trás para a frente
       float lumC = dot(retColor, vec3(0.299, 0.587, 0.114));
@@ -199,6 +215,7 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
   };
   cenaCeu.add(sky);
 
+  let dataCeu = '';
   const vRoda = new THREE.Vector3(), dirLuz = new THREE.Vector3(), lua = new THREE.Vector3(-0.35, 0.8, 0.45).normalize(), luaCor = new THREE.Color(0x8fa6e6);
   const hemiDia = { c: new THREE.Color(0xfff6e4), g: new THREE.Color(0xb9a785) }, hemiNoite = { c: new THREE.Color(0x4a5a86), g: new THREE.Color(0x1d1a22) };
   const contra = new THREE.DirectionalLight(0xffffff, 0), corContra = new THREE.Color(0xffd9a8); cena.add(contra);
@@ -316,6 +333,7 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     contra.color.copy(hemiNoite.c).lerp(corContra, e.dia); contra.intensity = 0.5 * e.dia + 0.15 * n;
 
     // céu e névoa
+    if (e.data !== dataCeu) { dataCeu = e.data; ceuDoMes(e.data); su.turbidity.value = PARAM.turbidez; su.mieCoefficient.value = PARAM.mie; su.uAzul.value = PARAM.azul; }
     su.sunPosition.value.copy(e.dir).multiplyScalar(400000);
     su.uNoite.value = n;
     camera.getWorldDirection(vFrente); vFrente.y = 0; if (vFrente.lengthSq() < 1e-4) vFrente.set(0, 0, -1);

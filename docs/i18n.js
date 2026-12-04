@@ -18,6 +18,7 @@
       'Basel’s old town in 3D, building by building, at the current time, date and season, with people, trams and the Rhine.',
       'Die Basler Altstadt in 3D, Haus für Haus, zur aktuellen Uhrzeit, Jahreszeit und Stunde, mit Menschen, Trams und dem Rhein.'],
     carregando: ['Desenhando a cidade…', 'Drawing the city…', 'Die Stadt wird gezeichnet…'],
+    'm-escuro': ['Modo escuro', 'Dark mode', 'Dunkelmodus'],
     'm-tempo': ['Linha do tempo', 'Timeline', 'Zeitleiste'],
     'm-tocar': ['Tocar a linha do tempo', 'Play the timeline', 'Zeitleiste abspielen'],
     'm-ano-linha': ['Ano', 'Year', 'Jahr'],
