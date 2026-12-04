@@ -55,6 +55,11 @@
     radial-gradient(circle at 16px 7px, transparent 2.2px, #fff 2.6px, #fff 3.6px, transparent 4px),
     linear-gradient(-28deg, transparent 44%, #fff 45%, #fff 55%, transparent 56%) 5px 1px / 10px 7px no-repeat; }
   #jogo-abrir:hover { background: #8f0f14; }
+  /* maquete (mapa.html): três prédios de alturas diferentes, como num gráfico de barras */
+  #mapa-abrir { display: inline-flex; align-items: center; gap: 7px; text-decoration: none; color: var(--tinta); }
+  #mapa-abrir::before { content: ""; width: 13px; height: 12px; background:
+    linear-gradient(#b3261e, #b3261e) 0 100% / 3px 6px no-repeat, linear-gradient(#d9a441, #d9a441) 5px 100% / 3px 12px no-repeat,
+    linear-gradient(#5b86a8, #5b86a8) 10px 100% / 3px 8px no-repeat; }
   /* pílulas de ligar e desligar (como os chips de ../cantography): ícone e palavra, preenchidas quando ligadas; a caixa de
      seleção fica dentro, invisível, e é ela que o resto do código escuta */
   .chip { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 33px; padding: 0 13px; border: 1px solid var(--linha); border-radius: 999px; background: rgba(239,230,210,.9); font-weight: 600; font-size: 13px; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; transition: background .2s var(--ease), color .2s var(--ease); }
@@ -67,7 +72,7 @@
   #chip-som::before { content: "♪"; font-size: 14px; line-height: 1; }
   #chip-som:not(:has(input:checked))::before { text-decoration: line-through; opacity: .55; }
   @media (max-width: 640px) { /* no telefone: só os ícones, botões de 36 px para o dedo; a bici também */
-    #jogo-abrir { font-size: 0; padding: 0 11px; gap: 0; height: 36px; }
+    #jogo-abrir, #mapa-abrir { font-size: 0; padding: 0 11px; gap: 0; height: 36px; }
     #topo .acoes { gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
     .chip { font-size: 0; gap: 0; width: 36px; height: 36px; padding: 0; justify-content: center; }
     #tour-abrir { height: 36px; padding: 0 12px; }
@@ -231,6 +236,7 @@
     <!-- ordem: o que se faz (tour, bici), os ajustes da vista (noite, som) e, no canto, a língua -->
     <button id="tour-abrir" class="btn" type="button" data-i18n="tour" data-i18n-title="tour-titulo" title="Um passeio de 1 minuto, com som">Tour de 1 min</button>
     <button id="jogo-abrir" class="btn" type="button" data-i18n="jogo" data-i18n-title="jogo-titulo" title="Pedalar pela cidade">Ride a bike</button>
+    <a id="mapa-abrir" class="btn" href="mapa.html" data-com-lang data-i18n="maquete" data-i18n-title="maquete-titulo" title="A cidade como maquete">Model</a>
     <label class="chip" id="chip-noite"><input type="checkbox" id="c-noite"><span data-i18n="noite">noite</span></label>
     <label class="chip" id="chip-som"><input type="checkbox" id="c-ambiente" checked><span data-i18n="som">som</span></label>
     <div id="linguas" role="group" aria-label="Language / Sprache"><button type="button" data-lang="en">EN</button><button type="button" data-lang="de">DE</button></div>
