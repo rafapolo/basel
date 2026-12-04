@@ -69,7 +69,7 @@ for (const [pagina, modulo] of PAGINAS) {
   for (const f of [...CLASSICOS, modulo]) {
     const a = html;
     html = html.replace(`src="${f}"`, `src="${f}?v=${sha}"`);
-    if (html === a && (f === modulo || f === 'i18n.js')) throw new Error(`${pagina}: <script src="${f}"> não encontrado`); // a maquete não usa os de som
+    if (html === a && (pagina === 'index.html' || f === modulo || f === 'i18n.js')) throw new Error(`${pagina}: <script src="${f}"> não encontrado`); // a maquete não usa os de som
   }
   const est = estaticosDe(modulo);
   for (const u of est) if (!estaticos.includes(u)) estaticos.push(u);

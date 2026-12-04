@@ -259,7 +259,7 @@ const ATRIB = {
   })(),
   andares: (() => {
     const B = [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 10], [11, 99]];
-    const cores = ['#eef3c4', '#cfe8b0', '#9fd5a8', '#6cc0aa', '#43a5ae', '#2f86a8', '#2d659b', '#2c4685', '#262a63'];
+    const cores = ['#f1e39a', '#d6e394', '#9fd5a8', '#6cc0aa', '#43a5ae', '#2f86a8', '#2d659b', '#2c4685', '#262a63'];
     const rot = ([a, b]) => (a === b ? `${a}` : b === 99 ? `${a}+` : `${a}–${b}`);
     const classes = B.map((b, i) => ({ rot: rot(b), sub: '', cor: cores[i] })).concat(sem());
     return { classes, classe: (p) => { if (!p.and) return B.length; return B.findIndex(([a, b]) => p.and >= a && p.and <= b); } };
