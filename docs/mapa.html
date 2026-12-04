@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en-GB" data-titulo="m-titulo" data-descr="m-descr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basel, scale model</title>
+<meta name="description" content="Every building in Basel in a 3D scale model, coloured by the year it was built, its number of floors or its use in the federal register (GWR).">
+<meta name="theme-color" content="#f1efea">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Basel">
+<meta property="og:title" content="Basel, scale model">
+<meta property="og:description" content="Every building in Basel in a 3D scale model, coloured by the year it was built, its number of floors or its use.">
+<meta property="og:url" content="https://rafapolo.github.io/basel/mapa.html">
+<meta property="og:image" content="https://rafapolo.github.io/basel/og.jpg">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* maquete: fundo claro de papel de arquitetura, painéis da mesma família da cidade (index.html) */
+  :root { --fundo: #f1efea; --papel: #fbfaf7; --papel2: #eeebe3; --tinta: #1d1812; --suave: #6b6458; --linha: rgba(29,24,18,.16); --rubro: #b3261e; --ouro: #d9a441; --ease: cubic-bezier(.4,0,.2,1); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--fundo); color: var(--tinta); font: 14px/1.45 Inter, system-ui, sans-serif; }
+  canvas#cena { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  button { font: inherit; color: inherit; }
+
+  #topo { position: fixed; top: 14px; left: 16px; right: 16px; display: flex; align-items: flex-start; gap: 12px; pointer-events: none; z-index: 10; }
+  #marca { pointer-events: auto; padding: 2px 0; }
+  #marca h1 { margin: 0; font: 400 34px/1.05 'IM Fell English', Georgia, serif; letter-spacing: .01em; }
+  #marca h1 em { font-style: italic; color: var(--rubro); }
+  #marca p { margin: 4px 0 0; font-size: 12px; color: var(--suave); }
+  #topo .acoes { margin-left: auto; display: flex; gap: 8px; pointer-events: auto; }
+  .btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--linha); background: rgba(251,250,247,.92); border-radius: 999px; padding: 7px 14px; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--tinta); text-decoration: none; }
+  .btn:hover { background: var(--papel2); }
+  #voltar::before { content: "←"; font-weight: 400; }
+  #linguas { display: inline-flex; border: 1px solid var(--linha); border-radius: 999px; overflow: hidden; background: rgba(251,250,247,.92); }
+  #linguas button { border: 0; background: none; padding: 7px 10px; font: 600 12px Inter, sans-serif; cursor: pointer; color: var(--suave); }
+  #linguas button[aria-pressed="true"] { background: var(--tinta); color: var(--papel); }
+
+  #painel { position: fixed; right: 16px; top: 64px; width: 292px; max-height: calc(100vh - 100px); overflow: auto; z-index: 10; background: rgba(251,250,247,.94); border: 1px solid var(--linha); border-radius: 8px; padding: 12px 14px 12px; backdrop-filter: blur(4px); scrollbar-width: thin; }
+  #painel h2 { margin: 0 0 8px; font: 600 11px Inter, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--suave); }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--linha); border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
+  .seg button { border: 0; background: none; padding: 7px 4px; font: 600 13px Inter, sans-serif; cursor: pointer; color: var(--suave); }
+  .seg button + button { border-left: 1px solid var(--linha); }
+  .seg button[aria-pressed="true"] { background: var(--tinta); color: var(--papel); }
+  .seg button:focus-visible, .classe:focus-visible { outline: 2px solid var(--ouro); outline-offset: -2px; }
+  /* proporção de cada classe numa barra só, como uma régua */
+  #regua { display: flex; height: 10px; border-radius: 3px; overflow: hidden; margin: 0 0 10px; }
+  #regua i { display: block; height: 100%; }
+  #classes { list-style: none; margin: 0; padding: 0; }
+  .classe { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 9px; width: 100%; border: 0; background: none; padding: 4px 6px; margin: 0 -6px; border-radius: 5px; cursor: pointer; text-align: left; font-size: 13px; line-height: 1.25; }
+  .classe:hover { background: rgba(29,24,18,.05); }
+  .classe .cor { width: 14px; height: 14px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+  .classe small { display: block; font-size: 11px; color: var(--suave); }
+  .classe .n { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--suave); }
+  #classes.isolado .classe:not([aria-pressed="true"]) { opacity: .4; }
+  .chaves { display: flex; gap: 6px; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--linha); }
+  .chave { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; cursor: pointer; padding: 6px 8px; border: 1px solid var(--linha); border-radius: 999px; user-select: none; }
+  .chave input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+  .chave:has(input:checked) { background: var(--tinta); border-color: var(--tinta); color: var(--papel); }
+  .chave:has(input:focus-visible) { outline: 2px solid var(--ouro); outline-offset: 2px; }
+  .nota { font-size: 11px; color: var(--suave); margin: 10px 0 0; }
+
+  #ficha { position: fixed; left: 16px; bottom: 40px; width: min(330px, calc(100vw - 32px)); z-index: 11; background: var(--papel); border: 1px solid var(--tinta); border-radius: 6px; padding: 12px 14px; box-shadow: 4px 4px 0 var(--tinta); }
+  #ficha[hidden] { display: none; }
+  #ficha h2 { margin: 0 20px 2px 0; font: 400 22px/1.15 'IM Fell English', Georgia, serif; }
+  #ficha .end { color: var(--suave); font-size: 12px; margin-bottom: 8px; }
+  #ficha dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 13px; }
+  #ficha dt { color: var(--suave); }
+  #ficha dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #ficha dd i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  #ficha a { color: var(--rubro); }
+  #ficha .x { position: absolute; top: 6px; right: 8px; border: 0; background: none; font-size: 18px; cursor: pointer; color: var(--suave); }
+
+  #creditos { position: fixed; left: 12px; bottom: 10px; max-width: calc(100vw - 340px); z-index: 9; font-size: 11px; color: var(--suave); background: rgba(241,239,234,.85); padding: 2px 6px; border-radius: 4px; }
+  #creditos a { color: inherit; }
+  #carregando { position: fixed; inset: 0; display: grid; place-items: center; z-index: 50; background: var(--fundo); font: italic 22px 'IM Fell English', Georgia, serif; transition: opacity .6s; }
+  #carregando.fora { opacity: 0; pointer-events: none; }
+  #carregando .caixa { display: grid; justify-items: center; gap: 14px; }
+  #carregando .barra { width: min(280px, 70vw); height: 4px; border-radius: 2px; background: rgba(40,30,20,.12); overflow: hidden; }
+  #carregando .barra i { display: block; height: 100%; background: var(--rubro); transform: scaleX(0); transform-origin: left; transition: transform .35s ease-out; }
+
+  @media (max-width: 640px) {
+    #marca h1 { font-size: 24px; } #marca p { display: none; }
+    #topo .acoes { gap: 5px; }
+    #voltar { height: 36px; } #linguas button { padding: 0 9px; height: 34px; }
+    /* no telefone a legenda desce para baixo e encolhe; a régua e o seletor ficam, a lista rola */
+    #painel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-height: 42vh; padding: 10px 12px; }
+    #painel h2, .nota { display: none; }
+    #classes { columns: 2; column-gap: 10px; } .classe { margin: 0; padding: 3px 4px; font-size: 12px; } .classe small { display: none; }
+    #creditos { display: none; }
+    #ficha { bottom: auto; top: 70px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="cena"></canvas>
+<div id="carregando"><div class="caixa"><span data-i18n="m-carregando">Building the model…</span><div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div></div></div>
+
+<header id="topo">
+  <div id="marca"><h1>Basel <em data-i18n="maquete">Model</em></h1><p data-i18n="m-sub">Every building in town, by colour</p></div>
+  <div class="acoes">
+    <a id="voltar" class="btn" href="index.html" data-com-lang data-i18n-title="m-voltar-titulo" title="Back to the live city, same view"><span data-i18n="m-voltar">City</span></a>
+    <div id="linguas" role="group" aria-label="Language / Sprache"><button type="button" data-lang="en">EN</button><button type="button" data-lang="de">DE</button></div>
+  </div>
+</header>
+
+<aside id="painel" aria-label="Model legend" data-i18n-aria="m-aria-painel">
+  <h2 data-i18n="m-cor">Colour by</h2>
+  <div class="seg" role="group" id="atributos">
+    <button type="button" data-attr="ano" data-i18n="m-ano">year</button>
+    <button type="button" data-attr="andares" data-i18n="m-andares">floors</button>
+    <button type="button" data-attr="uso" data-i18n="m-uso">use</button>
+  </div>
+  <div id="regua" aria-hidden="true"></div>
+  <ul id="classes"></ul>
+  <div class="chaves">
+    <label class="chave"><input type="checkbox" id="c-arvores" checked><span data-i18n="m-arvores">trees</span></label>
+    <label class="chave"><input type="checkbox" id="c-ruas" checked><span data-i18n="m-ruas">streets</span></label>
+  </div>
+  <p class="nota" data-i18n="m-dica">Click a class to isolate it; click a building for its record. Drag to move, right-drag to rotate.</p>
+</aside>
+
+<article id="ficha" hidden aria-live="polite">
+  <button class="x" type="button" aria-label="Close" data-i18n-aria="fechar">×</button>
+  <h2 id="f-nome"></h2>
+  <div class="end" id="f-end"></div>
+  <dl id="f-dl"></dl>
+</article>
+
+<div id="creditos" data-i18n-html="m-creditos">Buildings and terrain © <a href="https://www.swisstopo.admin.ch">swisstopo</a> · year, floors and use: GWR (FSO) via <a href="https://data.bs.ch">data.bs.ch</a> · streets and Rhine © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · trees: <a href="https://data.bs.ch">data.bs.ch</a> · by <a href="https://extrapolo.com" target="_blank" rel="noopener">extrapolo.com</a></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script src="i18n.js"></script>
+<script type="module" src="mapa.js"></script>
+</body>
+</html>
