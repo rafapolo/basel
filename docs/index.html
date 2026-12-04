@@ -136,6 +136,7 @@
   #creditos a { color: inherit; }
   #carregando { position: fixed; inset: 0; display: grid; place-items: center; z-index: 50; background: var(--papel); font: italic 22px 'IM Fell English', Georgia, serif; transition: opacity .6s; }
   #carregando.fora { opacity: 0; pointer-events: none; }
+  body.com-previa #carregando { place-items: end center; padding-bottom: 46px; pointer-events: none; }
   /* a marca fica à vista já na abertura, por cima da tela de carga; os botões só depois */
   body:has(#carregando:not(.fora)) #topo { z-index: 51; }
   body:has(#carregando:not(.fora)) #topo > :not(#marca) { visibility: hidden; }
@@ -211,14 +212,15 @@
 (() => {
   // véu: opaco até a cidade ter uma prévia desenhada atrás (cidade.js chama carga.vista()); daí fica transparente com o
   // progresso e, no fim, já se vê a vista inicial (a da Pfalz, a do ?cam ou a do # do link) antes de o véu sumir
-  const arq = new Map(); let feito = 0, vista = false;
+  const arq = new Map(); let feito = 0, vista = false, previa = false;
   const pinta = (f) => {
     feito = Math.max(feito, Math.min(1, f));
     const el = document.querySelector('#carregando .barra');
     if (!el) return;
     el.firstElementChild.style.transform = `scaleX(${feito})`;
     el.setAttribute('aria-valuenow', Math.round(feito * 100));
-    const a = vista ? Math.max(0.08, 1 - 0.92 * Math.min(1, (feito - 0.84) / 0.14)) : 1;
+    // com a prévia (previa.js) desenhada, o véu fica transparente e a caixa desce para o pé da tela
+    const a = previa ? 0 : vista ? Math.max(0.08, 1 - 0.92 * Math.min(1, (feito - 0.84) / 0.14)) : 1;
     document.getElementById('carregando').style.backgroundColor = `rgba(239,230,210,${a.toFixed(2)})`;
   };
   window.carga = {
@@ -229,6 +231,7 @@
     },
     etapa(f, txt) { pinta(f); const e = document.getElementById('carga-etapa'); if (e && txt) e.textContent = txt; },
     vista() { if (!vista) { vista = true; pinta(feito); } },
+    previa() { previa = true; document.body.classList.add('com-previa'); pinta(feito); },
   };
 })();
 </script>

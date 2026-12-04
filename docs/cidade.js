@@ -1,6 +1,7 @@
 // Basel em 3D: prédios do swissBUILDINGS3D com o ano do GWR, relevo swissALTI3D, Reno, ruas e
 // bondes do OSM; máquina do tempo no shader (cada prédio sobe no ano de construção), cor por época,
 // noite com janelas acesas e ficha do prédio ao clicar. Dados gerados por script/predios.py.
+import './previa.js'; // a cidade leve da abertura, já baixando (previa.js)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { iniciarCeu } from './ceu.js';
@@ -825,6 +826,7 @@ requestAnimationFrame(quadro);
 orto.carrega(); // tiles chegam depois da abertura
 carga?.etapa(1, '');
 $('carregando').classList.add('fora');
+window.previa?.fechar(); // a cidade completa entra no lugar da prévia
 
 // ---------- estatística para o tour (contada dos dados) ----------
 // o swissBUILDINGS3D parte um prédio em vários sólidos (o Museum der Kulturen são 8): a contagem é por prédio (EGID)
