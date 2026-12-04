@@ -23,7 +23,8 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
   const nv = cols[0].length; let nt = idx.length / 3;
   const [col, lin, hh] = cols.map((c) => new Uint16Array(c.buffer));
   const pos = new Float32Array(nv * 3), cores = new Float32Array(nv * 3);
-  const cChao = new THREE.Color('#dcd0b2'), cAgua = new THREE.Color('#6f8e99'), cMargem = new THREE.Color('#c9bd9c'), c = new THREE.Color();
+  // chão sem rua desenhada: cinza de pedra, não bege-areia (Street View, 2026-12-04: praças e ruas de Basel são cinza-escuras)
+  const cChao = new THREE.Color('#8f8b85'), cAgua = new THREE.Color('#6f8e99'), cMargem = new THREE.Color('#8a857c'), c = new THREE.Color();
   for (let k = 0; k < nv; k++) {
     const y = hh[k] / 100 - T.off;
     pos[k * 3] = T.x0 + col[k] * T.passo; pos[k * 3 + 1] = y; pos[k * 3 + 2] = T.z0 + lin[k] * T.passo;
@@ -126,26 +127,26 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     vec3 foto = diffuseColor.rgb;
     // asfalto: cinza quente, grão fino e manchas largas; rugosidade com ruído
     float grao = hsh(floor(vChaoP * 14.0));
-    vec3 cAsf = vec3(0.30, 0.29, 0.28) * (0.82 + 0.3 * mancha + (grao - 0.5) * 0.18 * perto);
+    vec3 cAsf = vec3(0.25, 0.25, 0.26) * (0.82 + 0.3 * mancha + (grao - 0.5) * 0.18 * perto);
     // paralelepípedo: fileiras desencontradas de pedras de ~16 x 11 cm, junta escura, cor por pedra
     vec2 pp = vChaoP / vec2(0.17, 0.115); float fil = floor(pp.y); pp.x += hsh(vec2(fil, 3.0)) * 8.0;
     vec2 cel = floor(pp), fr = fract(pp);
     float junta = 1.0 - smoothstep(0.0, 0.16, min(min(fr.x, 1.0 - fr.x) * 0.7, min(fr.y, 1.0 - fr.y)));
     float tom = hsh(cel);
-    vec3 cPav = mix(vec3(0.42, 0.40, 0.38), vec3(0.58, 0.54, 0.49), tom) * (0.85 + 0.25 * mancha);
+    vec3 cPav = mix(vec3(0.36, 0.35, 0.34), vec3(0.52, 0.49, 0.46), tom) * (0.85 + 0.25 * mancha);
     cPav = mix(cPav, cPav * 0.45, junta * perto);
-    cPav = mix(cPav, vec3(0.50, 0.47, 0.43) * (0.9 + 0.2 * mancha), 1.0 - perto);
+    cPav = mix(cPav, vec3(0.44, 0.42, 0.40) * (0.9 + 0.2 * mancha), 1.0 - perto);
     // calçada: lajes de 60 cm com juntas finas, mais clara e lisa onde se pisa
     vec2 lp = vChaoP / 0.6; vec2 lf = fract(lp);
     float jl = 1.0 - smoothstep(0.0, 0.035, min(min(lf.x, 1.0 - lf.x), min(lf.y, 1.0 - lf.y)));
-    vec3 cCal = vec3(0.66, 0.63, 0.58) * (0.9 + 0.2 * hsh(floor(lp)) * perto + 0.12 * mancha);
+    vec3 cCal = vec3(0.58, 0.56, 0.53) * (0.9 + 0.2 * hsh(floor(lp)) * perto + 0.12 * mancha);
     cCal = mix(cCal, cCal * 0.7, jl * perto);
     float cobMat = max(asf + pav + cal, 1e-3);
     vec3 cRua = (cAsf * asf + cPav * pav + cCal * cal) / cobMat;
     // a foto continua mandando no tom (cobertura parcial da máscara = borda macia); o material dá a textura
     float pesoFoto = mix(0.55, 0.18, perto);
     vec3 fotoLum = vec3(dot(foto, vec3(0.299, 0.587, 0.114)));
-    vec3 rua = mix(cRua, cRua * (0.55 + foto / max(fotoLum, 0.05) * 0.0 + fotoLum * 1.1), pesoFoto);
+    vec3 rua = mix(cRua, cRua * (0.62 + fotoLum * 0.7), pesoFoto); // a foto clara do meio-dia não clareia mais a rua
     // ---- de perto (até ~40 m): relevo das pedras, juntas fundas, bueiros e manchas de óleo; de longe nada disso pesa
     float rente = (1.0 - smoothstep(12.0, 40.0, dist)) * uRuasOn;
     if (rente > 0.01) {

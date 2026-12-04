@@ -117,8 +117,9 @@ uniform float uVidaT; uniform float uAnima;`)
   const PELE = ['#f1c9a5', '#e0ac82', '#c68863', '#8d5a3c', '#5a3a28', '#f6d9bd'].map(cor);
   const CABELO = ['#1b1410', '#3a2a1c', '#6b4a2a', '#a67c3d', '#c9b27a', '#8a8a88', '#2a2a2a'].map(cor);
   const TORSO = {
-    verao: ['#e8e4da', '#d8493f', '#3d6fb3', '#e2b542', '#4c9a6a', '#f0f0f0', '#2b2b30', '#c77ab0', '#8dbfd6', '#e98a3a', '#a1b34a', '#7e5fa8'].map(cor),
-    inverno: ['#26262b', '#3b3f4a', '#5a2f2a', '#2f4a3a', '#6b6258', '#1c2a46', '#8a1f2d', '#a39a8e', '#4a3b2e', '#d6cdbd', '#314d6e', '#d8493f'].map(cor),
+    // Street View (2026-12-04): em Basel a roupa é sóbria, preto, cinza, azul-marinho, bege; cor viva só aqui e ali
+    verao: ['#e8e4da', '#2b2b30', '#3d4a63', '#f0f0f0', '#8a8f96', '#6b5b4a', '#1f2430', '#c9bfa8', '#5d7a8c', '#a33a32', '#4c6a52', '#d8c9a8'].map(cor),
+    inverno: ['#26262b', '#3b3f4a', '#2a2a30', '#2f4a3a', '#6b6258', '#1c2a46', '#5a2f2a', '#a39a8e', '#4a3b2e', '#8a8a90', '#314d6e', '#1d1d22'].map(cor),
   };
   TORSO.meia = [...TORSO.verao.slice(0, 6), ...TORSO.inverno.slice(0, 6)];
   const CALCA = ['#2a2f3a', '#1f2430', '#3d4a63', '#5b4e3a', '#262626', '#6a6f78', '#8a7a5a', '#c9bfa8', '#43506b'].map(cor);
@@ -134,7 +135,7 @@ uniform float uVidaT; uniform float uAnima;`)
   const ACESS = {
     inverno: ['#b23a3a', '#2f4a6b', '#d8c07a', '#3a3a3a', '#e0e0e0', '#5a7a3a', '#7a2a4a'].map(cor),
     meia: ['#6b4a2a', '#2f4a6b', '#c8202a', '#3a3a3a', '#d8c07a', '#3c8f4a'].map(cor),
-    verao: ['#e2cf9a', '#f4f1ea', '#2a5fb0', '#c8202a', '#151515', '#e8a020', '#6b4a2a'].map(cor),
+    verao: ['#e2cf9a', '#f4f1ea', '#2f3a4a', '#151515', '#8a8f96', '#6b4a2a', '#c9bfa8'].map(cor),
   };
   const NEON = ['#ff3ad8', '#3af0ff', '#b4ff3a', '#ffb43a'].map(cor);
   const chance = (tab) => { const r = rnd(); let a = 0; for (let k = 0; k < tab.length; k++) { a += tab[k]; if (r < a) return k + 1; } return 0; };
@@ -147,7 +148,7 @@ uniform float uVidaT; uniform float uAnima;`)
     const ext = kid ? (rnd() < 0.5 ? 2 : inv && rnd() < 0.4 ? 1 : 0) : chance(inv ? [0.5, 0.1, 0.12] : ver ? [0, 0.18, 0.2] : [0.15, 0.2, 0.15]);
     A.aAnim.setZ(i, cab + 4 * chap + 16 * cas + 64 * ext);
     poe3(A.aAcess, i, sorteia(ACESS[est] ?? ACESS.meia));
-    if (!kid && rnd() < 0.03) poe3(A.aTorso, i, sorteia(NEON)); // um ou outro de jaqueta neon
+    if (!kid && rnd() < 0.008) poe3(A.aTorso, i, sorteia(NEON)); // um ou outro de jaqueta neon
   }
 
   // ---------- grafos de ruas (do que ruas.json já carrega) ----------

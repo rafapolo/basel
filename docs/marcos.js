@@ -98,7 +98,7 @@ function texRathaus() {
   const ppm = 64, W = Math.round(3.6 * ppm), H = Math.round(4.2 * ppm);
   return tex(W, H, (g) => {
     const r = mulberry(3);
-    g.fillStyle = '#a2392d'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#bd3f2d'; g.fillRect(0, 0, W, H); // vermelho mais vivo, como no Street View (#c8402e)
     for (let i = 0; i < 2400; i++) { g.fillStyle = `rgba(${r() > 0.5 ? '255,200,160' : '60,10,5'},${r() * 0.07})`; g.fillRect(r() * W, r() * H, 3 + r() * 14, 3 + r() * 10); }
     g.fillStyle = '#d4b878'; g.fillRect(0, H - 14, W, 14); g.fillStyle = '#7f261e'; g.fillRect(0, H - 17, W, 3);
     const cx = W / 2, jw = 1.0 * ppm, jh = 1.9 * ppm, jy = 0.8 * ppm;

@@ -41,7 +41,7 @@ export function criaOrtofoto(THREE, renderer, controls, base = 'data/ortofoto/')
     vec3 foto = ${amostra('vOrtoP')};
     // fica a cor média da foto (o tom da praça), sem o desenho das manchas
     float lum = dot(foto, vec3(0.299, 0.587, 0.114)), lumC = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-    vec3 suave = diffuseColor.rgb * clamp(lum / max(lumC, 0.02), 0.85, 1.15);
+    vec3 suave = mix(diffuseColor.rgb * clamp(lum / max(lumC, 0.02), 0.85, 1.15), foto * 0.92, 0.35); // um terço do tom da foto: grama verde, pedra cinza
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(foto, suave, 0.85 * baixo * perto), uOrtoChao); }`);
       }, 'chao');
     },

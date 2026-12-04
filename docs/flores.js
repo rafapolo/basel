@@ -26,8 +26,9 @@ export async function criarFlores({ cena, altura, ceu, leve = false, base = 'dat
   let sem = 91; const rnd = () => ((sem = (sem * 16807) % 2147483647) / 2147483647);
   const itens = []; // {x, y, z, s, tipo, r}
   const vasos = [];
-  // 1. fontanários: 3 ou 4 vasos redondos em volta, fora da bacia, 4 a 6 tufos em cada
-  for (const [x, z, t, a] of det.fontes) {
+  // 1. fontanários: vasos em volta tirados (Street View, 2026-12-04: as fontes de Basel não têm vasos em volta; na Marktplatz
+  // eles pareciam cones coloridos). O laço fica para quando houver vasos de verdade num lugar
+  for (const [x, z, t, a] of []) {
     const s = t ? 0.62 : 1, n = t ? 3 : 6, R = 1.5 * s + 1.1;
     for (let k = 0; k < n; k++) {
       const ang = a + Math.PI / 4 + (k * 2 * Math.PI) / n + (rnd() - 0.5) * 0.3, vx = x + Math.cos(ang) * R, vz = z + Math.sin(ang) * R, vy = altura(vx, vz);
