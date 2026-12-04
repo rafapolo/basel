@@ -48,12 +48,43 @@
     'aria-hora': ['Hora do dia', 'Time of day', 'Tageszeit'],
     'aria-data': ['Data', 'Date', 'Datum'],
     fechar: ['Fechar', 'Close', 'Schliessen'],
+    // maquete (mapa.html): a cidade em cores chapadas por ano, andares ou uso
+    maquete: ['Maquete', 'Model', 'Modell'],
+    'maquete-titulo': ['A cidade como maquete: prédios coloridos por ano de construção, andares ou uso', 'The city as a scale model: buildings coloured by year built, floors or use', 'Die Stadt als Modell: Häuser nach Baujahr, Geschossen oder Nutzung eingefärbt'],
+    'm-titulo': ['Basel, maquete', 'Basel, scale model', 'Basel, Modell'],
+    'm-descr': ['Todos os prédios de Basel numa maquete 3D, coloridos pelo ano de construção, pelo número de andares ou pelo uso no registro federal (GWR).',
+      'Every building in Basel in a 3D scale model, coloured by the year it was built, its number of floors or its use in the federal register (GWR).',
+      'Jedes Haus in Basel als 3D-Modell, eingefärbt nach Baujahr, Geschosszahl oder Nutzung im eidgenössischen Register (GWR).'],
+    'm-carregando': ['Montando a maquete…', 'Building the model…', 'Das Modell wird gebaut…'],
+    'm-sub': ['Cada prédio da cidade, pela cor', 'Every building in town, by colour', 'Jedes Haus der Stadt, nach Farbe'],
+    'm-voltar': ['Cidade', 'City', 'Stadt'],
+    'm-voltar-titulo': ['Voltar à cidade ao vivo, na mesma vista', 'Back to the live city, same view', 'Zurück zur lebendigen Stadt, gleiche Ansicht'],
+    'm-cor': ['Cor por', 'Colour by', 'Farbe nach'],
+    'm-ano': ['ano', 'year', 'Baujahr'],
+    'm-andares': ['andares', 'floors', 'Geschosse'],
+    'm-uso': ['uso', 'use', 'Nutzung'],
+    'm-arvores': ['árvores', 'trees', 'Bäume'],
+    'm-ruas': ['ruas', 'streets', 'Strassen'],
+    'm-dica': ['Clique numa classe para isolá-la; clique num prédio para a ficha. Arraste para mover, botão direito para girar.',
+      'Click a class to isolate it; click a building for its record. Drag to move, right-drag to rotate.',
+      'Klicken Sie auf eine Klasse, um sie hervorzuheben, oder auf ein Haus für seinen Eintrag. Ziehen verschiebt, rechte Maustaste dreht.'],
+    'm-creditos': ['Prédios e relevo © <a href="https://www.swisstopo.admin.ch">swisstopo</a> · ano, andares e uso: GWR (BFS) via <a href="https://data.bs.ch">data.bs.ch</a> · ruas e Reno © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · árvores: <a href="https://data.bs.ch">data.bs.ch</a> · por <a href="https://extrapolo.com" target="_blank" rel="noopener">extrapolo.com</a>',
+      'Buildings and terrain © <a href="https://www.swisstopo.admin.ch">swisstopo</a> · year, floors and use: GWR (FSO) via <a href="https://data.bs.ch">data.bs.ch</a> · streets and Rhine © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · trees: <a href="https://data.bs.ch">data.bs.ch</a> · by <a href="https://extrapolo.com" target="_blank" rel="noopener">extrapolo.com</a>',
+      'Gebäude und Relief © <a href="https://www.swisstopo.admin.ch">swisstopo</a> · Baujahr, Geschosse, Nutzung: GWR (BFS) via <a href="https://data.bs.ch">data.bs.ch</a> · Strassen und Rhein © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Bäume: <a href="https://data.bs.ch">data.bs.ch</a> · von <a href="https://extrapolo.com" target="_blank" rel="noopener">extrapolo.com</a>'],
+    'm-aria-painel': ['Legenda da maquete', 'Model legend', 'Legende des Modells'],
   };
   window.T = (k) => t(...T[k]);
 
   function aplicar() {
-    document.title = T.titulo[{ pt: 0, en: 1, de: 2 }[LANG]];
-    document.querySelector('meta[name=description]').content = window.T('descr');
+    // cada página diz as chaves do próprio título e descrição (<html data-titulo="m-titulo" data-descr="m-descr">)
+    const pg = document.documentElement.dataset;
+    document.title = window.T(pg.titulo || 'titulo');
+    const md = document.querySelector('meta[name=description]');
+    if (md) md.content = window.T(pg.descr || 'descr');
+    // links entre as páginas (a cidade e a maquete) levam a língua junto
+    document.querySelectorAll('a[data-com-lang]').forEach((a) => { const u = new URL(a.getAttribute('href'), location.href); if (LANG === 'de') u.searchParams.set('lang', 'de'); a.href = u.pathname.split('/').pop() + u.search + u.hash;
+      // a vista da cidade (#x/y/z/distância/rumo/inclinação) vai junto para a maquete, que abre no mesmo lugar
+      a.addEventListener('click', () => { if (/^#[-\d.]+(\/[-\d.]+){5}$/.test(location.hash)) a.href = a.href.split('#')[0] + location.hash; }); });
     document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = window.T(el.dataset.i18n); });
     document.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = window.T(el.dataset.i18nHtml); });
     document.querySelectorAll('[data-i18n-title]').forEach((el) => { el.title = window.T(el.dataset.i18nTitle); });
