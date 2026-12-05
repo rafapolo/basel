@@ -55,7 +55,7 @@ async function baixarBlocosIniciais() {
     ou += n; oi += p.idx.length;
   }
   window.blocosCarregados = { sel: sel.map((b) => b.k), bytes: sel.reduce((a, b) => a + b.bytes, 0), total: idx.blocos.reduce((a, b) => a + b.bytes, 0) };
-  return { decodificado: { cols, idx: idxT }, idsCarregados: new Set(sel.flatMap((b) => b.ids)) };
+  return { decodificado: { cols, idx: idxT }, idsCarregados: new Set(sel.flatMap((b) => b.ids)), indice: idx.blocos, iniciais: new Set(sel.map((b) => b.k)) };
 }
 let binTerreno = baixaBin('data/terreno.v2.bin'); // em paralelo com os prédios: a barra da abertura conta os dois
 const binCaixas = fetch('data/caixas.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null); // prédios em bloco: os de longe (abaixo)
@@ -291,14 +291,15 @@ const ruasObj = new THREE.Group();
 // ---------- prédios ----------
 carga?.etapa(0.76, t('os prédios…', 'the buildings…', 'die Häuser…'));
 const IDS_CARREGADOS = BLOCOS_ON ? bin.idsCarregados : null; // ?blocos=1: os prédios com malha fina; os outros são caixa
+const INDICE_BLOCOS = BLOCOS_ON ? bin.indice : null, BLOCO_DE_ID = new Map(); if (INDICE_BLOCOS) for (const b of INDICE_BLOCOS) for (const id of b.ids) BLOCO_DE_ID.set(id, b.k);
+const INICIAIS = BLOCOS_ON ? bin.iniciais : null;
 if (BLOCOS_ON) meta.n_tris = bin.decodificado.idx.length / 3;
 const nVert = meta.n_tris * 3;
 // predios.v2.bin (script/compacta.py): vértices únicos + índice; aqui volta à sopa de triângulos de sempre
-const ids16 = new Uint16Array(nVert);
-let q16 = new Int16Array(nVert * 3);
-{
-  const { cols: [cx, cy, cz, cid], idx } = BLOCOS_ON ? bin.decodificado : decodifica(bin, 4, 2);
-  bin = null; // 9 MB
+// sopa de triângulos a partir de vértices únicos + índice, com cada sólido do avesso desvirado (também para os blocos
+// que chegam depois, com ?blocos=1)
+function sopaDe({ cols: [cx, cy, cz, cid], idx }) {
+  const nV = idx.length, ids16 = new Uint16Array(nV), q16 = new Int16Array(nV * 3);
   // giro dos triângulos: o swissBUILDINGS3D chega com quase todo sólido do avesso (1.889 de 1.892: volume assinado
   // negativo, porque z = −norte espelha o LV95). Com FrontSide o three cortava as faces de fora: o telhado (visto de
   // cima) sumia e só se viam as paredes de dentro do lado oposto, "de papel". Aqui cada sólido do avesso é desvirado.
@@ -319,12 +320,16 @@ let q16 = new Int16Array(nVert * 3);
   }
   const gira = new Uint8Array(P.length);
   for (let i = 0; i < P.length; i++) { const g = vol[i] < 0, tt = g ? -topo[i] : topo[i]; gira[i] = tt < -1024 ? !g : g; } // 1024 = 2 m² em 1/16 m
-  for (let v = 0; v < nVert; v++) {
+  for (let v = 0; v < nV; v++) {
     const r = v % 3, k0 = idx[v - r];
     const k = gira[cid[k0]] && r ? idx[v - r + 3 - r] : idx[v]; // do avesso: troca o 2º e o 3º vértice
     q16[v * 3] = cx[k]; q16[v * 3 + 1] = cy[k]; q16[v * 3 + 2] = cz[k]; ids16[v] = cid[k];
   }
+  return { q16, ids16 };
 }
+const S0 = sopaDe(BLOCOS_ON ? bin.decodificado : decodifica(bin, 4, 2)); bin = null; // 9 MB
+const ids16 = S0.ids16;
+let q16 = S0.q16;
 // triângulos ordenados por bloco de 300 m (blocos.js): cada bloco vira uma Mesh que o three descarta fora da vista e fora
 // de cada cascata de sombra. Tudo o que vem depois (fachadas, marcos, jogo, ficha) lê os arrays já nesta ordem.
 // O bloco é o do centro do prédio, não o de cada triângulo: o prédio fica inteiro num bloco e, como a ordenação é estável,
@@ -361,18 +366,22 @@ const ehTelhado = new Uint8Array(meta.n_tris);
 }
 
 const hash = (i) => { let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
+// reboco de Basel (Street View: branco-quente, creme, cinza-esverdeado, salmão, amarelo, rosa, arenito, azul-acinzentado) e
+// telha; telhado plano moderno cinza; retoque de foto real por cima. corTri: a cor de um triângulo (também dos blocos tardios)
+const PAREDE = ['#efe6d8', '#e9e2cf', '#ebe3d3', '#e2d9c6', '#c9cfc4', '#e8b8a0', '#e3cc85', '#d8a0a0', '#c9a27a', '#b7bfc8', '#dcd3bf', '#d9c9a8'].map((c) => new THREE.Color(c));
+const TELHAS = ['#9c4f35', '#8e4a33', '#a85d3d', '#7f4636', '#6e5a4e'].map((c) => new THREE.Color(c));
+function corTri(id, telhado, c) {
+  const h = hash(id), p = P[id];
+  c.copy(telhado ? TELHAS[Math.floor(h * TELHAS.length)] : PAREDE[Math.floor(h * PAREDE.length)]);
+  if (telhado && (p.ano ?? 0) > 1945) c.set('#8c8578');
+  if (telhado ? p.telha : p.cor) c.set(telhado ? p.telha : p.cor);
+  return c;
+}
+const ehTelhadoTri = (pos, t, a, b, c) => { a.fromArray(pos, t * 9); b.fromArray(pos, t * 9 + 3); c.fromArray(pos, t * 9 + 6); const n = b.sub(a).cross(c.sub(a)).normalize(); return Math.abs(n.y) > 0.35; };
 function colorir() {
-  // reboco de Basel: ocres, rosados, cinzas e areias, alguns tons mais fortes; a paleta antiga era quase toda branca
-  // (#f6efe0, #faf4e8…) e, com o sol do ACES, as fachadas viravam papel branco
-  const parede = ['#efe6d8', '#e9e2cf', '#ebe3d3', '#e2d9c6', '#c9cfc4', '#e8b8a0', '#e3cc85', '#d8a0a0', '#c9a27a', '#b7bfc8', '#dcd3bf', '#d9c9a8'].map((c) => new THREE.Color(c)); // Street View: branco-quente, creme, cinza-esverdeado, salmão, amarelo, rosa, arenito, azul-acinzentado
-  const telhas = ['#9c4f35', '#8e4a33', '#a85d3d', '#7f4636', '#6e5a4e'].map((c) => new THREE.Color(c));
   const c = new THREE.Color();
   for (let t = 0; t < meta.n_tris; t++) {
-    const id = ids16[t * 3], h = hash(id), p = P[id];
-    // telhados planos (modernos) ficam cinza; inclinados, de telha
-    c.copy(ehTelhado[t] ? telhas[Math.floor(h * telhas.length)] : parede[Math.floor(h * parede.length)]);
-    if (ehTelhado[t] && (p.ano ?? 0) > 1945) c.set('#8c8578');
-    if (ehTelhado[t] ? p.telha : p.cor) c.set(ehTelhado[t] ? p.telha : p.cor); // retoque a partir de foto real
+    corTri(ids16[t * 3], ehTelhado[t], c);
     for (let k = 0; k < 3; k++) c.toArray(cores, (t * 3 + k) * 3);
   }
   geo.attributes.color.needsUpdate = true;
@@ -437,14 +446,14 @@ const OCULTOS = MARC.esconde(geo);
 // câmera troca o LOD2 com fachadas (o grosso dos triângulos e do custo de sombra) pela caixa do prédio (caixas.bin,
 // script/caixas.py): a planta extrudada até o telhado, nas mesmas cores de colorir(). Perto, o detalhe volta
 const LONGE_DET = 1500; // m até a borda do bloco; a névoa (ceu.js) começa por volta daí
-const caixasPorBloco = [], caixasSemMalha = []; // caixasSemMalha: plantas dos prédios sem malha fina (?blocos=1), para o jogo
+const caixasPorBloco = [], caixasSemMalha = [], caixaDoBloco = new Map(); // caixasSemMalha: plantas dos prédios sem malha fina (?blocos=1), para o jogo
 {
   const blocoDe = new Int32Array(P.length).fill(-1);
   BLOCOS.forEach(([t0, n], b) => { for (let t = t0; t < t0 + n; t++) blocoDe[ids16[t * 3]] = b; });
   const bc = await binCaixas;
   if (bc) {
-    const parede = ['#efe6d8', '#e9e2cf', '#ebe3d3', '#e2d9c6', '#c9cfc4', '#e8b8a0', '#e3cc85', '#d8a0a0', '#c9a27a', '#b7bfc8', '#dcd3bf', '#d9c9a8'].map((c) => new THREE.Color(c)); // a mesma de colorir()
-    const telhas = ['#9c4f35', '#8e4a33', '#a85d3d', '#7f4636', '#6e5a4e'].map((c) => new THREE.Color(c)), cinza = new THREE.Color('#8c8578');
+    const parede = PAREDE; // a mesma de corTri()
+    const telhas = TELHAS, cinza = new THREE.Color('#8c8578');
     const porB = BLOCOS.map(() => ({ pos: [], cor: [], idx: [] }));
     const porFora = new Map(); // ?blocos=1: caixas dos prédios sem malha fina, sempre à vista
     const dv = new DataView(bc), n = dv.getUint32(0, true), v2 = [];
@@ -455,7 +464,7 @@ const caixasPorBloco = [], caixasSemMalha = []; // caixasSemMalha: plantas dos p
       if (OCULTOS.has(id)) continue;
       let b = blocoDe[id], B;
       if (b >= 0) B = porB[b];
-      else if (IDS_CARREGADOS && !IDS_CARREGADOS.has(id)) { const k = `${Math.floor(v2[0].x / 300)},${Math.floor(v2[0].y / 300)}`; if (!porFora.has(k)) porFora.set(k, { pos: [], cor: [], idx: [] }); B = porFora.get(k); caixasSemMalha.push(v2.map((q) => [q.x, q.y])); } // ?blocos=1: prédio ainda sem malha fina
+      else if (IDS_CARREGADOS && !IDS_CARREGADOS.has(id)) { const k = BLOCO_DE_ID.get(id) ?? 'x'; if (!porFora.has(k)) porFora.set(k, { pos: [], cor: [], idx: [] }); B = porFora.get(k); caixasSemMalha.push(v2.map((q) => [q.x, q.y])); } // ?blocos=1: prédio ainda sem malha fina
       else continue;
       const h = hash(id), p = P[id];
       const cp = p.cor ? new THREE.Color(p.cor) : parede[Math.floor(h * parede.length)];
@@ -471,10 +480,10 @@ const caixasPorBloco = [], caixasSemMalha = []; // caixasSemMalha: plantas dos p
       for (const [a0, a1, a2] of THREE.ShapeUtils.triangulateShape(v2, [])) B.idx.push(i0 + a0, i0 + a2, i0 + a1, i0 + a0, i0 + a1, i0 + a2);
     }
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    for (const B of porFora.values()) { // sempre à vista (até o bloco detalhado chegar)
+    for (const [k, B] of porFora) { // sempre à vista (até o bloco detalhado chegar)
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setIndex(B.idx); g.computeBoundingSphere();
-      const m = new THREE.Mesh(g, mat); m.name = 'prédios em bloco (sem malha)'; m.matrixAutoUpdate = false; m.receiveShadow = true; m.castShadow = true; cena.add(m);
+      const m = new THREE.Mesh(g, mat); m.name = 'prédios em bloco (sem malha)'; m.matrixAutoUpdate = false; m.receiveShadow = true; m.castShadow = true; cena.add(m); caixaDoBloco.set(k, m);
     }
     porB.forEach((B, b) => {
       if (!B.idx.length) { caixasPorBloco.push(null); return; }
@@ -497,6 +506,53 @@ function zoomLOD() {
     for (const o of g.children) if (o.isInstancedMesh && o.name !== 'bondes') o.visible = perto;
   }
   renderer.shadowMap.needsUpdate = true;
+}
+// ---- ?blocos=1: blocos que chegam depois (etapa 2c). A câmera chega a menos de RAIO_CARGA da borda de um bloco ainda em
+// caixa: o arquivo dele é baixado e montado como a cidade inicial (sopa, cores, fachadas, material) num grupo à parte, e a
+// caixa some. Quando a câmera se afasta além de RAIO_DESCARTE, a malha é solta (GPU e JS) e a caixa volta. Até
+// MAX_TARDIOS blocos ao mesmo tempo; um de cada vez, para não travar o quadro
+const tardios = new THREE.Group(); tardios.name = 'prédios (blocos tardios)'; cena.add(tardios);
+const RAIO_CARGA = 900, RAIO_DESCARTE = 1500, MAX_TARDIOS = 40;
+const lotes = new Map(); let carregando = null, tBlocos = 0;
+const profTardio = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); profTardio.onBeforeCompile = (s) => injetar(s, false);
+async function carregarBloco(b) {
+  const buf = await baixaBin(`data/predios/b_${b.k}.bin`);
+  const dv = new DataView(buf), ox = dv.getInt32(4, true), oz = dv.getInt32(8, true), d = decodifica(buf.slice(12), 4, 2);
+  for (let k = 0; k < d.cols[0].length; k++) { d.cols[0][k] += ox * 16; d.cols[2][k] += oz * 16; }
+  const { q16: qq, ids16: ids } = sopaDe(d), nV = ids.length, pos = new Float32Array(nV * 3);
+  for (let i = 0; i < pos.length; i++) pos[i] = qq[i] / meta.escala;
+  for (let v = 0; v < nV; v++) { const dz = P[ids[v]].dz; if (dz) pos[v * 3 + 1] -= dz; }
+  const g = new THREE.BufferGeometry(), cor = new Float32Array(nV * 3), pid = new Float32Array(nV), c = new THREE.Color(), va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
+  for (let t = 0; t < nV / 3; t++) { corTri(ids[t * 3], ehTelhadoTri(pos, t, va, vb, vc), c); for (let k = 0; k < 3; k++) { c.toArray(cor, (t * 3 + k) * 3); pid[t * 3 + k] = ids[t * 3]; } }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('pid', new THREE.BufferAttribute(pid, 1)); g.setAttribute('color', new THREE.BufferAttribute(cor, 3));
+  const antes = new Set(cena.children);
+  const F = criarFachadas({ cena, meta: { ...meta, n_tris: nV / 3 }, posicoes: pos, ids16: ids, U, ruas, altura });
+  const extras = cena.children.filter((o) => !antes.has(o));
+  g.setAttribute('fa', F.atributos.fa); g.setAttribute('fb', F.atributos.fb); g.computeBoundingSphere();
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  mat.onBeforeCompile = (s) => { injetar(s, true); F.injetar(s); }; orto.telhados(mat);
+  const m = new THREE.Mesh(g, mat); m.name = 'prédios'; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = profTardio; m.matrixAutoUpdate = false;
+  m.userData.ids16 = ids; tardios.add(m);
+  soltarAposSubir(g.attributes.color, g.attributes.pid, g.attributes.fa, g.attributes.fb);
+  caixaDoBloco.get(b.k)?.visible && (caixaDoBloco.get(b.k).visible = false);
+  lotes.set(b.k, { m, extras });
+  renderer.shadowMap.needsUpdate = true;
+}
+function soltarBloco(k) {
+  const L = lotes.get(k); if (!L) return;
+  for (const o of [L.m, ...L.extras]) { o.parent?.remove(o); o.geometry?.dispose(); if (o.material && o.material !== profTardio) o.material.dispose?.(); }
+  lotes.delete(k); const cx = caixaDoBloco.get(k); if (cx) cx.visible = true;
+  renderer.shadowMap.needsUpdate = true;
+}
+function blocosSobDemanda(agora) {
+  if (!INDICE_BLOCOS || carregando || agora - tBlocos < 800) return;
+  tBlocos = agora;
+  const p = camera.position, dist = (b) => Math.hypot((b.x0 + b.x1) / 2 - p.x, (b.z0 + b.z1) / 2 - p.z) - Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2;
+  for (const k of [...lotes.keys()]) { const b = INDICE_BLOCOS.find((x) => x.k === k); if (dist(b) > RAIO_DESCARTE) soltarBloco(k); }
+  if (lotes.size >= MAX_TARDIOS) return;
+  let melhor = null, dm = RAIO_CARGA;
+  for (const b of INDICE_BLOCOS) { if (INICIAIS.has(b.k) || lotes.has(b.k)) continue; const d = dist(b); if (d < dm) { dm = d; melhor = b; } }
+  if (melhor) { carregando = melhor.k; carregarBloco(melhor).catch((e) => console.warn('bloco', melhor.k, e)).finally(() => { carregando = null; }); }
 }
 // troca por distância: no laço, quando a câmera anda (ou a cada 0,5 s)
 const vB = new THREE.Vector3(), camLOD = new THREE.Vector3(1e9, 0, 0); let tLOD = 0;
@@ -609,11 +665,12 @@ canvas.addEventListener('pointerup', (e) => {
   if (!apertou || Math.hypot(e.clientX - apertou[0], e.clientY - apertou[1]) > 5 || (typeof window.tour?.ativo === "function" && window.tour.ativo()) || window.jogo?.ativo()) return;
   const r = canvas.getBoundingClientRect();
   raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-  const hits = raio.intersectObject(predios, true);
-  const hit = hits.find((h) => !OCULTOS.has(ids16[h.face.a]));
+  const hits = raio.intersectObjects([predios, tardios], true).sort((a, b) => a.distance - b.distance);
+  const idDe = (h) => (h.object.userData.ids16 ?? ids16)[h.face.a]; // blocos tardios (?blocos=1) têm o próprio ids16
+  const hit = hits.find((h) => !OCULTOS.has(idDe(h)));
   const hm = MARC.acerta(raio);
   if (hm && (!hit || hm.distance < hit.distance)) abrirFicha(hm.pid);
-  else if (hit) abrirFicha(ids16[hit.face.a]); else fecharFicha();
+  else if (hit) abrirFicha(idDe(hit)); else fecharFicha();
 });
 
 // ---------- vista de rua: clique duplo no chão desce a câmera à altura dos olhos ali ----------
@@ -665,7 +722,7 @@ canvas.addEventListener('dblclick', (e) => {
   const naBici = !!window.jogo?.ativo();
   const r = canvas.getBoundingClientRect();
   raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-  const chao = raio.intersectObject(CH.malha, true)[0], pr = raio.intersectObject(predios, true).find((h) => !OCULTOS.has(ids16[h.face.a]));
+  const chao = raio.intersectObject(CH.malha, true)[0], pr = raio.intersectObjects([predios, tardios], true).sort((a, b) => a.distance - b.distance).find((h) => !OCULTOS.has((h.object.userData.ids16 ?? ids16)[h.face.a]));
   let p = chao?.point;
   // prédio na frente do chão: desce na rua diante da fachada clicada
   if (pr && (!chao || pr.distance < chao.distance)) p = pr.point.clone();
@@ -779,7 +836,7 @@ function quadro(agora) {
   requestAnimationFrame(quadro);
   const dtq = agora - (tQuadro || agora);
   andarRua(Math.min(0.05, dtq / 1000)); tQuadro = agora;
-  trocarLOD(agora); if (atualizarLOD(camera, agora)) renderer.shadowMap.needsUpdate = true; zoomLOD();
+  trocarLOD(agora); blocosSobDemanda(agora); if (atualizarLOD(camera, agora)) renderer.shadowMap.needsUpdate = true; zoomLOD();
   adaptarResolucao(dtq, agora);
   if (!(typeof window.tour?.ativo === "function" && window.tour.ativo()) && !window.jogo?.ativo()) controls.update();
   // nunca abaixo do chão nem dentro do Reno: a câmera fica ao menos 1,5 m acima do relevo (ou da água)
