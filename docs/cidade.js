@@ -30,12 +30,39 @@ const q = new URLSearchParams(location.search);
 
 const carga = window.carga;
 carga?.etapa(0.03, t('baixando os dados…', 'downloading the data…', 'Daten werden geladen…'));
+// ?blocos=1 (tarefa 20, etapa 2c, em teste): só os prédios perto da câmera de abertura (raio de 1 km, mais a cidade velha,
+// onde estão os marcos) chegam detalhados, em arquivos por bloco de 300 m (script/predios_blocos.py); o resto fica nas
+// caixas de caixas.bin. Os blocos chegam em ordem e viram a mesma sopa de triângulos de predios.v2.bin (cols + índice)
+const BLOCOS_ON = q.get('blocos') === '1';
+const RAIO_INICIAL = 1000;
+async function baixarBlocosIniciais() {
+  const idx = await fetch('data/predios/blocos.json').then((r) => r.json());
+  // ponto de referência: o alvo do # do link, ou a câmera da vista da Pfalz
+  let cx = -720, cz = 682; { const p = location.hash.slice(1).split('/').map(Number); if (p.length === 6 && p.every(Number.isFinite)) { cx = p[0]; cz = p[2]; } }
+  const perto = (b) => { const mx = (b.x0 + b.x1) / 2, mz = (b.z0 + b.z1) / 2, r = Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2;
+    return Math.hypot(mx - cx, mz - cz) - r < RAIO_INICIAL || Math.hypot(mx, mz) - r < 700; };
+  const sel = idx.blocos.filter(perto);
+  const bufs = await Promise.all(sel.map((b) => baixaBin(`data/predios/b_${b.k}.bin`)));
+  // decodifica cada bloco e junta: x e z voltam à origem local (1/16 m), o índice ganha o deslocamento dos vértices
+  const partes = bufs.map((buf) => { const dv = new DataView(buf), ox = dv.getInt32(4, true), oz = dv.getInt32(8, true); return { ox, oz, ...decodifica(buf.slice(12), 4, 2) }; });
+  const nu = partes.reduce((a, p) => a + p.cols[0].length, 0), ni = partes.reduce((a, p) => a + p.idx.length, 0);
+  const cols = [0, 1, 2, 3].map(() => new Int16Array(nu)), idxT = new Uint32Array(ni);
+  let ou = 0, oi = 0;
+  for (const p of partes) {
+    const n = p.cols[0].length; // escala 16 (1/16 m), a de predios.json
+    for (let k = 0; k < n; k++) { cols[0][ou + k] = p.cols[0][k] + p.ox * 16; cols[1][ou + k] = p.cols[1][k]; cols[2][ou + k] = p.cols[2][k] + p.oz * 16; cols[3][ou + k] = p.cols[3][k]; }
+    for (let k = 0; k < p.idx.length; k++) idxT[oi + k] = p.idx[k] + ou;
+    ou += n; oi += p.idx.length;
+  }
+  window.blocosCarregados = { sel: sel.map((b) => b.k), bytes: sel.reduce((a, b) => a + b.bytes, 0), total: idx.blocos.reduce((a, b) => a + b.bytes, 0) };
+  return { decodificado: { cols, idx: idxT }, idsCarregados: new Set(sel.flatMap((b) => b.ids)) };
+}
 let binTerreno = baixaBin('data/terreno.v2.bin'); // em paralelo com os prédios: a barra da abertura conta os dois
 const binCaixas = fetch('data/caixas.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null); // prédios em bloco: os de longe (abaixo)
 let [meta, ruas, bin, rel, RETOQUES, FRONTEIRA] = await Promise.all([
   fetch('data/predios.json').then((r) => r.json()),
   fetch('data/ruas.json').then((r) => r.json()),
-  baixaBin('data/predios.v2.bin'),
+  BLOCOS_ON ? baixarBlocosIniciais() : baixaBin('data/predios.v2.bin'),
   fetch('data/relevo.bin').then((r) => r.arrayBuffer()),
   // retoques por prédio (EGID → cor da parede, do telhado, material), tirados de fotos reais do Commons (script/casa_referencias.py)
   fetch('data/retoques.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
@@ -263,12 +290,14 @@ const ruasObj = new THREE.Group();
 
 // ---------- prédios ----------
 carga?.etapa(0.76, t('os prédios…', 'the buildings…', 'die Häuser…'));
+const IDS_CARREGADOS = BLOCOS_ON ? bin.idsCarregados : null; // ?blocos=1: os prédios com malha fina; os outros são caixa
+if (BLOCOS_ON) meta.n_tris = bin.decodificado.idx.length / 3;
 const nVert = meta.n_tris * 3;
 // predios.v2.bin (script/compacta.py): vértices únicos + índice; aqui volta à sopa de triângulos de sempre
 const ids16 = new Uint16Array(nVert);
 let q16 = new Int16Array(nVert * 3);
 {
-  const { cols: [cx, cy, cz, cid], idx } = decodifica(bin, 4, 2);
+  const { cols: [cx, cy, cz, cid], idx } = BLOCOS_ON ? bin.decodificado : decodifica(bin, 4, 2);
   bin = null; // 9 MB
   // giro dos triângulos: o swissBUILDINGS3D chega com quase todo sólido do avesso (1.889 de 1.892: volume assinado
   // negativo, porque z = −norte espelha o LV95). Com FrontSide o three cortava as faces de fora: o telhado (visto de
@@ -408,7 +437,7 @@ const OCULTOS = MARC.esconde(geo);
 // câmera troca o LOD2 com fachadas (o grosso dos triângulos e do custo de sombra) pela caixa do prédio (caixas.bin,
 // script/caixas.py): a planta extrudada até o telhado, nas mesmas cores de colorir(). Perto, o detalhe volta
 const LONGE_DET = 1500; // m até a borda do bloco; a névoa (ceu.js) começa por volta daí
-const caixasPorBloco = [];
+const caixasPorBloco = [], caixasSemMalha = []; // caixasSemMalha: plantas dos prédios sem malha fina (?blocos=1), para o jogo
 {
   const blocoDe = new Int32Array(P.length).fill(-1);
   BLOCOS.forEach(([t0, n], b) => { for (let t = t0; t < t0 + n; t++) blocoDe[ids16[t * 3]] = b; });
@@ -417,13 +446,18 @@ const caixasPorBloco = [];
     const parede = ['#efe6d8', '#e9e2cf', '#ebe3d3', '#e2d9c6', '#c9cfc4', '#e8b8a0', '#e3cc85', '#d8a0a0', '#c9a27a', '#b7bfc8', '#dcd3bf', '#d9c9a8'].map((c) => new THREE.Color(c)); // a mesma de colorir()
     const telhas = ['#9c4f35', '#8e4a33', '#a85d3d', '#7f4636', '#6e5a4e'].map((c) => new THREE.Color(c)), cinza = new THREE.Color('#8c8578');
     const porB = BLOCOS.map(() => ({ pos: [], cor: [], idx: [] }));
+    const porFora = new Map(); // ?blocos=1: caixas dos prédios sem malha fina, sempre à vista
     const dv = new DataView(bc), n = dv.getUint32(0, true), v2 = [];
     let o = 4;
     for (let a = 0; a < n; a++) {
       const id = dv.getUint16(o, true), y0 = dv.getInt16(o + 2, true) / 16, y1 = dv.getInt16(o + 4, true) / 16, np = dv.getUint16(o + 6, true); o += 8;
       v2.length = 0; for (let k = 0; k < np; k++, o += 4) v2.push(new THREE.Vector2(dv.getInt16(o, true) / 16, dv.getInt16(o + 2, true) / 16));
-      const b = blocoDe[id]; if (b < 0 || OCULTOS.has(id)) continue;
-      const B = porB[b], h = hash(id), p = P[id];
+      if (OCULTOS.has(id)) continue;
+      let b = blocoDe[id], B;
+      if (b >= 0) B = porB[b];
+      else if (IDS_CARREGADOS && !IDS_CARREGADOS.has(id)) { const k = `${Math.floor(v2[0].x / 300)},${Math.floor(v2[0].y / 300)}`; if (!porFora.has(k)) porFora.set(k, { pos: [], cor: [], idx: [] }); B = porFora.get(k); caixasSemMalha.push(v2.map((q) => [q.x, q.y])); } // ?blocos=1: prédio ainda sem malha fina
+      else continue;
+      const h = hash(id), p = P[id];
       const cp = p.cor ? new THREE.Color(p.cor) : parede[Math.floor(h * parede.length)];
       const ct = p.telha ? new THREE.Color(p.telha) : (p.ano ?? 0) > 1945 ? cinza : telhas[Math.floor(h * telhas.length)];
       for (let k = 0; k < np; k++) {
@@ -437,6 +471,11 @@ const caixasPorBloco = [];
       for (const [a0, a1, a2] of THREE.ShapeUtils.triangulateShape(v2, [])) B.idx.push(i0 + a0, i0 + a2, i0 + a1, i0 + a0, i0 + a1, i0 + a2);
     }
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    for (const B of porFora.values()) { // sempre à vista (até o bloco detalhado chegar)
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setIndex(B.idx); g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, mat); m.name = 'prédios em bloco (sem malha)'; m.matrixAutoUpdate = false; m.receiveShadow = true; m.castShadow = true; cena.add(m);
+    }
     porB.forEach((B, b) => {
       if (!B.idx.length) { caixasPorBloco.push(null); return; }
       const g = new THREE.BufferGeometry();
@@ -914,7 +953,7 @@ window.cidade = {
   THREE, FACH, MARC, U, camera, renderer, arvores, centro, controls, lerCamera, porCamera, definirNoite, fecharFicha, abrirFicha,
   noite: () => ceu.estado().noite > 0.5, estat, VISTA_PFALZ, altura, ceu, cena, sairRua, rua: () => RUA.on, fasnacht: () => FAS, fasnachtSegunda: (a) => FAS_SEG(a),
   // para o modo jogo (jogo.js): plantas dos prédios, pontes e o Reno
-  posicoes, nTris: meta.n_tris, ruas, cotaPonta, cotaPonte: MARC.cotaPonte, nivelReno: AGUA.nivel, corrente: AGUA.corrente, locais: LOCAIS, relevo: R, ponte: MITTLERE,
+  posicoes, nTris: meta.n_tris, ruas, cotaPonta, cotaPonte: MARC.cotaPonte, nivelReno: AGUA.nivel, corrente: AGUA.corrente, locais: LOCAIS, caixasSemMalha, relevo: R, ponte: MITTLERE,
 };
 await import('./tour.js');
 await import('./jogo.js');

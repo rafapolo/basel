@@ -58,6 +58,15 @@ function montarGrade() {
     const x = G.x0 + (q % G.nx) + 0.5, z = G.z0 + Math.floor(q / G.nx) + 0.5;
     if (baixo[q] / 10 - 200 > altura(x, z) + 2.4) ocup[q] = 0;
   }
+  // prédios ainda sem malha fina (cidade.js com ?blocos=1): a planta da caixa barra inteira
+  for (const pol of C.caixasSemMalha ?? []) {
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of pol) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    for (let z = Math.floor(z0); z <= z1; z++) for (let x = Math.floor(x0); x <= x1; x++) {
+      const px = x + 0.5, pz = z + 0.5; let d = false;
+      for (let i = 0, j = pol.length - 1; i < pol.length; j = i++) if ((pol[i][1] > pz) !== (pol[j][1] > pz) && px < ((pol[j][0] - pol[i][0]) * (pz - pol[i][1])) / (pol[j][1] - pol[i][1]) + pol[i][0]) d = !d;
+      if (d) { const q = cel(px, pz); if (q >= 0) ocup[q] = 1; }
+    }
+  }
   // carros estacionados (vida.js): barram como parede (4,3 x 1,9 m); bater num deles não acaba a corrida
   for (const [x, z, ux, uz] of window.vida?.estacionados ?? []) {
     for (let a = -2.15; a <= 2.15; a += 0.5) for (let b = -0.95; b <= 0.95; b += 0.5) {
