@@ -446,7 +446,7 @@ const OCULTOS = MARC.esconde(geo);
 // câmera troca o LOD2 com fachadas (o grosso dos triângulos e do custo de sombra) pela caixa do prédio (caixas.bin,
 // script/caixas.py): a planta extrudada até o telhado, nas mesmas cores de colorir(). Perto, o detalhe volta
 const LONGE_DET = 1500; // m até a borda do bloco; a névoa (ceu.js) começa por volta daí
-const caixasPorBloco = [], caixasSemMalha = [], caixaDoBloco = new Map(); // caixasSemMalha: plantas dos prédios sem malha fina (?blocos=1), para o jogo
+const caixasPorBloco = [], caixasSemMalha = [], caixaDoBloco = new Map(), caixasDoBlocoK = new Map(); // caixasSemMalha: plantas dos prédios sem malha fina (?blocos=1), para o jogo
 {
   const blocoDe = new Int32Array(P.length).fill(-1);
   BLOCOS.forEach(([t0, n], b) => { for (let t = t0; t < t0 + n; t++) blocoDe[ids16[t * 3]] = b; });
@@ -464,7 +464,7 @@ const caixasPorBloco = [], caixasSemMalha = [], caixaDoBloco = new Map(); // cai
       if (OCULTOS.has(id)) continue;
       let b = blocoDe[id], B;
       if (b >= 0) B = porB[b];
-      else if (IDS_CARREGADOS && !IDS_CARREGADOS.has(id)) { const k = BLOCO_DE_ID.get(id) ?? 'x'; if (!porFora.has(k)) porFora.set(k, { pos: [], cor: [], idx: [] }); B = porFora.get(k); caixasSemMalha.push(v2.map((q) => [q.x, q.y])); } // ?blocos=1: prédio ainda sem malha fina
+      else if (IDS_CARREGADOS && !IDS_CARREGADOS.has(id)) { const k = BLOCO_DE_ID.get(id) ?? 'x'; if (!porFora.has(k)) porFora.set(k, { pos: [], cor: [], idx: [] }); B = porFora.get(k); const cx = { id, y0, pts: v2.map((q) => [q.x, q.y]) }; caixasSemMalha.push(cx); if (!caixasDoBlocoK.has(k)) caixasDoBlocoK.set(k, []); caixasDoBlocoK.get(k).push(cx); } // ?blocos=1: prédio ainda sem malha fina
       else continue;
       const h = hash(id), p = P[id];
       const cp = p.cor ? new THREE.Color(p.cor) : parede[Math.floor(h * parede.length)];
@@ -536,6 +536,7 @@ async function carregarBloco(b) {
   soltarAposSubir(g.attributes.color, g.attributes.pid, g.attributes.fa, g.attributes.fb);
   caixaDoBloco.get(b.k)?.visible && (caixaDoBloco.get(b.k).visible = false);
   lotes.set(b.k, { m, extras });
+  window.jogo?.gradeBloco?.(pos, nV / 3, caixasDoBlocoK.get(b.k) ?? []); // a e-bike passa a ver a malha fina (vãos e passarelas)
   renderer.shadowMap.needsUpdate = true;
 }
 function soltarBloco(k) {

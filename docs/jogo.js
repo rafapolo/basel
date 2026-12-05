@@ -25,10 +25,9 @@ const RAIO_ALVO = 9;
 // ---------- grade de ocupação (prédios) e de altura das pontes ----------
 const R = C.relevo, G = { x0: R.x0, z0: R.z0, nx: Math.floor((R.nx - 1) * R.passo), nz: Math.floor((R.ny - 1) * R.passo) };
 let ocup = null, hPonte = null;
-function montarGrade() {
-  ocup = new Uint8Array(G.nx * G.nz);
-  hPonte = new Float32Array(G.nx * G.nz).fill(NaN);
-  const p = C.posicoes, nt = C.nTris;
+// grade de um conjunto de triângulos (os da cidade inicial, ou os de um bloco que chegou depois): telhados, pisos e tetos
+// barram; onde a superfície mais baixa fica a mais de 2,4 m do chão e há outra por cima, é vão (passagem, passarela)
+function rasterizar(p, nt) {
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
   // passagens (túneis sob prédios, o Messeplatz): por célula, a superfície horizontal mais baixa do prédio (piso, ou o teto
   // do vão) em decímetros; onde ela fica a mais de 2,4 m do chão e há outra por cima (o telhado), passa-se por baixo.
@@ -58,15 +57,30 @@ function montarGrade() {
     const x = G.x0 + (q % G.nx) + 0.5, z = G.z0 + Math.floor(q / G.nx) + 0.5;
     if (baixo[q] / 10 - 200 > altura(x, z) + 2.4) ocup[q] = 0;
   }
-  // prédios ainda sem malha fina (cidade.js com ?blocos=1): a planta da caixa barra inteira
-  for (const pol of C.caixasSemMalha ?? []) {
-    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of pol) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    for (let z = Math.floor(z0); z <= z1; z++) for (let x = Math.floor(x0); x <= x1; x++) {
-      const px = x + 0.5, pz = z + 0.5; let d = false;
-      for (let i = 0, j = pol.length - 1; i < pol.length; j = i++) if ((pol[i][1] > pz) !== (pol[j][1] > pz) && px < ((pol[j][0] - pol[i][0]) * (pz - pol[i][1])) / (pol[j][1] - pol[i][1]) + pol[i][0]) d = !d;
-      if (d) { const q = cel(px, pz); if (q >= 0) ocup[q] = 1; }
-    }
+}
+// planta de uma caixa (prédio ainda sem malha fina, { pts, y0 }): v = 1 barra, 0 libera; a que começa a mais de 2,4 m do chão
+// (uma passarela entre dois prédios) não barra
+function pintaPoligono({ pts: pol, y0 }, v) {
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of pol) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  if (v && y0 != null && y0 > altura((x0 + x1) / 2, (z0 + z1) / 2) + 2.4) return;
+  for (let z = Math.floor(z0); z <= z1; z++) for (let x = Math.floor(x0); x <= x1; x++) {
+    const px = x + 0.5, pz = z + 0.5; let d = false;
+    for (let i = 0, j = pol.length - 1; i < pol.length; j = i++) if ((pol[i][1] > pz) !== (pol[j][1] > pz) && px < ((pol[j][0] - pol[i][0]) * (pz - pol[i][1])) / (pol[j][1] - pol[i][1]) + pol[i][0]) d = !d;
+    if (d) { const q = cel(px, pz); if (q >= 0) ocup[q] = v; }
   }
+}
+// um bloco chegou com malha fina (cidade.js): as caixas dele saem da grade e entram os triângulos, com os vãos
+function gradeBloco(pos, nt, caixas) {
+  if (!ocup) return;
+  for (const cx of caixas) pintaPoligono(cx, 0);
+  rasterizar(pos, nt);
+}
+function montarGrade() {
+  ocup = new Uint8Array(G.nx * G.nz);
+  hPonte = new Float32Array(G.nx * G.nz).fill(NaN);
+  rasterizar(C.posicoes, C.nTris);
+  // prédios ainda sem malha fina (cidade.js, blocos): a planta da caixa barra inteira, menos a que flutua (passarela sobre a rua)
+  for (const cx of C.caixasSemMalha ?? []) pintaPoligono(cx, 1);
   // carros estacionados (vida.js): barram como parede (4,3 x 1,9 m); bater num deles não acaba a corrida
   for (const [x, z, ux, uz] of window.vida?.estacionados ?? []) {
     for (let a = -2.15; a <= 2.15; a += 0.5) for (let b = -0.95; b <= 0.95; b += 0.5) {
@@ -580,5 +594,5 @@ function levar(x, z, rumoPedido = null) {
   OLHO.yaw = OLHO.pitch = 0;
   return true;
 }
-window.jogo = { iniciar, parar, levar, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua };
+window.jogo = { iniciar, parar, levar, gradeBloco, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua };
 if (new URLSearchParams(location.search).get('jogo') === '1') iniciar();
