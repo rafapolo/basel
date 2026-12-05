@@ -334,7 +334,7 @@ const hash = (i) => { let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 
 function colorir() {
   // reboco de Basel: ocres, rosados, cinzas e areias, alguns tons mais fortes; a paleta antiga era quase toda branca
   // (#f6efe0, #faf4e8…) e, com o sol do ACES, as fachadas viravam papel branco
-  const parede = ['#e6d6b8', '#dcc59c', '#e8dccb', '#d7c7a6', '#d2c8b6', '#e2c7a2', '#d9b9a6', '#c9ccbb', '#d8b07e', '#c99f93', '#b9c1b2', '#ece3d2'].map((c) => new THREE.Color(c));
+  const parede = ['#efe6d8', '#e9e2cf', '#ebe3d3', '#e2d9c6', '#c9cfc4', '#e8b8a0', '#e3cc85', '#d8a0a0', '#c9a27a', '#b7bfc8', '#dcd3bf', '#d9c9a8'].map((c) => new THREE.Color(c)); // Street View: branco-quente, creme, cinza-esverdeado, salmão, amarelo, rosa, arenito, azul-acinzentado
   const telhas = ['#9c4f35', '#8e4a33', '#a85d3d', '#7f4636', '#6e5a4e'].map((c) => new THREE.Color(c));
   const c = new THREE.Color();
   for (let t = 0; t < meta.n_tris; t++) {
@@ -354,7 +354,7 @@ const U = { uSel: { value: -1 }, uNoite: { value: 0 }, uApagao: { value: 0 } }; 
 let apagaAlvo = 0; // 1 durante o Morgestraich (fasnacht.js), ver laço
 let raioT = -1e9, proxRaio = 0; const BRANCO_RAIO = new THREE.Color('#dfe6ff'); // relâmpagos em trovoada (nuvens.js → TEMPO)
 performance.mark('fachadas'); // tempo de montagem: performance.getEntriesByName('fachadas', 'measure')
-const FACH = criarFachadas({ cena, meta, posicoes, ids16, U });
+const FACH = criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura });
 performance.measure('fachadas', 'fachadas');
 geo.setAttribute('fa', FACH.atributos.fa);
 geo.setAttribute('fb', FACH.atributos.fb);
