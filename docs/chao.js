@@ -131,7 +131,11 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     float grao = hsh(floor(vChaoP * 14.0));
     vec3 cAsf = vec3(0.075, 0.075, 0.08) * (0.82 + 0.3 * mancha + (grao - 0.5) * 0.18 * perto);
     // paralelepípedo: fileiras desencontradas de pedras de ~16 x 11 cm, junta escura, cor por pedra
-    vec2 pp = vChaoP / vec2(0.17, 0.115); float fil = floor(pp.y); pp.x += hsh(vec2(fil, 3.0)) * 8.0;
+    // em leque (Segmentbogenpflaster, como nas praças e ruas antigas de Basel no Street View): arcos de 1,6 m de corda,
+    // pedras de ~16 x 11 cm assentadas ao longo de cada arco
+    vec2 gq = vChaoP / 1.6, fq = fract(gq) - vec2(0.5, 0.0), cq = floor(gq);
+    float rq = length(fq + vec2(0.0, 0.75)), aq = atan(fq.x, fq.y + 0.75);
+    vec2 pp = vec2(aq * rq * 1.6 / 0.17, rq * 1.6 / 0.115 + hsh(cq) * 3.0); float fil = floor(pp.y); pp.x += hsh(vec2(fil, 3.0)) * 8.0;
     vec2 cel = floor(pp), fr = fract(pp);
     float junta = 1.0 - smoothstep(0.0, 0.16, min(min(fr.x, 1.0 - fr.x) * 0.7, min(fr.y, 1.0 - fr.y)));
     float tom = hsh(cel);
