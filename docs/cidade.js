@@ -30,10 +30,10 @@ const q = new URLSearchParams(location.search);
 
 const carga = window.carga;
 carga?.etapa(0.03, t('baixando os dados…', 'downloading the data…', 'Daten werden geladen…'));
-// ?blocos=1 (tarefa 20, etapa 2c, em teste): só os prédios perto da câmera de abertura (raio de 1 km, mais a cidade velha,
+// blocos (tarefa 20, etapa 2c): só os prédios perto da câmera de abertura (raio de 1 km, mais a cidade velha,
 // onde estão os marcos) chegam detalhados, em arquivos por bloco de 300 m (script/predios_blocos.py); o resto fica nas
 // caixas de caixas.bin. Os blocos chegam em ordem e viram a mesma sopa de triângulos de predios.v2.bin (cols + índice)
-const BLOCOS_ON = q.get('blocos') === '1';
+const BLOCOS_ON = q.get('blocos') !== '0'; // padrão desde 2026-12-05; ?blocos=0 volta ao predios.v2.bin inteiro
 const RAIO_INICIAL = 1000;
 async function baixarBlocosIniciais() {
   const idx = await fetch('data/predios/blocos.json').then((r) => r.json());

@@ -41,7 +41,9 @@ for (const f of CLASSICOS) {
 cpSync(join(SRC, 'data'), join(DIST, 'data'), { recursive: true });
 for (const f of ['favicon.svg', 'favicon-32.png', 'apple-touch-icon.png', 'og.jpg']) cpSync(join(SRC, f), join(DIST, f)); // ícones e a imagem de compartilhamento
 const MALHAS = ['data/predios.v2.bin', 'data/terreno.v2.bin'];
-const z = Bun.spawnSync(['uv', 'run', '--quiet', '--with', 'zopfli', 'python', join(ROOT, 'script/comprime_malhas.py'), ...MALHAS.map((m) => join(DIST, m))], { cwd: ROOT });
+// prédios por bloco de 300 m (script/predios_blocos.py): a cidade baixa só os de perto; também vão com .gz (zopfli)
+const BLOCOS = readdirSync(join(DIST, 'data/predios')).filter((f) => f.endsWith('.bin')).map((f) => `data/predios/${f}`);
+const z = Bun.spawnSync(['uv', 'run', '--quiet', '--with', 'zopfli', 'python', join(ROOT, 'script/comprime_malhas.py'), ...MALHAS.map((m) => join(DIST, m)), ...BLOCOS.map((m) => join(DIST, m))], { cwd: ROOT });
 const comGz = z.exitCode === 0;
 console.log(comGz ? z.stdout.toString().trim() : 'zopfli: sem uv, as malhas vão sem .gz');
 // hash do conteúdo de cada arquivo de dados: chave do cache de dados do service worker
@@ -56,7 +58,8 @@ for (const f of readdirSync(join(DIST, 'data'), { recursive: true })) {
 // pedaços importados estaticamente por um módulo de entrada (o three entre eles): o navegador os pede já, sem esperar o parse
 const estaticosDe = (m) => [...new Set([...readFileSync(join(DIST, m), 'utf-8').matchAll(/(?:^|[;}\s])import\s*(?:[^'"()]*?from\s*)?["'](\.\/js\/[^"']+)["']/g)].map((x) => x[1]))];
 const ABERTURAS = {
-  'index.html': ['data/predios.json', 'data/ruas.json', 'data/relevo.bin', 'data/entorno.json', ...MALHAS.map((m) => (comGz ? m + '.gz' : m))],
+  // a cidade não baixa mais predios.v2.bin (só os blocos de perto, escolhidos pela câmera): no preload, o índice dos blocos
+  'index.html': ['data/predios.json', 'data/ruas.json', 'data/relevo.bin', 'data/entorno.json', 'data/predios/blocos.json', 'data/caixas.bin', comGz ? 'data/terreno.v2.bin.gz' : 'data/terreno.v2.bin'],
   'mapa.html': ['data/predios.json', 'data/ruas.json', 'data/reno.json', ...MALHAS.map((m) => (comGz ? m + '.gz' : m))],
 };
 const ABERTURA = ABERTURAS['index.html']; // o service worker pré-carrega os da cidade (os da maquete são quase os mesmos)
