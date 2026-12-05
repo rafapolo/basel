@@ -554,6 +554,60 @@ function blocosSobDemanda(agora) {
   for (const b of INDICE_BLOCOS) { if (INICIAIS.has(b.k) || lotes.has(b.k)) continue; const d = dist(b); if (d < dm) { dm = d; melhor = b; } }
   if (melhor) { carregando = melhor.k; carregarBloco(melhor).catch((e) => console.warn('bloco', melhor.k, e)).finally(() => { carregando = null; }); }
 }
+// ---- o cantão inteiro em caixa (2026-12-05; script/cantao.py → cantao.bin, 0,9 MB): fora do recorte detalhado, o chão de
+// Basel-Stadt numa grade de 30 m (Copernicus, só onde o relevo fino não cobre) e os 18 mil prédios de Basel, Riehen e
+// Bettingen como blocos (planta do OSM, altura dos andares do GWR), nas cores dos prédios de longe. Baixado depois da
+// abertura; ?cantao=0 desliga
+async function carregarCantao() {
+  const r = await fetch('data/cantao.bin'); if (!r.ok) return;
+  const buf = await r.arrayBuffer(), dv = new DataView(buf);
+  const x0 = dv.getFloat32(4, true), z0 = dv.getFloat32(8, true), PASSO = dv.getFloat32(12, true), nx = dv.getUint16(16, true), nz = dv.getUint16(18, true);
+  const h = new Int16Array(buf.slice(20, 20 + nx * nz * 2)), Y = (i, j) => h[j * nx + i];
+  // chão: células com os quatro cantos no cantão e o centro fora do relevo fino
+  const pos = [], cor = [], c = new THREE.Color();
+  const CAMPO = ['#5d6b45', '#66724b', '#56643f', '#6e7350', '#61694a'] // mais escuros: com o sol do ACES o verde médio virava bege-claro.map((x) => new THREE.Color(x));
+  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1);
+    if (a === -32768 || b === -32768 || d === -32768 || e === -32768) continue;
+    const xa = x0 + i * PASSO, za = z0 - j * PASSO;
+    if (CH.dentro(xa + PASSO / 2, za - PASSO / 2) || CH.dentro(xa, za) || CH.dentro(xa + PASSO, za - PASSO)) continue;
+    c.copy(CAMPO[(i * 7 + j * 13) % CAMPO.length]);
+    const P4 = [[xa, a / 10, za], [xa + PASSO, b / 10, za], [xa, d / 10, za - PASSO], [xa + PASSO, e / 10, za - PASSO]];
+    for (const k of [0, 1, 2, 1, 3, 2]) { pos.push(...P4[k]); cor.push(c.r, c.g, c.b); } // face para cima (z local cresce para o sul)
+  }
+  if (pos.length) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cor, 3)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.name = 'cantão (chão)'; m.receiveShadow = true; cena.add(m);
+  }
+  // prédios: um lote por quilômetro (o frustum descarta)
+  let o = 20 + nx * nz * 2; const n = dv.getUint32(o, true); o += 4;
+  const lotes = new Map(), v2 = [], cinza = new THREE.Color('#8c8578');
+  for (let a = 0; a < n; a++) {
+    let y0 = dv.getInt16(o, true) / 10, y1 = dv.getInt16(o + 2, true) / 10; const ano = dv.getUint16(o + 4, true), np = dv.getUint16(o + 6, true); o += 8;
+    v2.length = 0; let sx = 0, sz = 0;
+    for (let k = 0; k < np; k++, o += 4) { const x = dv.getInt16(o, true) / 2, z = dv.getInt16(o + 2, true) / 2; v2.push(new THREE.Vector2(x, z)); sx += x; sz += z; }
+    const cx = sx / np, cz = sz / np;
+    if (CH.dentro(cx, cz)) { const yb = altura(cx, cz); y1 += yb - y0; y0 = yb; } // sobre o relevo fino, apoia nele
+    const k = `${Math.floor(cx / 1000)},${Math.floor(cz / 1000)}`; if (!lotes.has(k)) lotes.set(k, { pos: [], cor: [], idx: [] });
+    const B = lotes.get(k), hh = hash(Math.round(cx * 3) * 92821 ^ Math.round(cz * 3)), cp = PAREDE[Math.floor(hh * PAREDE.length)], ct = ano && ano < 1945 ? TELHAS[Math.floor(hh * TELHAS.length)] : cinza;
+    for (let q2 = 0; q2 < np; q2++) {
+      const A = v2[q2], C = v2[(q2 + 1) % np], i0 = B.pos.length / 3;
+      B.pos.push(A.x, y0, A.y, C.x, y0, C.y, C.x, y1, C.y, A.x, y1, A.y);
+      for (let t2 = 0; t2 < 4; t2++) B.cor.push(cp.r, cp.g, cp.b);
+      B.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0, i0 + 2, i0 + 1, i0, i0 + 3, i0 + 2);
+    }
+    const i0 = B.pos.length / 3;
+    for (const p2 of v2) { B.pos.push(p2.x, y1, p2.y); B.cor.push(ct.r, ct.g, ct.b); }
+    for (const [a0, a1, a2] of THREE.ShapeUtils.triangulateShape(v2, [])) B.idx.push(i0 + a0, i0 + a2, i0 + a1, i0 + a0, i0 + a1, i0 + a2);
+  }
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  for (const B of lotes.values()) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setIndex(B.idx); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, mat); m.name = 'cantão (prédios)'; m.matrixAutoUpdate = false; m.receiveShadow = true; cena.add(m);
+  }
+  renderer.shadowMap.needsUpdate = true;
+  window.cantao = { predios: n, lotes: lotes.size };
+}
 // troca por distância: no laço, quando a câmera anda (ou a cada 0,5 s)
 const vB = new THREE.Vector3(), camLOD = new THREE.Vector3(1e9, 0, 0); let tLOD = 0;
 function trocarLOD(agora) {
@@ -991,6 +1045,7 @@ orto.carrega(); // tiles chegam depois da abertura
 carga?.etapa(1, '');
 $('carregando').classList.add('fora');
 window.previa?.fechar(); // a cidade completa entra no lugar da prévia
+if (q.get('cantao') !== '0') setTimeout(() => carregarCantao().catch((e) => console.warn('cantão', e)), 1500); // Riehen e Bettingen, depois da abertura
 
 // ---------- estatística para o tour (contada dos dados) ----------
 // o swissBUILDINGS3D parte um prédio em vários sólidos (o Museum der Kulturen são 8): a contagem é por prédio (EGID)
