@@ -694,6 +694,26 @@ export function criarMarcos({ renderer, cena, meta, posicoes, ids16, altura, niv
       (m.mundo.rathausFrente ??= []).push(g);
     }
     recapeia(m, resto, (v) => Math.hypot(v.x - c.x, v.z - c.y) < 5.6, 'rathaus', 'telhaV', 3.6, 4.2);
+    // bandeiras compridas penduradas na frente (Street View, 2026-12-05): oito estandartes de Basel (branco com o Baselstab),
+    // de ~0,9 x 5 m, em mastros curtos que saem da fachada sobre as janelas do 2º andar, na Kanzlei e no corpo de 1504
+    {
+      const cv = document.createElement('canvas'); cv.width = 96; cv.height = 512; const g = cv.getContext('2d');
+      g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, 96, 512); desenharStab(g, 48, 40, 160, '#141414');
+      g.fillStyle = '#141414'; g.fillRect(0, 470, 96, 42); // barra preta no pé
+      const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+      const matP = new THREE.MeshStandardMaterial({ map: tx, side: THREE.DoubleSide, roughness: 0.9 }), matM = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.5, metalness: 0.4 });
+      const gB = new THREE.Group(); gB.name = 'bandeiras-rathaus';
+      for (const u of [2.6, 6.7, 10.8, 14.9, 20.2, 24.4, 28.6, 32.8]) {
+        const bx = o.x + dir.x * u, bz = o.y + dir.y * u, y = Y0 + 13.2;
+        const pano = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 5.0), matP);
+        pano.position.set(bx + nf.x * 0.85, y - 2.55, bz + nf.y * 0.85); pano.rotation.y = Math.atan2(nf.x, nf.y) + Math.PI / 2; // plano perpendicular à fachada
+        pano.castShadow = true;
+        const mastro = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.4, 6), matM);
+        mastro.position.set(bx + nf.x * 0.7, y, bz + nf.y * 0.7); mastro.rotation.set(0, 0, 0); mastro.lookAt(bx + nf.x * 2, y, bz + nf.y * 2); mastro.rotateX(Math.PI / 2);
+        gB.add(pano, mastro);
+      }
+      cena.add(gB);
+    }
     // ameias sobre o corpo de 1504 (vermelhas, com cobertura de arenito) e pináculos dourados nas quinas e no meio
     {
       const ang = Math.atan2(dir.y, dir.x), mk = new Marco(quadro(o.x, o.y, ang)), [c0, c1] = RATH.corpo, yt = Y0 + RATH.topoCorpo;
