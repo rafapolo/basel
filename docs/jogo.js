@@ -58,6 +58,12 @@ function montarGrade() {
     const x = G.x0 + (q % G.nx) + 0.5, z = G.z0 + Math.floor(q / G.nx) + 0.5;
     if (baixo[q] / 10 - 200 > altura(x, z) + 2.4) ocup[q] = 0;
   }
+  // carros estacionados (vida.js): barram como parede (4,3 x 1,9 m); bater num deles não acaba a corrida
+  for (const [x, z, ux, uz] of window.vida?.estacionados ?? []) {
+    for (let a = -2.15; a <= 2.15; a += 0.5) for (let b = -0.95; b <= 0.95; b += 0.5) {
+      const q = cel(x + ux * a - uz * b, z + uz * a + ux * b); if (q >= 0) ocup[q] = 1;
+    }
+  }
   // pontes: cada faixa do OSM com ponte vira uma tira de altura (reta entre as cabeceiras, como em cidade.js)
   for (const l of C.ruas.linhas) {
     if (!l.ponte || l.c.length < 4) continue;
