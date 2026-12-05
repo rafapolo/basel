@@ -21,6 +21,21 @@ OSM (nós de praça e de rua) antes de uma segunda rodada.
 - Rathaus num vermelho mais vivo (`docs/marcos.js`); sem os vasos de flores em volta das fontes (`docs/flores.js`).
 - Reno mais claro e reflexo das casas mais brando (`docs/agua.js`).
 
+## Feito (2026-12-05)
+
+- Fachadas (`docs/fachadas.js`): térreo começando na cota da rua (no LOD2 a parede desce 3–4 m abaixo dela), vitrine
+  contínua com esquadria preta e faixa de letreiro genérico nas paredes de loja (5.142 paredes), 2.339 toldos de vitrine,
+  persianas de enrolar por época, venezianas verde-acinzentadas, soco e molduras de arenito vermelho na cidade velha,
+  janelas em metros, paleta do Street View (também nas caixas de longe, `cidade.js`).
+- Rede do bonde (`docs/chao.js`): postes de concreto cinza dos dois lados, cabo de suspensão atravessando a rua,
+  pendurais, fio de contato em zigue-zague, trilhos rentes ao calçamento.
+- Bonde de piso baixo (BVB verde, BLT amarelo) no lugar do de 1914 (`docs/vida.js`).
+- Mobiliário do OSM (`script/baixa_osm.py` → `osm_mobiliario.json`, `script/detalhes.py`, `docs/detalhes.js`): colunas de
+  cartaz, frades, caixas de correio amarelas, relógios de poste; bancos de madeira mel, lixeiras de aço cinza; toldos de café
+  em azul-petróleo, verde, creme, areia e vinho (só 3 em 10 listrados).
+- Bandeiras compridas de Basel no Rathaus (`docs/marcos.js`); paralelepípedo em leque (`docs/chao.js`); árvores com mais
+  variação de altura, copa e tom (`docs/arvores.js`).
+
 ## Aberto, por impacto
 
 1. **Térreo comercial** (Freie Strasse, Gerbergasse, Clarastrasse, Steinenvorstadt, Marktplatz, Barfüsserplatz,
@@ -44,11 +59,13 @@ OSM (nós de praça e de rua) antes de uma segunda rodada.
    (arcos concêntricos) nas praças e ruas estreitas; faixas amarelas e azuis de estacionamento.
 8. **Árvores**: copas menores e variadas (±30% na altura, tons de #5f8a38 a #7a9a40); plátanos podados e nus no inverno.
 
-## Em andamento
+## Ainda aberto depois de 2026-12-05
 
-As fachadas (itens 1–3) começaram num worktree, no branch `worktree-agent-a76c1a2d97d95dfcb`
-(`.claude/worktrees/agent-a76c1a2d97d95dfcb`). O agente parou no limite de uso antes de terminar. Revisar o que está lá
-antes de continuar; não foi juntado ao `main`.
+Dos itens acima: marquise, cúpula e torre da SBB conferidas com fotos do Commons; cobertura em malha da Messe; muro de
+cais da Schifflände; terraços da Pfalz e do Rheinsprung; faixas de estacionamento; scooters, motos e carros parados;
+canteiros redondos e lampiões de ferro do Reno; abrigos de bonde de vidro. Montar as fachadas passou de ~0,33 s para
+~0,47 s na abertura (tarefa 22, item 2). `fachadas.js` agora lê `data/detalhes.json` e tem a lista `EGID_MARCO` copiada de
+`marcos.js` (atualizar se entrar marco novo).
 
 ## Como conferir
 
