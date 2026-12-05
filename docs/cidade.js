@@ -636,6 +636,11 @@ async function carregarCantao() {
     for (const B of lotes.values()) malhaDe(B, 'cantão (prédios)');
     window.cantao = { predios: n, lotes: lotes.size, telhados: false };
   }
+  // árvores do cadastro no cantão (script/arvores.py --cantao): a mesma floresta procedural, no chão grosso do cantão
+  const alturaCantao = (x, z) => { const fi = (x - x0) / PASSO, fj = (z0 - z) / PASSO, i = Math.max(0, Math.min(nx - 2, Math.floor(fi))), j = Math.max(0, Math.min(nz - 2, Math.floor(fj))), u = fi - i, v = fj - j;
+    const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1); if (a === -32768 || b === -32768 || d === -32768 || e === -32768) return -100;
+    return ((a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + e * u) * v) / 10; };
+  criarArvores({ THREE, cena, camera, altura: (x, z) => (CH.dentro(x, z) ? altura(x, z) : alturaCantao(x, z)), dentro: () => true, ceu, base: 'data/cantao/' }).catch((e) => console.warn('árvores do cantão', e));
   // relevo fino e foto do cantão (script/terreno_cantao.py): índice dos quadrados de 1 km, baixados sob demanda (abaixo)
   INDICE_TERRENO = await fetch('data/cantao/terreno.json').then((x) => (x.ok ? x.json() : null)).catch(() => null);
   renderer.shadowMap.needsUpdate = true;

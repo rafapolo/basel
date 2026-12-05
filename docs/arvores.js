@@ -4,8 +4,9 @@
 //
 // Custo: 1 InstancedMesh por classe (gênero) e por LOD, matrizes refeitas só quando a câmera anda. A sombra no CSM sai da
 // mesma malha (customDepthMaterial com o mesmo balanço e a mesma queda de folhas). Modo leve (ceu.leve): sem LOD 0, sem balanço.
-export async function criarArvores({ THREE, cena, camera, altura, dentro = () => true, ceu, nivelRio = 2.4 }) {
-  const [meta, bin] = await Promise.all([fetch('data/arvores.json').then((r) => r.json()), fetch('data/arvores.bin').then((r) => r.arrayBuffer())]);
+// base: a pasta dos dados (data/ para o recorte; data/cantao/ para as árvores do cantão inteiro, cidade.js)
+export async function criarArvores({ THREE, cena, camera, altura, dentro = () => true, ceu, nivelRio = 2.4, base = 'data/' }) {
+  const [meta, bin] = await Promise.all([fetch(base + 'arvores.json').then((r) => r.json()), fetch(base + 'arvores.bin').then((r) => r.arrayBuffer())]);
   const leve = ceu.leve;
   const N = meta.n;
   const f32 = new Float32Array(bin, 0, N * 4), cls8 = new Uint8Array(bin, N * 16, N);

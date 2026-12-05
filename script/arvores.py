@@ -42,7 +42,10 @@ xy = np.array([struct.unpack("<2d", b[5:21]) for b in d["geo_point_2d"].to_list(
 lon, lat = xy[:, 0], xy[:, 1]
 e, n = to.transform(lon, lat)
 d = d.with_columns(pl.Series("e", e), pl.Series("n", n))
-d = d.filter((pl.col("e") > E0 - MARGEM) & (pl.col("e") < E1 + MARGEM) & (pl.col("n") > N0 - MARGEM) & (pl.col("n") < N1 + MARGEM))
+import os, sys
+CANTAO = "--cantao" in sys.argv  # 2026-12-05: as árvores do cadastro fora do recorte (o cantão inteiro), em docs/data/cantao/
+if not CANTAO:
+    d = d.filter((pl.col("e") > E0 - MARGEM) & (pl.col("e") < E1 + MARGEM) & (pl.col("n") > N0 - MARGEM) & (pl.col("n") < N1 + MARGEM))
 genero = d["baumart_lateinisch"].fill_null("").str.split(" ").list.first().to_list()
 idade = np.array([a if a is not None else np.nan for a in d["ba_baumalter"].to_list()], dtype=float)
 arv = []
@@ -55,10 +58,18 @@ cls = np.array([a[0] for a in arv], np.uint8); H = np.array([a[1] for a in arv])
 x = (d["e"].to_numpy() - OE); z = -(d["n"].to_numpy() - ON)
 X0, X1, Z0, Z1 = E0 - OE, E1 - OE, -(N1 - ON), -(N0 - ON)  # recorte local, de predios.json
 dentro = (x > X0 - 10) & (x < X1 + 10) & (z > Z0 - 10) & (z < Z1 + 10)
+if CANTAO:
+    dentro = ~dentro
 x, z, H, C, cls = x[dentro], z[dentro], H[dentro], C[dentro], cls[dentro]
 ids = np.arange(len(x))
 # estrutura: x,z (float32 m), altura, diâmetro de copa (m, float32), classe (uint8) — x,z,h,c em Float32Array, depois classes
 buf = np.stack([x, z, H, C], 1).astype("<f4").tobytes() + cls.tobytes()
+if CANTAO:  # só as árvores: sem verde do OSM nem extras (fora do recorte a foto aérea já mostra parques e gramados)
+    (OUT / "cantao").mkdir(exist_ok=True)
+    (OUT / "cantao/arvores.bin").write_bytes(buf)
+    (OUT / "cantao/arvores.json").write_text(json.dumps({"n": int(len(x)), "classes": CLASSES, "extras": [], "verde": [], "fonte": "Baumkataster Basel-Stadt (data.bs.ch 100052, CC BY 4.0)"}, separators=(",", ":")))
+    print("árvores do cantão fora do recorte:", len(x))
+    raise SystemExit
 (OUT / "arvores.bin").write_bytes(buf)
 
 # verde do OSM: polígonos [tipo, x0,z0,x1,z1,...] e árvores soltas ainda não no cadastro
