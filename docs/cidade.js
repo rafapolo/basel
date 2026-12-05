@@ -513,14 +513,16 @@ function zoomLOD() {
 // MAX_TARDIOS blocos ao mesmo tempo; um de cada vez, para não travar o quadro
 const tardios = new THREE.Group(); tardios.name = 'prédios (blocos tardios)'; cena.add(tardios);
 const RAIO_CARGA = 900, RAIO_DESCARTE = 1500, MAX_TARDIOS = 40;
-const lotes = new Map(); let carregando = null, tBlocos = 0;
+const lotes = new Map(), falhos = new Set(); let carregando = null, tBlocos = 0; // falhos: não tenta de novo a cada 0,8 s
 const profTardio = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); profTardio.onBeforeCompile = (s) => injetar(s, false);
 async function carregarBloco(b) {
-  const buf = await baixaBin(`data/predios/b_${b.k}.bin`);
+  const buf = await baixaBin(`data/predios/${b.k.startsWith('c_') ? b.k : `b_${b.k}`}.bin`); // os do cantão já se chamam c_<i>_<j>
+  if (String.fromCharCode(...new Uint8Array(buf, 0, 3)) !== 'PB1') throw new Error('não é um bloco de prédios');
   const dv = new DataView(buf), ox = dv.getInt32(4, true), oz = dv.getInt32(8, true), d = decodifica(buf.slice(12), 4, 2);
-  for (let k = 0; k < d.cols[0].length; k++) { d.cols[0][k] += ox * 16; d.cols[2][k] += oz * 16; }
+  // x e z ficam relativos à origem do bloco no Int16 (no cantão a coordenada absoluta passa dos ±2 km do Int16 a 1/16 m);
+  // a origem só entra na posição em ponto flutuante
   const { q16: qq, ids16: ids } = sopaDe(d), nV = ids.length, pos = new Float32Array(nV * 3);
-  for (let i = 0; i < pos.length; i++) pos[i] = qq[i] / meta.escala;
+  for (let v = 0; v < nV; v++) { pos[v * 3] = qq[v * 3] / meta.escala + ox; pos[v * 3 + 1] = qq[v * 3 + 1] / meta.escala; pos[v * 3 + 2] = qq[v * 3 + 2] / meta.escala + oz; }
   for (let v = 0; v < nV; v++) { const dz = P[ids[v]].dz; if (dz) pos[v * 3 + 1] -= dz; }
   const g = new THREE.BufferGeometry(), cor = new Float32Array(nV * 3), pid = new Float32Array(nV), c = new THREE.Color(), va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
   for (let t = 0; t < nV / 3; t++) { corTri(ids[t * 3], ehTelhadoTri(pos, t, va, vb, vc), c); for (let k = 0; k < 3; k++) { c.toArray(cor, (t * 3 + k) * 3); pid[t * 3 + k] = ids[t * 3]; } }
@@ -552,8 +554,8 @@ function blocosSobDemanda(agora) {
   for (const k of [...lotes.keys()]) { const b = INDICE_BLOCOS.find((x) => x.k === k); if (dist(b) > RAIO_DESCARTE) soltarBloco(k); }
   if (lotes.size >= MAX_TARDIOS) return;
   let melhor = null, dm = RAIO_CARGA;
-  for (const b of INDICE_BLOCOS) { if (INICIAIS.has(b.k) || lotes.has(b.k)) continue; const d = dist(b); if (d < dm) { dm = d; melhor = b; } }
-  if (melhor) { carregando = melhor.k; carregarBloco(melhor).catch((e) => console.warn('bloco', melhor.k, e)).finally(() => { carregando = null; }); }
+  for (const b of INDICE_BLOCOS) { if (INICIAIS.has(b.k) || lotes.has(b.k) || falhos.has(b.k)) continue; const d = dist(b); if (d < dm) { dm = d; melhor = b; } }
+  if (melhor) { carregando = melhor.k; carregarBloco(melhor).catch((e) => { console.warn('bloco', melhor.k, e); falhos.add(melhor.k); }).finally(() => { carregando = null; }); }
 }
 // ---- o cantão inteiro em caixa (2026-12-05; script/cantao.py → cantao.bin, 0,9 MB): fora do recorte detalhado, o chão de
 // Basel-Stadt numa grade de 30 m (Copernicus, só onde o relevo fino não cobre) e os 18 mil prédios de Basel, Riehen e
@@ -564,33 +566,28 @@ async function carregarCantao() {
   const buf = await r.arrayBuffer(), dv = new DataView(buf);
   const x0 = dv.getFloat32(4, true), z0 = dv.getFloat32(8, true), PASSO = dv.getFloat32(12, true), nx = dv.getUint16(16, true), nz = dv.getUint16(18, true);
   const h = new Int16Array(buf.slice(20, 20 + nx * nz * 2)), Y = (i, j) => h[j * nx + i];
-  // chão: células com os quatro cantos no cantão e o centro fora do relevo fino
-  const pos = [], cor = [], c = new THREE.Color();
-  const CAMPO = ['#5d6b45', '#66724b', '#56643f', '#6e7350', '#61694a'] // mais escuros: com o sol do ACES o verde médio virava bege-claro.map((x) => new THREE.Color(x));
+  const [OE, ON] = meta.origem_lv95, quad = (x, z) => `${Math.floor((x + OE) / 1000)}-${Math.floor((ON - z) / 1000)}`; // quadrado de 1 km (E-N em km)
+  // chão grosso (30 m) por quadrado de 1 km: some quando o quadrado de relevo fino com foto chega (abaixo)
+  const CAMPO = ['#5d6b45', '#66724b', '#56643f', '#6e7350', '#61694a'].map((x) => new THREE.Color(x)); // escuros: com o sol do ACES o verde médio virava bege
+  const chaos = new Map(), c = new THREE.Color();
   for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
     const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1);
     if (a === -32768 || b === -32768 || d === -32768 || e === -32768) continue;
     const xa = x0 + i * PASSO, za = z0 - j * PASSO;
     if (CH.dentro(xa + PASSO / 2, za - PASSO / 2) || CH.dentro(xa, za) || CH.dentro(xa + PASSO, za - PASSO)) continue;
-    c.copy(CAMPO[(i * 7 + j * 13) % CAMPO.length]);
+    const k = quad(xa + PASSO / 2, za - PASSO / 2); if (!chaos.has(k)) chaos.set(k, { pos: [], cor: [] });
+    const G = chaos.get(k); c.copy(CAMPO[(i * 7 + j * 13) % CAMPO.length]);
     const P4 = [[xa, a / 10, za], [xa + PASSO, b / 10, za], [xa, d / 10, za - PASSO], [xa + PASSO, e / 10, za - PASSO]];
-    for (const k of [0, 1, 2, 1, 3, 2]) { pos.push(...P4[k]); cor.push(c.r, c.g, c.b); } // face para cima (z local cresce para o sul)
+    for (const q2 of [0, 1, 2, 1, 3, 2]) { G.pos.push(...P4[q2]); G.cor.push(c.r, c.g, c.b); } // face para cima
   }
-  if (pos.length) {
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(cor, 3)); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.name = 'cantão (chão)'; m.receiveShadow = true; cena.add(m);
+  const matChao = new THREE.MeshLambertMaterial({ vertexColors: true });
+  for (const [k, G] of chaos) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(G.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(G.cor, 3)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, matChao); m.name = 'cantão (chão)'; m.receiveShadow = true; cena.add(m); chaoGrosso.set(k, m);
   }
-  // prédios: um lote por quilômetro (o frustum descarta)
-  let o = 20 + nx * nz * 2; const n = dv.getUint32(o, true); o += 4;
-  const lotes = new Map(), v2 = [], cinza = new THREE.Color('#8c8578');
-  for (let a = 0; a < n; a++) {
-    let y0 = dv.getInt16(o, true) / 10, y1 = dv.getInt16(o + 2, true) / 10; const ano = dv.getUint16(o + 4, true), np = dv.getUint16(o + 6, true); o += 8;
-    v2.length = 0; let sx = 0, sz = 0;
-    for (let k = 0; k < np; k++, o += 4) { const x = dv.getInt16(o, true) / 2, z = dv.getInt16(o + 2, true) / 2; v2.push(new THREE.Vector2(x, z)); sx += x; sz += z; }
-    const cx = sx / np, cz = sz / np;
-    if (CH.dentro(cx, cz)) { const yb = altura(cx, cz); y1 += yb - y0; y0 = yb; } // sobre o relevo fino, apoia nele
-    const k = `${Math.floor(cx / 1000)},${Math.floor(cz / 1000)}`; if (!lotes.has(k)) lotes.set(k, { pos: [], cor: [], idx: [] });
-    const B = lotes.get(k), hh = hash(Math.round(cx * 3) * 92821 ^ Math.round(cz * 3)), cp = PAREDE[Math.floor(hh * PAREDE.length)], ct = ano && ano < 1945 ? TELHAS[Math.floor(hh * TELHAS.length)] : cinza;
+  const lote = (lotes, k) => { if (!lotes.has(k)) lotes.set(k, { pos: [], cor: [], idx: [] }); return lotes.get(k); };
+  const extrudar = (B, v2, y0, y1, cp, ct) => {
+    const np = v2.length;
     for (let q2 = 0; q2 < np; q2++) {
       const A = v2[q2], C = v2[(q2 + 1) % np], i0 = B.pos.length / 3;
       B.pos.push(A.x, y0, A.y, C.x, y0, C.y, C.x, y1, C.y, A.x, y1, A.y);
@@ -600,14 +597,77 @@ async function carregarCantao() {
     const i0 = B.pos.length / 3;
     for (const p2 of v2) { B.pos.push(p2.x, y1, p2.y); B.cor.push(ct.r, ct.g, ct.b); }
     for (const [a0, a1, a2] of THREE.ShapeUtils.triangulateShape(v2, [])) B.idx.push(i0 + a0, i0 + a2, i0 + a1, i0 + a0, i0 + a1, i0 + a2);
-  }
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-  for (const B of lotes.values()) {
+  };
+  const malhaDe = (B, nome) => {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setIndex(B.idx); g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, mat); m.name = 'cantão (prédios)'; m.matrixAutoUpdate = false; m.receiveShadow = true; cena.add(m);
+    const m = new THREE.Mesh(g, matCaixaCantao); m.name = nome; m.matrixAutoUpdate = false; m.receiveShadow = true; cena.add(m); return m;
+  };
+  const cinza = new THREE.Color('#8c8578');
+  // prédios com telhado real do cantão (script/predios_cantao.py): atributos, índice dos blocos e caixas por bloco
+  const [attr, idxC, cxBuf] = await Promise.all(['data/cantao/predios.json', 'data/cantao/blocos.json', 'data/cantao/caixas.bin']
+    .map((u, i) => fetch(u).then((x) => (x.ok ? (i === 2 ? x.arrayBuffer() : x.json()) : null)).catch(() => null)));
+  if (attr && idxC && cxBuf && attr.base === P.length && INDICE_BLOCOS) {
+    for (const a of attr.predios) P.push(a);
+    for (const b of idxC.blocos) { INDICE_BLOCOS.push(b); for (const id of b.ids) BLOCO_DE_ID.set(id, b.k); }
+    const d2 = new DataView(cxBuf), n2 = d2.getUint32(0, true), lotes = new Map(), v2 = [];
+    let o = 4;
+    for (let a = 0; a < n2; a++) {
+      let y0 = d2.getInt16(o, true) / 16, y1 = d2.getInt16(o + 2, true) / 16; const id = d2.getUint16(o + 4, true), np = d2.getUint16(o + 6, true); o += 8;
+      v2.length = 0; for (let k = 0; k < np; k++, o += 4) v2.push(new THREE.Vector2(d2.getInt16(o, true) / 2, d2.getInt16(o + 2, true) / 2));
+      const k = BLOCO_DE_ID.get(id); if (!k) continue;
+      const hh = hash(id), p = P[id], cp = PAREDE[Math.floor(hh * PAREDE.length)], ct = (p.ano ?? 0) > 1945 ? cinza : TELHAS[Math.floor(hh * TELHAS.length)];
+      extrudar(lote(lotes, k), v2, y0, y1, cp, ct);
+      const cx = { id, y0, pts: v2.map((q) => [q.x, q.y]) }; caixasSemMalha.push(cx); if (!caixasDoBlocoK.has(k)) caixasDoBlocoK.set(k, []); caixasDoBlocoK.get(k).push(cx);
+    }
+    for (const [k, B] of lotes) caixaDoBloco.set(k, malhaDe(B, 'cantão (prédios em bloco)'));
+    window.cantao = { predios: attr.predios.length, blocos: idxC.blocos.length, telhados: true };
+  } else { // sem os dados do swissBUILDINGS3D: as plantas do OSM de cantao.bin
+    let o = 20 + nx * nz * 2; const n = dv.getUint32(o, true); o += 4;
+    const lotes = new Map(), v2 = [];
+    for (let a = 0; a < n; a++) {
+      let y0 = dv.getInt16(o, true) / 10, y1 = dv.getInt16(o + 2, true) / 10; const ano = dv.getUint16(o + 4, true), np = dv.getUint16(o + 6, true); o += 8;
+      v2.length = 0; let sx = 0, sz = 0;
+      for (let k = 0; k < np; k++, o += 4) { const x = dv.getInt16(o, true) / 2, z = dv.getInt16(o + 2, true) / 2; v2.push(new THREE.Vector2(x, z)); sx += x; sz += z; }
+      const cx = sx / np, cz = sz / np;
+      if (CH.dentro(cx, cz)) { const yb = altura(cx, cz); y1 += yb - y0; y0 = yb; }
+      const hh = hash(Math.round(cx * 3) * 92821 ^ Math.round(cz * 3));
+      extrudar(lote(lotes, `${Math.floor(cx / 1000)},${Math.floor(cz / 1000)}`), v2, y0, y1, PAREDE[Math.floor(hh * PAREDE.length)], ano && ano < 1945 ? TELHAS[Math.floor(hh * TELHAS.length)] : cinza);
+    }
+    for (const B of lotes.values()) malhaDe(B, 'cantão (prédios)');
+    window.cantao = { predios: n, lotes: lotes.size, telhados: false };
   }
+  // relevo fino e foto do cantão (script/terreno_cantao.py): índice dos quadrados de 1 km, baixados sob demanda (abaixo)
+  INDICE_TERRENO = await fetch('data/cantao/terreno.json').then((x) => (x.ok ? x.json() : null)).catch(() => null);
   renderer.shadowMap.needsUpdate = true;
-  window.cantao = { predios: n, lotes: lotes.size };
+}
+// ---- quadrados de 1 km de relevo fino com foto aérea do cantão, sob demanda (como os blocos de prédios) ----
+const chaoGrosso = new Map(), matCaixaCantao = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+let INDICE_TERRENO = null; const quadrados = new Map(), quadFalhos = new Set(); let carregandoQ = null, tQ = 0;
+async function carregarQuadrado(qd, I) {
+  const [buf, tex] = await Promise.all([baixaBin(`data/cantao/t_${qd.k}.bin`), qd.foto ? new THREE.TextureLoader().loadAsync(`data/cantao/f_${qd.k}.webp`).catch(() => null) : null]);
+  const dv = new DataView(buf), passo = dv.getFloat32(12, true), nl = dv.getUint16(16, true);
+  const { cols: [col, lin, hh], idx } = decodifica(buf.slice(18), 3, 3);
+  const nv = col.length, pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+  for (let v = 0; v < nv; v++) {
+    const c2 = col[v] & 0xffff, l2 = lin[v] & 0xffff;
+    pos[v * 3] = qd.x0 + c2 * passo; pos[v * 3 + 1] = (hh[v] & 0xffff) / 100 - I.off; pos[v * 3 + 2] = qd.z0 + l2 * passo;
+    uv[v * 2] = c2 / nl; uv[v * 2 + 1] = 1 - l2 / nl;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals(); g.computeBoundingSphere();
+  if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; }
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial(tex ? { map: tex } : { color: 0x6e7350 })); m.name = 'cantão (relevo fino)'; m.receiveShadow = true; m.matrixAutoUpdate = false;
+  cena.add(m); quadrados.set(qd.k, m);
+  const cg = chaoGrosso.get(qd.k); if (cg) cg.visible = false;
+  renderer.shadowMap.needsUpdate = true;
+}
+function quadradosSobDemanda(agora) {
+  if (!INDICE_TERRENO || carregandoQ || agora - tQ < 900) return;
+  tQ = agora;
+  const p = camera.position, dist = (q) => Math.hypot(q.x0 + 500 - p.x, q.z0 + 500 - p.z) - 707;
+  for (const [k, m] of quadrados) { const q = INDICE_TERRENO.quadrados.find((x) => x.k === k); if (dist(q) > 2600) { cena.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); quadrados.delete(k); const cg = chaoGrosso.get(k); if (cg) cg.visible = true; } }
+  let melhor = null, dm = 1600;
+  for (const q of INDICE_TERRENO.quadrados) { if (quadrados.has(q.k) || quadFalhos.has(q.k)) continue; const d = dist(q); if (d < dm) { dm = d; melhor = q; } }
+  if (melhor) { carregandoQ = melhor.k; carregarQuadrado(melhor, INDICE_TERRENO).catch((e) => { console.warn('quadrado', melhor.k, e); quadFalhos.add(melhor.k); }).finally(() => { carregandoQ = null; }); }
 }
 // troca por distância: no laço, quando a câmera anda (ou a cada 0,5 s)
 const vB = new THREE.Vector3(), camLOD = new THREE.Vector3(1e9, 0, 0); let tLOD = 0;
@@ -891,7 +951,7 @@ function quadro(agora) {
   requestAnimationFrame(quadro);
   const dtq = agora - (tQuadro || agora);
   andarRua(Math.min(0.05, dtq / 1000)); tQuadro = agora;
-  trocarLOD(agora); blocosSobDemanda(agora); if (atualizarLOD(camera, agora)) renderer.shadowMap.needsUpdate = true; zoomLOD();
+  trocarLOD(agora); blocosSobDemanda(agora); quadradosSobDemanda(agora); if (atualizarLOD(camera, agora)) renderer.shadowMap.needsUpdate = true; zoomLOD();
   adaptarResolucao(dtq, agora);
   if (!(typeof window.tour?.ativo === "function" && window.tour.ativo()) && !window.jogo?.ativo()) controls.update();
   // nunca abaixo do chão nem dentro do Reno: a câmera fica ao menos 1,5 m acima do relevo (ou da água)

@@ -43,6 +43,8 @@ for (const f of ['favicon.svg', 'favicon-32.png', 'apple-touch-icon.png', 'og.jp
 const MALHAS = ['data/predios.v2.bin', 'data/terreno.v2.bin'];
 // prédios por bloco de 300 m (script/predios_blocos.py): a cidade baixa só os de perto; também vão com .gz (zopfli)
 const BLOCOS = readdirSync(join(DIST, 'data/predios')).filter((f) => f.endsWith('.bin')).map((f) => `data/predios/${f}`);
+// relevo do cantão por quadrado de 1 km (script/terreno_cantao.py), também com .gz
+if (statSync(join(DIST, 'data/cantao'), { throwIfNoEntry: false })) BLOCOS.push(...readdirSync(join(DIST, 'data/cantao')).filter((f) => /^t_.*\.bin$/.test(f)).map((f) => `data/cantao/${f}`));
 const z = Bun.spawnSync(['uv', 'run', '--quiet', '--with', 'zopfli', 'python', join(ROOT, 'script/comprime_malhas.py'), ...MALHAS.map((m) => join(DIST, m)), ...BLOCOS.map((m) => join(DIST, m))], { cwd: ROOT });
 const comGz = z.exitCode === 0;
 console.log(comGz ? z.stdout.toString().trim() : 'zopfli: sem uv, as malhas vão sem .gz');
