@@ -412,7 +412,28 @@ rio = [local(p["lon"], p["lat"]) for p in ways[447459116]["geometry"]] + [local(
 rio = [p for p in rio if XMIN - 40 < p[0] < XMAX + 40 and ZMIN - 40 < p[1] < ZMAX + 40]
 pier = [list(local(p["lon"], p["lat"])) for p in ways[447403358]["geometry"]]
 
+# ---------- mobiliário do Street View (2026-12-05, osm_mobiliario.json): colunas de cartaz, frades, caixas de correio, relógios ----------
+mob = json.loads((BRUTO / "osm_mobiliario.json").read_text())["elements"] if (BRUTO / "osm_mobiliario.json").exists() else []
+colunas, frades, correio, relogios = [], [], [], []
+for e in mob:
+    t = e.get("tags", {})
+    x, z = local(e["lon"], e["lat"])
+    if not dentro(x, z, 2) or em_predio(x, z):
+        continue
+    pt = (round(x, 2), round(z, 2))
+    if t.get("advertising") == "column":
+        colunas.append(pt)
+    elif t.get("barrier") == "bollard":
+        frades.append(pt)
+    elif t.get("amenity") == "post_box":
+        tx, tz, _ = tangente_rua(x, z)
+        correio.append((*pt, ang(tz, -tx)))  # de costas para a rua
+    elif t.get("amenity") == "clock" and t.get("support", "pole") in ("pole", "ground"):
+        relogios.append(pt)
+print("mobiliário:", len(colunas), "colunas,", len(frades), "frades,", len(correio), "caixas de correio,", len(relogios), "relógios")
+
 saida = {
+    "colunas": colunas, "frades": frades, "correio": correio, "relogios": relogios,
     "fontes": fontes, "lampadas": lampadas, "bancos": bancos, "lixeiras": lixeiras, "bicicletarios": bicicletarios,
     "toldos": toldos, "mesas": mesas, "letreiros": letreiros, "bandeiras": bandeiras,
     "balsas": balsas, "balsas_fora": fora, "rio": [list(p) for p in rio], "pier": pier,

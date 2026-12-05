@@ -63,7 +63,7 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
   const q = new THREE.Quaternion(), e = new THREE.Vector3(), esc = new THREE.Vector3(), m4 = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0);
   // itens: [{ x, y, z, r (rotação em Y), s (escala) ou sx, sy, sz, cor }]
   // dist: além disso (m) da câmera a peça some; fatiar: false para quem tem atributo por instância na geometria (letreiros)
-  const DIST = { postes: 700, 'lampadas-parede': 350, 'pocas-de-luz': 500, bancos: 300, lixeiras: 250, 'bicicletario-arcos': 350, 'bicicletario-tetos': 500, 'bicicletario-pilares': 400, fontanarios: 600, 'fontanarios-agua': 400, toldos: 600, mesas: 450, 'guarda-sois': 600, 'bandeiras-mastros': 600, bandeiras: 600 };
+  const DIST = { postes: 700, 'lampadas-parede': 350, 'pocas-de-luz': 500, bancos: 300, lixeiras: 250, 'bicicletario-arcos': 350, 'bicicletario-tetos': 500, 'bicicletario-pilares': 400, fontanarios: 600, 'fontanarios-agua': 400, toldos: 600, mesas: 450, 'colunas-cartaz': 600, 'colunas-cartaz-base': 600, frades: 250, correio: 300, relogios: 500, 'guarda-sois': 600, 'bandeiras-mastros': 600, bandeiras: 600 };
   function instanciar(nome, geo, mat, itens, { sombra = false, recebe = true, cores = false, fatiar = true } = {}) {
     if (!itens.length) return null;
     const im = new THREE.InstancedMesh(geo, mat, itens.length);
@@ -129,15 +129,32 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
   }
 
   // ---------- bancos, lixeiras ----------
-  const MADEIRA = 0x8a6a45, METAL = 0x2f3433;
+  const MADEIRA = 0xa8723f, METAL = 0x1f2322; // Street View: ripas de madeira mel e ferro quase preto
   const geoBanco = juntar([
     { g: caixa(1.7, 0.05, 0.42), c: MADEIRA, m: T(0, 0.46, 0) }, { g: caixa(1.7, 0.4, 0.04), c: MADEIRA, m: T(0, 0.78, -0.2, 0, -0.12) },
     { g: caixa(0.06, 0.46, 0.4), c: METAL, m: T(-0.75, 0.23, 0) }, { g: caixa(0.06, 0.46, 0.4), c: METAL, m: T(0.75, 0.23, 0) },
   ]);
   const matBanco = material('banco', { luz: false, roughness: 0.78 });
   instanciar('bancos', geoBanco, matBanco, D.bancos.map((b) => ({ x: b[0], z: b[1], y: altura(b[0], b[1]), r: b[2] })));
-  const geoLixo = juntar([{ g: cil(0.22, 0.22, 0.8, 10), c: 0x33473c, m: T(0, 0.4, 0) }, { g: cil(0.24, 0.24, 0.06, 10), c: 0x24302a, m: T(0, 0.83, 0) }]);
+  // lixeira de Basel: cilindro de aço cinza com tampa escura (Street View; a verde era de outra cidade)
+  const geoLixo = juntar([{ g: cil(0.22, 0.22, 0.8, 12), c: 0x8a8f92, m: T(0, 0.4, 0) }, { g: cil(0.24, 0.24, 0.06, 12), c: 0x3a3e40, m: T(0, 0.83, 0) }]);
   instanciar('lixeiras', geoLixo, material('lixo', { luz: false }), D.lixeiras.map((b) => ({ x: b[0], z: b[1], y: altura(b[0], b[1]) })));
+
+  // ---------- mobiliário do Street View (OSM, 2026-12-05): colunas de cartaz, frades, caixas de correio amarelas, relógios ----------
+  if (D.colunas?.length) { // Litfasssäule: coluna verde-escura de 2,8 m com cartazes coloridos em volta e cúpula
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const g = cv.getContext('2d');
+    const CART = ['#e8452c', '#f2c14e', '#2b5fb0', '#f4f1ea', '#1d1d22', '#3fae5a', '#d6458f', '#ff7a1a'];
+    for (let i = 0; i < 8; i++) { g.fillStyle = CART[(i * 5) % CART.length]; g.fillRect(i * 32, 0, 31, 64); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(i * 32 + 5, 10 + (i % 3) * 6, 21, 6); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(i * 32 + 5, 40, 18, 3); }
+    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+    const corpo = new THREE.CylinderGeometry(0.62, 0.62, 2.1, 16, 1, true).translate(0, 1.35, 0);
+    const mC = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.8 });
+    instanciar('colunas-cartaz', corpo, mC, D.colunas.map(([x, z]) => ({ x, z, y: altura(x, z) })), { sombra: true });
+    const base = juntar([{ g: cil(0.68, 0.68, 0.3, 16), c: 0x2f4a3a, m: T(0, 0.15, 0) }, { g: cil(0.7, 0.66, 0.12, 16), c: 0x2f4a3a, m: T(0, 2.46, 0) }, { g: new THREE.SphereGeometry(0.64, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), c: 0x2f4a3a, m: T(0, 2.52, 0) }, { g: cil(0.05, 0.02, 0.35, 6), c: 0x2f4a3a, m: T(0, 3.2, 0) }]);
+    instanciar('colunas-cartaz-base', base, material('coluna', { luz: false, roughness: 0.6 }), D.colunas.map(([x, z]) => ({ x, z, y: altura(x, z) })), { sombra: true });
+  }
+  if (D.frades?.length) instanciar('frades', juntar([{ g: cil(0.07, 0.07, 0.85, 8), c: 0x7d8286, m: T(0, 0.425, 0) }, { g: cil(0.075, 0.075, 0.06, 8), c: 0x3a3e40, m: T(0, 0.88, 0) }]), material('frade', { luz: false, metalness: 0.6, roughness: 0.35 }), D.frades.map(([x, z]) => ({ x, z, y: altura(x, z) })));
+  if (D.correio?.length) instanciar('correio', juntar([{ g: caixa(0.42, 0.55, 0.3), c: 0xffcc00, m: T(0, 1.05, 0) }, { g: caixa(0.44, 0.06, 0.32), c: 0xd9a800, m: T(0, 1.35, 0) }, { g: caixa(0.3, 0.03, 0.02), c: 0x1d1d22, m: T(0, 1.2, 0.16) }, { g: cil(0.04, 0.04, 0.8, 6), c: 0x3a3e40, m: T(0, 0.4, 0) }]), material('correio', { luz: false, roughness: 0.5 }), D.correio.map(([x, z, a]) => ({ x, z, y: altura(x, z), r: a })));
+  if (D.relogios?.length) instanciar('relogios', juntar([{ g: cil(0.07, 0.09, 3.6, 8), c: 0x1f2322, m: T(0, 1.8, 0) }, { g: cil(0.32, 0.32, 0.12, 20), c: 0x1f2322, m: T(0, 3.9, 0, 0, Math.PI / 2) }, { g: cil(0.28, 0.28, 0.13, 20), c: 0xf4f1ea, m: T(0, 3.9, 0, 0, Math.PI / 2) }]), material('relogio', { luz: false, roughness: 0.5 }), D.relogios.map(([x, z]) => ({ x, z, y: altura(x, z) })), { sombra: true });
 
   // ---------- bicicletários (data.bs.ch 100241): um U invertido a cada 0,7 m; cobertos ganham teto ----------
   {

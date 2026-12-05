@@ -5,7 +5,7 @@
 // Também: meio-fio em relevo, trilhos de bonde (bitola de 1 m), fio aéreo e postes.
 // criarChao(THREE, { meta, ruas, orto, nivelReno }) -> { malha, altura, grupo, ruas(on) }
 import { decodifica, baixaBin } from './compacta.js';
-import { ordenarPorBloco, permutar, malhasPorBloco } from './blocos.js';
+import { ordenarPorBloco, permutar, malhasPorBloco, fatiarInstancias } from './blocos.js';
 
 // cota da ponta de uma ponte do OSM: a ponta costuma cair na beira do cais, onde o relevo já despenca para o rio
 // (a calçada de montante da Mittlere Brücke começava a 2,2 m, rente à água). Vale o maior entre a ponta e o chão
@@ -278,27 +278,43 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
       pts.push([c[c.length - 2], c[c.length - 1]]);
       const hA = cotaPonta(altura, ...pts[0], ...pts[1]), hB = cotaPonta(altura, ...pts.at(-1), ...pts.at(-2));
       const y = (i) => (l.ponte ? hA + (hB - hA) * (i / (pts.length - 1)) + 0.6 : // ponte: trilho rente à faixa da pista (0,6 m), não enterrado nela
-        altura(pts[i][0], pts[i][1]) + 0.06);
+        altura(pts[i][0], pts[i][1]) + 0.02); // embutido: só a cabeça do trilho aparece (Street View, 2026-12-05)
       for (const lado of [-0.5, 0.5]) {
         const f = pts.map(([x, z], i) => {
           const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
           const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
           return [x - ((b[1] - a[1]) / L) * lado, y(i), z + ((b[0] - a[0]) / L) * lado];
         });
-        trilhos.push(caixa(f, 0.07, 0.1, 0, 0).geometry);
+        trilhos.push(caixa(f, 0.065, 0.035, 0, 0).geometry);
       }
-      const wire = pts.map(([x, z], i) => [x, y(i) + 5.4, z]);
+      // fio de contato em zigue-zague (±20 cm entre postes, para não gastar o pantógrafo num ponto só)
+      let accZ = 0; const zig = [];
+      for (let i = 0; i < pts.length; i++) { if (i) accZ += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); zig.push(0.2 * Math.sin((accZ / 32) * Math.PI)); }
+      const wire = pts.map(([x, z], i) => {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        return [x - ((b[1] - a[1]) / L) * zig[i], y(i) + 5.4, z + ((b[0] - a[0]) / L) * zig[i]];
+      });
       for (let i = 0; i < wire.length - 1; i++) fios.push(...wire[i], ...wire[i + 1]);
       let acc = 0;
       for (let i = 1; i < pts.length; i++) {
         acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
         if (acc < 32) continue;
         acc = 0;
-        const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        const px = b[0] - ((b[1] - a[1]) / L) * 2.4, pz = b[1] + ((b[0] - a[0]) / L) * 2.4;
-        const key = `${Math.round(px / 4)}_${Math.round(pz / 4)}`;
-        if (visto.has(key)) continue;
-        visto.add(key); postes.push([px, y(i), pz, b[0], b[1]]);
+        const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, nz = (b[0] - a[0]) / L;
+        // postes dos dois lados (5,5 m do trilho), cabo de suspensão atravessando a rua e um pendural até o fio de contato
+        const yb = y(i), lados = [];
+        for (const sg of [1, -1]) {
+          const px = b[0] + nx * 5.5 * sg, pz = b[1] + nz * 5.5 * sg; // via dupla: 5,5 m de cada trilho cai na calçada de cada lado
+          const key = `${Math.round(px / 4)}_${Math.round(pz / 4)}`;
+          lados.push([px, pz]);
+          if (visto.has(key)) continue;
+          visto.add(key); postes.push([px, altura(px, pz) + (l.ponte ? yb - altura(b[0], b[1]) : 0), pz, b[0], b[1]]);
+        }
+        if (!l.ponte) {
+          const ys = yb + 6.6;
+          fios.push(lados[0][0], ys, lados[0][1], lados[1][0], ys, lados[1][1]); // cabo de suspensão, de poste a poste
+          fios.push(b[0], ys, b[1], wire[i][0], wire[i][1], wire[i][2]);         // pendural até o fio de contato
+        }
       }
     }
     if (trilhos.length) {
@@ -310,16 +326,17 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
       const lf = new THREE.LineSegments(gf, new THREE.LineBasicMaterial({ color: 0x2a2622 })); lf.name = 'fio'; lf.frustumCulled = false; grupo.add(lf);
     }
     if (postes.length) {
-      const poste = new THREE.CylinderGeometry(0.07, 0.11, 6.4, 6).translate(0, 3.2, 0);
-      const braco = new THREE.BoxGeometry(0.08, 0.08, 2.4).translate(0, 5.75, -1.2); // aponta para a via (−z local)
-      const gp = fundir([poste, braco]);
-      const im = new THREE.InstancedMesh(gp, new THREE.MeshStandardMaterial({ color: 0x3d4a45, roughness: 0.6, metalness: 0.3 }), postes.length);
+      // poste de concreto cinza, ~7,4 m, mais grosso embaixo (Street View: Centralbahnplatz, Markthalle, Messeplatz)
+      const poste = new THREE.CylinderGeometry(0.1, 0.16, 7.4, 8).translate(0, 3.7, 0);
+      const topo = new THREE.CylinderGeometry(0.11, 0.1, 0.25, 8).translate(0, 7.5, 0);
+      const gp = fundir([poste, topo]);
+      const im = new THREE.InstancedMesh(gp, new THREE.MeshStandardMaterial({ color: 0x9a9a98, roughness: 0.85, metalness: 0.05 }), postes.length);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), e = new THREE.Vector3(), esc = new THREE.Vector3(1, 1, 1);
       postes.forEach(([x, y, z, tx, tz], i) => {
         q.setFromAxisAngle(up, Math.atan2(x - tx, z - tz) + Math.PI); // o braço (−z local) aponta ao trilho
         m4.compose(e.set(x, y, z), q, esc); im.setMatrixAt(i, m4);
       });
-      im.castShadow = true; im.name = 'postes'; grupo.add(im);
+      im.castShadow = true; im.name = 'postes'; grupo.add(fatiarInstancias(THREE, im, 150, 900)); // por célula, some de longe
     }
   }
   // dentro(x, z): o relevo cobre o ponto? (fora do recorte a grade fica vazia e altura() devolve 0)
