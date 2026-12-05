@@ -843,39 +843,31 @@ uniform float uVidaT; uniform float uAnima;`)
       return r;
     } };
   };
-  // bonde no desenho do histórico verde da BVB (motor 1914 com reboque, foto do depósito Wiesenplatz): carroceria de madeira
-  // pintada, janelas altas com colunas, teto em arco com lanternim, plataformas abertas nas pontas, farol redondo, truques à mostra
-  function corpoBonde(cBase, cEscuro) {
-    const b = geoBonde(), meio = LM / 2, plat = 0.85, corpo = LM - 2 * plat;
-    b.caixa(2.0, 0.32, LM - 0.4, 0, 0.42, 0, '#2c2d2e');                          // chassi
-    for (const z of [-1, 1]) {                                                    // truque: rodas, molas e caixa de eixo
-      b.caixa(2.05, 0.5, 2.1, 0, 0.36, z * (meio - 2.1), '#3b3c3d');
-      for (const x of [-1, 1]) for (const dz of [-0.55, 0.55]) b.caixa(0.12, 0.62, 0.62, x * 0.86, 0.33, z * (meio - 2.1) + dz, '#1d1e1f');
-    }
-    b.caixa(2.3, 0.95, corpo, 0, 1.12, 0, cBase);                                 // painel de baixo
-    b.caixa(2.32, 0.06, corpo, 0, 1.62, 0, cEscuro);                              // friso sob as janelas
-    b.caixa(2.3, 0.28, corpo, 0, 2.95, 0, cBase);                                 // faixa sobre as janelas
-    const nJ = 6, passo = corpo / nJ;
-    for (const l of [-1, 1]) {
-      b.caixa(0.03, 1.2, corpo - 0.1, l * 1.15, 2.22, 0, '#24302f', 1);            // vidros (acesos à noite)
-      for (let i = 0; i <= nJ; i++) b.caixa(0.06, 1.24, 0.13, l * 1.165, 2.22, -corpo / 2 + i * passo, cBase); // colunas
-    }
-    b.caixa(2.36, 0.07, corpo + 0.1, 0, 3.12, 0, cEscuro);                        // beiral do teto
-    b.caixa(2.2, 0.16, LM - 0.1, 0, 3.22, 0, '#7a7d7e');                          // teto (cobre as plataformas)
-    b.caixa(1.1, 0.26, corpo - 0.6, 0, 3.42, 0, '#686b6c');                       // lanternim
-    for (const l of [-1, 1]) b.caixa(0.02, 0.14, corpo - 0.8, l * 0.56, 3.42, 0, '#1e2627', 1); // janelinhas do lanternim
-    b.caixa(0.12, 0.12, 3.2, 0, 3.62, 0, '#2a2a2a');                              // base do pantógrafo
-    b.caixa(0.06, 0.06, 2.0, 0, 3.95, -0.6, '#2a2a2a');                           // haste
-    for (const z of [-1, 1]) {
-      const zp = z * (meio - plat / 2);
-      b.caixa(2.1, 1.0, 0.12, 0, 1.15, z * (meio - 0.06), cBase);                  // anteparo da plataforma (painel do maquinista)
-      b.caixa(2.1, 1.25, 0.04, 0, 2.25, z * (meio - 0.05), '#24302f', 1);           // para-brisa em três vidros
-      for (const x of [-0.36, 0.36]) b.caixa(0.09, 1.25, 0.07, x, 2.25, z * (meio - 0.03), cBase);
-      for (const x of [-1, 1]) b.caixa(0.1, 2.3, 0.1, x * 1.0, 1.95, z * (meio - 0.08), cBase); // cantos
-      b.caixa(2.0, 0.14, plat, 0, 0.66, zp, '#3a3b3c');                             // piso da plataforma e degrau
-      b.caixa(0.28, 0.28, 0.08, 0, 1.25, z * (meio + 0.01), '#f4ecd0', 1);          // farol redondo
-      b.caixa(1.0, 0.22, 0.05, 0, 3.3, z * (meio + 0.0), '#f2f0e8', 1);             // placa de destino no teto
-      b.caixa(1.8, 0.12, 0.25, 0, 0.3, z * (meio + 0.08), '#2c2d2e');               // para-choque e engate
+  // bonde de hoje (Street View, 2026-12-05): o de piso baixo da BVB (Flexity/Combino), verde com saia cinza-escura,
+  // faixa de vidro contínua e teto claro com os equipamentos; a BLT no amarelo dela. Módulo com cabine (para-brisa grande
+  // e inclinado, faróis e letreiro de destino) só nas pontas; no meio, fole sanfonado e o pantógrafo
+  function corpoModerno(cBase, cEscuro, cabine) {
+    const b = geoBonde(), meio = LM / 2;
+    b.caixa(2.3, 0.5, LM, 0, 0.55, 0, '#3a3d40');                                 // saia que esconde os truques
+    b.caixa(2.3, 0.6, LM, 0, 1.1, 0, cBase);                                      // painel de baixo
+    b.caixa(2.32, 0.05, LM, 0, 1.42, 0, cEscuro);                                 // friso
+    b.caixa(2.31, 1.3, LM - 0.2, 0, 2.1, 0, '#1c2629', 1);                        // vidro contínuo (aceso à noite)
+    for (let i = 0; i <= 4; i++) for (const l of [-1, 1]) b.caixa(0.04, 1.32, 0.09, l * 1.16, 2.1, -meio + 0.1 + i * (LM - 0.2) / 4, cBase); // colunas finas
+    b.caixa(2.3, 0.42, LM, 0, 2.96, 0, cBase);                                    // faixa de cima
+    b.caixa(2.2, 0.1, LM, 0, 3.22, 0, '#c9cbcc');                                 // teto claro
+    b.caixa(1.5, 0.32, 2.4, 0, 3.43, -1.6, '#a7aaac'); b.caixa(1.3, 0.24, 1.6, 0, 3.39, 1.9, '#a7aaac'); // equipamentos no teto
+    for (const l of [-1, 1]) for (const z of [-1.9, 1.9]) b.caixa(0.03, 1.9, 1.15, l * 1.165, 1.65, z, '#2a3134', 1); // portas (vidro)
+    if (!cabine) {
+      b.caixa(0.14, 0.14, 2.4, 0, 3.4, 0, '#2a2a2a'); b.caixa(0.06, 0.06, 1.9, 0, 3.75, -0.5, '#2a2a2a'); // pantógrafo
+      for (const z of [-1, 1]) b.caixa(2.1, 2.6, 0.24, 0, 1.95, z * (meio + 0.12), '#2b2c2d'); // fole sanfonado
+    } else {
+      b.caixa(2.1, 2.6, 0.24, 0, 1.95, -(meio + 0.12), '#2b2c2d');               // fole para o módulo de trás
+      b.caixa(2.3, 1.05, 0.8, 0, 1.0, meio + 0.4, cBase);                          // nariz
+      b.caixa(2.2, 1.55, 0.7, 0, 2.15, meio + 0.42, '#1c2629', 1);                 // para-brisa grande
+      b.caixa(2.3, 0.4, 0.55, 0, 3.0, meio + 0.28, cBase);                         // testa
+      b.caixa(1.2, 0.2, 0.04, 0, 2.98, meio + 0.57, '#ff9a1a', 1);                 // letreiro de destino (laranja)
+      for (const x of [-0.8, 0.8]) b.caixa(0.26, 0.12, 0.04, x, 0.95, meio + 0.81, '#f4ecd0', 1); // faróis
+      b.caixa(2.0, 0.22, 0.1, 0, 0.42, meio + 0.82, '#2c2d2e');                    // para-choque
     }
     return b.fim();
   }
@@ -890,9 +882,12 @@ uniform float uVidaT; uniform float uAnima;`)
     m.customProgramCacheKey = () => 'vida-bonde';
     return m;
   };
-  const mBVB = new THREE.InstancedMesh(corpoBonde('#69b33c', '#2f6b26'), matBonde(), NBOND * MOD);
-  const mBLT = new THREE.InstancedMesh(corpoBonde('#f0c21c', '#6b5a1c'), matBonde(), NBOND * MOD); // BLT: o mesmo desenho, no amarelo dela
-  for (const m of [mBVB, mBLT]) {
+  // cada operadora: uma malha para as cabines (2 por bonde, a de trás virada) e outra para o módulo do meio
+  const mBVB = new THREE.InstancedMesh(corpoModerno('#3f9d43', '#24622a', true), matBonde(), NBOND * 2);
+  const mBVBm = new THREE.InstancedMesh(corpoModerno('#3f9d43', '#24622a', false), matBonde(), NBOND);
+  const mBLT = new THREE.InstancedMesh(corpoModerno('#f0c21c', '#6b5a1c', true), matBonde(), NBOND * 2);
+  const mBLTm = new THREE.InstancedMesh(corpoModerno('#f0c21c', '#6b5a1c', false), matBonde(), NBOND);
+  for (const m of [mBVB, mBVBm, mBLT, mBLTm]) {
     m.frustumCulled = false; m.castShadow = !leve; m.receiveShadow = true; m.count = 0; m.name = 'bondes';
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); grupo.add(m);
   }
@@ -925,16 +920,18 @@ uniform float uVidaT; uniform float uAnima;`)
             if (d < 320) window.ambiente.evento('bonde', lim(1 - d / 320, 0, 1), (pA.x - (alvoCam?.x ?? 0)) / 320);
           }
           ativos.set(chave, { parada: e.parada });
-          const m = tr.p.e === 'BLT' ? mBLT : mBVB, nn = tr.p.e === 'BLT' ? nL : nB;
+          const blt = tr.p.e === 'BLT', nn = blt ? nL : nB;
           if (nn >= NBOND) continue;
           for (let q = 0; q < MOD; q++) {
             const sc = e.s + (q - 1) * (LM + GAP);
             posS(tr, sc, pA); posS(tr, sc - 3, pB); posS(tr, sc + 3, pC);
             const dx = pC.x - pB.x, dz = pC.z - pB.z, dy = pC.y - pB.y, Lh = Math.hypot(dx, dz) || 1;
-            eu.set(-Math.atan2(dy, Lh), Math.atan2(dx, dz), 0);
+            const tras = q === 0; // a cabine de trás olha para trás
+            eu.set(tras ? Math.atan2(dy, Lh) : -Math.atan2(dy, Lh), Math.atan2(dx, dz) + (tras ? Math.PI : 0), 0);
             qq.setFromEuler(eu);
             m4.compose(v3.set(pA.x, pA.y, pA.z), qq, esc3);
-            m.setMatrixAt(nn * MOD + q, m4);
+            if (q === 1) (blt ? mBLTm : mBVBm).setMatrixAt(nn, m4);
+            else (blt ? mBLT : mBVB).setMatrixAt(nn * 2 + (q ? 1 : 0), m4);
             if (dx * dx + dz * dz > 1e-6) modulos.push([pA.x, pA.z, dx / Lh, dz / Lh]); // no fim da linha pB = pC: sem direção, ficaria de fora
           }
           if (tr.p.e === 'BLT') nL++; else nB++;
@@ -943,8 +940,8 @@ uniform float uVidaT; uniform float uAnima;`)
       }
     }
     for (const k of ativos.keys()) if (!visto.has(k)) ativos.delete(k);
-    mBVB.count = nB * MOD; mBLT.count = nL * MOD;
-    mBVB.instanceMatrix.needsUpdate = mBLT.instanceMatrix.needsUpdate = true;
+    mBVB.count = nB * 2; mBVBm.count = nB; mBLT.count = nL * 2; mBLTm.count = nL;
+    for (const m of [mBVB, mBVBm, mBLT, mBLTm]) m.instanceMatrix.needsUpdate = true;
     bondeInfo.n = nB + nL;
   }
 
