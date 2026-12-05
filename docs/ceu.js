@@ -359,7 +359,7 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     expo += (alvoExpo - expo) * (1 - Math.exp(-dt / 1.2));
     renderer.toneMappingExposure = expo;
     if (bloom) { bloom.strength = 0.75 * n; bloom.enabled = n > 0.03; }
-    if (gtao) gtao.blendIntensity = 0.9 - 0.3 * n;
+    if (gtao) { gtao.blendIntensity = 0.9 - 0.3 * n; gtao.enabled = camera.position.y < 1100; } // de muito alto a sombra de contato não se vê: poupa o passe inteiro (~8 ms)
   }
 
   // controles na página (hora, data, modo leve)
