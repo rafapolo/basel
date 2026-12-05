@@ -71,7 +71,14 @@ Pendente: Basel-Stadt inteiro em tiles, KTX2 (a ortofoto num canvas de 4096 px c
   120 m com corte por distância (`fatiarInstancias`/`atualizarLOD` em `blocos.js`); gente, carros, flores e bicicletas
   estacionadas somem com a câmera a mais de 700 m do alvo. Na vista de abertura: 22,8 → 15,7 milhões de triângulos por
   quadro (todos os passes), medido no Chromium headless com swiftshader.
-- Aberto, etapa 2c: baixar prédios e relevo fino por bloco, só perto da câmera. É o que reduz de fato a memória e o
+- Feito, etapa 2c (2026-12-05, padrão; `?blocos=0` volta ao arquivo inteiro): prédios em 117 arquivos por bloco de 300 m
+  com origem própria (`script/predios_blocos.py` → `data/predios/`, .gz no build); a abertura baixa os blocos a até 1 km da
+  câmera e a cidade velha (61 blocos), o resto chega quando a câmera passa a 900 m e é solto além de 1,5 km (até 40).
+  Medido no `dist/`: 16,4 → 15,3 MB antes de abrir, heap 72 → 69 MB, 1,10 → 0,75 milhão de triângulos de prédio; tour,
+  maquete, ficha e e-bike conferidos num bloco tardio. A grade da e-bike usa as caixas dos prédios sem malha.
+- Ainda aberto: o relevo fino (10 MB) continua inteiro; meio-fio, trilhos e gramados são malhas da cidade inteira; os
+  blocos tardios não ganham passagens sob prédios na grade da e-bike.
+- Antes (rascunho da 2c): baixar prédios e relevo fino por bloco, só perto da câmera. É o que reduz de fato a memória e o
   download; exige que `fachadas.js`, `marcos.js` e `jogo.js` trabalhem com prédios parciais (hoje leem todos os
   triângulos de uma vez). Também: relevo fino de longe trocado pelo de 5 m, e meio-fio, trilhos e gramados (malhas da
   cidade inteira) divididos por bloco.
