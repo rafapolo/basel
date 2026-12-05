@@ -234,7 +234,8 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
   }
 
   // ---------- toldos de café, mesas com guarda-sol, letreiros ----------
-  const PALETA = [0xb23a2e, 0x3f6b4a, 0x2a4468, 0xc79a36, 0x7a2f3f, 0x2f7478].map(col);
+  // Street View: toldos azul-petróleo, verde-escuro, creme, areia, vinho; o vermelho-e-branco era de todos (2026-12-05)
+  const PALETA = [0x1a6fa8, 0x3f6b4a, 0x2a4468, 0xd8cdb0, 0x7a2f3f, 0x2f7478].map(col);
   {
     // toldo: lona inclinada (do alto da parede para a frente, 1,5 m) com bambolina; listras pelo shader (largura real em metros)
     const g = new THREE.BufferGeometry();
@@ -245,10 +246,10 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, UL);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTira;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTira = position.x * length(instanceMatrix[0].xyz);');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTira;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.88, 0.82), step(0.5, fract(vTira / 0.36)));');
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTira; varying float vListra;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTira = position.x * length(instanceMatrix[0].xyz); vListra = step(fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453), 0.3);');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTira; varying float vListra;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.88, 0.82), step(0.5, fract(vTira / 0.36)) * vListra); // listrado só em 3 de cada 10');
     };
     mat.customProgramCacheKey = () => 'det-toldo';
     instanciar('toldos', g, mat, D.toldos.map(([x, z, a, c, bid]) => ({ x, z, y: altura(x, z), r: a, sx: 3.2 + rnd(bid + c) * 1.8, cor: PALETA[c] })), { sombra: true, cores: true });

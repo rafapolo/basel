@@ -414,7 +414,7 @@ const caixasPorBloco = [];
   BLOCOS.forEach(([t0, n], b) => { for (let t = t0; t < t0 + n; t++) blocoDe[ids16[t * 3]] = b; });
   const bc = await binCaixas;
   if (bc) {
-    const parede = ['#e6d6b8', '#dcc59c', '#e8dccb', '#d7c7a6', '#d2c8b6', '#e2c7a2', '#d9b9a6', '#c9ccbb', '#d8b07e', '#c99f93', '#b9c1b2', '#ece3d2'].map((c) => new THREE.Color(c));
+    const parede = ['#efe6d8', '#e9e2cf', '#ebe3d3', '#e2d9c6', '#c9cfc4', '#e8b8a0', '#e3cc85', '#d8a0a0', '#c9a27a', '#b7bfc8', '#dcd3bf', '#d9c9a8'].map((c) => new THREE.Color(c)); // a mesma de colorir()
     const telhas = ['#9c4f35', '#8e4a33', '#a85d3d', '#7f4636', '#6e5a4e'].map((c) => new THREE.Color(c)), cinza = new THREE.Color('#8c8578');
     const porB = BLOCOS.map(() => ({ pos: [], cor: [], idx: [] }));
     const dv = new DataView(bc), n = dv.getUint32(0, true), v2 = [];
