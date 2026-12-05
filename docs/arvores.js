@@ -15,9 +15,9 @@ export async function criarArvores({ THREE, cena, camera, altura, dentro = () =>
   const arv = [];
   for (let i = 0; i < N; i++) arv.push({ x: f32[i * 4], z: f32[i * 4 + 1], h: f32[i * 4 + 2], c: f32[i * 4 + 3], k: cls8[i] });
   meta.extras.forEach(([x, z], i) => { const h = 7 + hash(i) * 8; arv.push({ x, z, h, c: h * 0.7, k: [0, 1, 5, 5, 2, 4][Math.floor(hash(i + 99) * 6)] }); });
-  for (const a of arv) { // sem idade no cadastro a altura sai igual: variação de ±15% por árvore
+  for (const a of arv) { // sem idade no cadastro a altura sai igual: variação de ±28% por árvore (era ±15%: fileiras de clones no Street View)
   const v = hash(Math.round(a.x * 7 + a.z * 13));
-  a.y = altura(a.x, a.z); a.rot = v * 6.283; const k = 0.85 + 0.3 * hash(Math.round(a.x * 11 - a.z * 5)); a.h *= k; a.c *= 0.9 + 0.2 * v;
+  a.y = altura(a.x, a.z); a.rot = v * 6.283; const k = 0.72 + 0.56 * hash(Math.round(a.x * 11 - a.z * 5)); a.h *= k; a.c *= 0.8 + 0.4 * v; // ±28% na altura, ±20% na copa
 }
   const vivas = arv.filter((a) => a.y > nivelRio);
 
@@ -188,6 +188,8 @@ bool folhaCai(vec3 loc, float rnd){
     if (folhaCai(vLocal, vRnd)) discard;
     float ti = smoothstep(0.0, 1.0, uTinta * 1.6 - vRnd * 0.6) * (1.0 - uEver);
     vec3 c = diffuseColor.rgb;
+    // cada árvore no seu tom (Street View, 2026-12-05: as fileiras pareciam clonadas): do verde-oliva escuro ao verde-amarelado
+    c *= mix(vec3(0.82, 0.86, 0.80), vec3(1.12, 1.10, 0.88), fract(vRnd * 3.17));
     c = mix(c, uOutono * (0.75 + 0.5 * h3(floor(vLocal * 7.0))), ti * 0.9);
     // fim do outono: o que sobra na copa escurece para o marrom de folha seca (o amarelo vivo é de outubro)
     c = mix(c, vec3(0.42, 0.28, 0.15) * (0.8 + 0.4 * vRnd), ti * (1.0 - uEver) * 0.6 * smoothstep(0.85, 0.25, uFolha));
