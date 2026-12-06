@@ -426,7 +426,7 @@ function piso(x, z) {
 }
 // água: no recorte, pelo relevo; fora dele, a do ladrilho (T.agua: o Reno a montante e a jusante, dentro de Basel-Stadt)
 const aguaFora = (x, z) => { const T = ladrilho(x, z); return !!T?.agua && T.agua[Math.floor(z - T.z0) * LADO + Math.floor(x - T.x0)] === 1; };
-const naAgua = (x, z) => { if (cel(x, z) < 0) return aguaFora(x, z); const p = piso(x, z); return !p.ponte && p.y < C.nivelReno - 0.25; };
+const naAgua = (x, z) => { if (cel(x, z) < 0) return aguaFora(x, z) && !piso(x, z).ponte; const p = piso(x, z); return !p.ponte && p.y < C.nivelReno - 0.25; };
 // espelho d'água: o do Reno; fora do recorte, a montante, o relevo fino guarda o espelho do swissALTI3D, mais alto
 const nivelAgua = (x, z) => (cel(x, z) < 0 ? Math.max(C.nivelReno, chao(x, z)) : C.nivelReno);
 // de boia: a máscara do rio de vida.js no recorte (por baixo das pontes também é água); fora, a do ladrilho

@@ -227,7 +227,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
   // ---------- bondes nos trilhos de fora do recorte ----------
   const B = VID?.bonde;
   let trechos = [];
-  const NB = 40;
+  const NB = 56;
   const mB = B ? [B.cab, B.meio, B.cabBLT, B.meioBLT].map((g, i) => { const m = new THREE.InstancedMesh(g, B.mat, i % 2 ? NB : NB * 2); m.frustumCulled = false; m.count = 0; m.name = 'cantão (bondes)'; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); grupo.add(m); return m; }) : null;
   let pediuBondes = false; // os trilhos de fora (368 kB) só quando o primeiro quadrado chega
   const baixaBondes = () => { if (pediuBondes) return; pediuBondes = true; fetch(base + 'bondes.json').then((r) => (r.ok ? r.json() : null)).then((J) => {
@@ -291,7 +291,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
       tr.p.forEach((st, i) => { tp += sai && !i ? Math.max(0.5, (2 * (st - sp)) / v) : (st - sp) / V; kf.push([tp, st, 1]); tp += PARA; kf.push([tp, st, 2]); sp = st; });
       tp += sai ? (tr.p.length ? (tr.total - sp) / V : tr.total / v) : Math.max(0.5, (2 * (tr.total - sp)) / v); kf.push([tp, tr.total, 3]);
       tr.casado = true;
-      ligados.push({ tr, pd, sai, v, gap: dm, kf: { kf }, T: tp, corte: sai ? MF - dm : tr.total + dm - MF });
+      ligados.push({ tr, pd, sai, v, gap: dm, kf: { kf }, T: tp, mf: MF, corte: sai ? MF - dm : tr.total + dm - MF });
     }
   }
   function bondesLigados(t, p, cont) {
@@ -304,7 +304,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
         const a = sai ? tt - pd.p.T - gap / v - T - 30 : tt - 30, b = sai ? tt - pd.p.T + 30 : tt + T + gap / v + 30;
         for (let k = lboundV(ini, a); k < ini.length && ini[k] <= b; k++) {
           let s;
-          if (sai) { const tA = ini[k] + pd.p.T + gap / v; if (tt < ini[k] + pd.p.T || tt > tA + T) continue; s = tt < tA ? v * (tt - tA) : sDe(L.kf, tt - tA); }
+          if (sai) { const tA = ini[k] + pd.p.T + gap / v; if (tt < ini[k] + pd.p.T - (LM + GAP + L.mf) / v - 0.5 || tt > tA + T) continue; // a cabine da frente passa a borda antes do centro s = tt < tA ? v * (tt - tA) : sDe(L.kf, tt - tA); }
           else { const tb = ini[k] - gap / v; if (tt < tb - T || tt > ini[k] + 30) continue; s = tt > tb ? tr.total + v * (tt - tb) : sDe(L.kf, tt - (tb - T)); }
           pos(tr, s, pA);
           if (Math.hypot(pA.x - p.x, pA.z - p.z) > 2200 || !quads.has(chave(pA.x, pA.z))) continue;

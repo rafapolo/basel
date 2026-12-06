@@ -11,6 +11,7 @@
 // gente, sem sombras. Ganchos de som: window.ambiente (docs/ambiente-som.js).
 import { cotaPonta } from './chao.js';
 import { fatiarInstancias } from './blocos.js';
+import { injetarNeve } from './neve.js';
 
 const TAU = Math.PI * 2;
 const lim = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -498,7 +499,10 @@ uniform float uVidaT; uniform float uAnima;`)
       for (const [pg, cc] of partes) { const ng = pg.toNonIndexed(); P.push(...ng.attributes.position.array); for (let k = 0; k < ng.attributes.position.count; k++) C.push(...cc); }
       g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals();
       geoEstacionado = g;
-      const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 }), estacionados.length);
+      // neve nos meses de neve (neve.js): cidade.js veste os materiais da cena uma vez só, antes da vida existir; este se veste aqui
+      const matE = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 });
+      matE.onBeforeCompile = (sh) => injetarNeve(sh); matE.customProgramCacheKey = () => 'vida-estacionado|neve';
+      const im = new THREE.InstancedMesh(g, matE, estacionados.length);
       const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), um = new THREE.Vector3(1, 1, 1);
       estacionados.forEach(([x, z, ux, uz, h], i) => {
         qq.setFromAxisAngle(up, Math.atan2(ux, uz) + (h > 0.7 ? Math.PI : 0));
@@ -883,7 +887,7 @@ uniform float uVidaT; uniform float uAnima;`)
     }
     return { s: kf.at(-1)[1], vel: 0, parada: true };
   }
-  const MOD = 3, LM = 8.6, GAP = 0.45, NBOND = 40;
+  const MOD = 3, LM = 8.6, GAP = 0.45, NBOND = 64; // pico de 49 bondes BVB ao mesmo tempo num dia útil (2026-12-06, com os padrões até a borda)
   const geoBonde = () => {
     const partes = [], P = [], C = [], J = [], I = [];
     const caixa = (w, h, l, x, y, z, c, jan = 0) => {
