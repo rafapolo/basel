@@ -9,11 +9,18 @@ Fontes (baixadas em data/19-vida/):
   - data/15-chao/fussgaenger.geojson (zona de pedestres, data.bs.ch)
   - docs/data/ruas.json (trilhos do OSM, já carregados por docs/chao.js)
 
-Uso: uv run --with polars --with shapely --with pyproj --with numpy script/vida.py
+Uso: uv run --with polars --with shapely --with pyproj --with numpy script/vida.py [--so-bondes]
+  --so-bondes: refaz só os bondes e mantém o resto de docs/data/vida.json. BASEL_DADOS=<pasta data> lê os dados brutos de
+  outro lugar (numa worktree, a pasta data/ do repositório principal).
+
+Os padrões vão até a borda do recorte, onde continuam os trechos de bonde do cantão (docs/data/cantao/bondes.json, de
+script/vida_cantao.py): docs/vidacantao.js segue o mesmo bonde, na mesma hora, do outro lado (2026-12-06).
 """
 import heapq
 import json
 import math
+import os
+import sys
 import random
 from collections import defaultdict
 from pathlib import Path
@@ -25,7 +32,7 @@ from shapely.geometry import LineString, Point, Polygon, box, shape
 from shapely.ops import transform as shp_transform
 
 RAIZ = Path(__file__).resolve().parent.parent
-D = RAIZ / 'data' / '19-vida'
+D = Path(os.environ.get('BASEL_DADOS', RAIZ / 'data')) / '19-vida'
 G = D / 'gtfs'
 OUT = RAIZ / 'docs' / 'data' / 'vida.json'
 from recorte import ORIGEM_E, ORIGEM_N, X0, X1, Z0, Z1
@@ -63,15 +70,39 @@ def grafo_trilhos():
         if l['t'] != 'tram':
             continue
         c = l['c']
-        if any((not (Z0 + FOLGA < v < Z1 - FOLGA) if i % 2 else not (X0 + FOLGA < v < X1 - FOLGA)) for i, v in enumerate(c)):
-            continue
-        ids = [vid((c[i], c[i + 1])) for i in range(0, len(c), 2)]
-        for a, b in zip(ids, ids[1:]):
-            if a != b:
-                arestas.add((min(a, b), max(a, b)))
-        if l.get('ponte'):
-            for i in ids:
-                ponte[i] = True
+        # o way que passa da borda é cortado nela (com FOLGA), não descartado: descartado, o trilho acabava um way antes da
+        # borda, às vezes centenas de metros, e o bonde sumia no meio do recorte
+        dentro_ = lambda x, z: X0 + FOLGA < x < X1 - FOLGA and Z0 + FOLGA < z < Z1 - FOLGA
+        pts = [(c[i], c[i + 1]) for i in range(0, len(c), 2)]
+        corridas, cur = [], []
+        for (xa, za), (xb, zb) in zip(pts, pts[1:]):
+            ia, ib = dentro_(xa, za), dentro_(xb, zb)
+            if ia and not cur:
+                cur = [(xa, za)]
+            if ia and ib:
+                cur.append((xb, zb))
+            elif ia != ib:  # cruza a borda: o ponto do cruzamento (busca binária no segmento)
+                lo, hi = 0.0, 1.0
+                for _ in range(30):
+                    m = (lo + hi) / 2
+                    if dentro_(xa + (xb - xa) * m, za + (zb - za) * m) == ia: lo = m
+                    else: hi = m
+                m = lo if ia else hi
+                q = (xa + (xb - xa) * m, za + (zb - za) * m)
+                if ia:
+                    cur.append(q); corridas.append(cur); cur = []
+                else:
+                    cur = [q, (xb, zb)]
+        if cur:
+            corridas.append(cur)
+        for run in corridas:
+            ids = [vid(q) for q in run]
+            for a, b in zip(ids, ids[1:]):
+                if a != b:
+                    arestas.add((min(a, b), max(a, b)))
+            if l.get('ponte'):
+                for i in ids:
+                    ponte[i] = True
     P = np.array(P)
     # junta pontas de ways diferentes que quase se tocam (até 1,5 m)
     n = len(P)
@@ -166,6 +197,35 @@ def dijkstra(adj, pen, s, t):
     return r[::-1]
 
 
+def ate_borda(P, adj, pen, caminho, fim, alvos, maximo=3500.0):
+    """Leva o caminho pelos trilhos até a borda do recorte, onde começa (fim) ou acaba (início) um trecho da mesma linha no
+    cantão: o mais perto pela malha, sem voltar atrás. None se nenhum serve (a linha acaba no recorte)."""
+    if len(caminho) < 2:
+        return None
+    n, p = (caminho[-1], caminho[-2]) if fim else (caminho[0], caminho[1])
+    d0 = P[n] - P[p]
+    d0 = d0 / (np.hypot(*d0) or 1)
+    usados = set(caminho)
+    melhor = None
+    for a in alvos:
+        pth = dijkstra(adj, pen, n, a) if fim else dijkstra(adj, pen, a, n)
+        if not pth or len(pth) < 2:
+            continue
+        seq = pth if fim else pth[::-1]  # seq começa em n e vai para fora
+        if any(v in usados for v in seq[1:]):
+            continue
+        e = P[seq[min(len(seq) - 1, 3)]] - P[n]
+        if float(np.dot(e / (np.hypot(*e) or 1), d0)) < 0.2:
+            continue
+        L = sum(float(np.hypot(*(P[u] - P[v]))) for u, v in zip(seq, seq[1:]))
+        if L < maximo and (melhor is None or L < melhor[0]):
+            melhor = (L, seq)
+    if melhor is None:
+        return None
+    seq = melhor[1]
+    return list(caminho) + seq[1:] if fim else seq[::-1][:-1] + list(caminho)
+
+
 def estende(P, adj, caminho, fim, maximo=450.0):
     """Segue os trilhos além da primeira/última parada até a ponta da malha (reto, até 450 m)."""
     c = list(caminho)
@@ -223,6 +283,10 @@ def bondes():
     parada_no, parada_nome = {}, {}
     for r in sp.iter_rows(named=True):
         x, z = xz(float(r['stop_lon']), float(r['stop_lat']))
+        # só as paradas a mais de 60 m da borda: com o trilho cortado na borda (e não mais um way antes dela), as de lá
+        # passavam a casar com um pedaço solto e a viagem inteira ficava sem caminho
+        if not (X0 + 60 < x < X1 - 60 and Z0 + 60 < z < Z1 - 60):
+            continue
         d = np.hypot(P[:, 0] - x, P[:, 1] - z)
         j = int(d.argmin())
         if d[j] <= 30:
@@ -272,6 +336,17 @@ def bondes():
         padroes[chave].append((v['service_id'], v['trip_headsign'], seq))
     print('padrões:', len(padroes))
 
+    # pontas dos trechos do cantão na borda: onde cada linha sai do recorte (começo do trecho) e onde entra (fim dele)
+    saidas, entradas = defaultdict(list), defaultdict(list)
+    fb = RAIZ / 'docs/data/cantao/bondes.json'
+    if fb.exists():
+        for t in json.loads(fb.read_text())['trechos']:
+            c = t['c']
+            for (x, z), alvo in (((c[0] / 10, c[2] / 10), saidas), ((c[-3] / 10, c[-1] / 10), entradas)):
+                d = np.hypot(P[:, 0] - x, P[:, 1] - z)
+                j = int(d.argmin())
+                if d[j] < 30 and j not in alvo[t['l']]:
+                    alvo[t['l']].append(j)
     saida = []
     cache_dij = {}
     for (linha, empresa, sentido, nomes), viagens in sorted(padroes.items(), key=lambda kv: -len(kv[1])):
@@ -316,15 +391,18 @@ def bondes():
             p = cache_dij[(a, b)]
             ret = float(np.hypot(*(P[a] - P[b])))
             comp = sum(float(np.hypot(*(P[u] - P[v]))) for u, v in zip(p, p[1:]))
-            if comp > 3 * ret + 60:
-                print(f'  aviso: {linha} {sentido}: trecho {nomes} com {comp:.0f} m para {ret:.0f} m em linha reta')
+            if comp > 3 * ret + 60:  # volta pela malha (falta um trilho no OSM do recorte): o bonde faria um desvio de km
+                print(f'  sem caminho direto: {linha} {sentido}: trecho {nomes} com {comp:.0f} m para {ret:.0f} m em linha reta')
+                cam = None
+                break
             cam += p[1:]
+        if cam is None:
+            continue
         if len(cam) < 2:
             continue
-        ini = estende(P, adj, cam, False)
-        n_ini = len(ini) - len(cam)
-        cam2 = estende(P, adj, ini, True)
-        cam = cam2
+        # até a borda, onde o trecho do cantão da mesma linha continua; senão, como antes, até 450 m além da parada
+        ini = ate_borda(P, adj, pen, cam, False, entradas.get(linha, [])) or estende(P, adj, cam, False)
+        cam = ate_borda(P, adj, pen, ini, True, saidas.get(linha, [])) or estende(P, adj, ini, True)
         # distância acumulada
         acum = [0.0]
         for u, v in zip(cam, cam[1:]):
@@ -469,6 +547,12 @@ def zonas():
 
 def main():
     b = bondes()
+    if '--so-bondes' in sys.argv:
+        out = json.loads(OUT.read_text())
+        out['bondes'] = b
+        OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')))
+        print('gravado (só os bondes)', OUT, round(OUT.stat().st_size / 1024), 'KB')
+        return
     c = contagens()
     livres, nado, zped = zonas()
     out = {

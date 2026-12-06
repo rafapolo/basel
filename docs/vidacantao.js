@@ -7,6 +7,8 @@
 // Fora do recorte não há sombra (cada carga invalidaria o mapa de sombras) e cada tipo some além de uma distância (no modo
 // leve, 60% dela, e metade dos pedestres).
 
+import { injetarNeve } from './neve.js';
+
 export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, base = 'data/cantao/' }) {
   const DET = window.detalhes?.modelos, VID = window.vida?.modelos, VS = window.vida?.S;
   const [OE, ON] = origem;
@@ -52,6 +54,16 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
   }
   if (VID?.geoEstacionado) M.c = { geo: VID.geoEstacionado, mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 }), dist: 650, cores: VID.CARRO };
   const TAM = { p: 4, b: 4, l: 3, s: 4, pa: 5, ab: 4, c: 5 };
+  // neve (neve.js) nos meses de neve, como no centro: cidade.js veste os materiais que já estão na cena uma vez só, antes do
+  // cantão chegar; os materiais novos daqui (carros parados, semáforos, paradas, abrigos) se vestem sozinhos. Os de
+  // detalhes.js (postes, bancos) já vieram vestidos
+  for (const md of Object.values(M)) {
+    const m = md.mat, chave = m.customProgramCacheKey();
+    if (m.userData.semNeve || chave.includes('neve') || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial)) continue;
+    const orig = m.onBeforeCompile;
+    m.onBeforeCompile = (sh, r) => { orig?.call(m, sh, r); injetarNeve(sh); };
+    m.customProgramCacheKey = () => `${chave}|neve`;
+  }
 
   // ---------- quadrados ----------
   const quads = new Map(); // k → { x0, z0, malhas: [{ im, dist }], caminhos }
@@ -89,8 +101,37 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
       if (S[n - 1] > 20) Q.caminhos.push({ rua: c[0] === 1, X, Y, Z, S, L: S[n - 1] });
     }
     Q.compr = Q.caminhos.reduce((s, c) => s + c.L, 0);
+    Q.predios = gradePredios(Q);
+    // o que barra a e-bike (jogo.js): carros parados, postes, bancos, lixeiras, semáforos, paradas e abrigos, em dm
+    Q.obst = { c: D.c, p: D.p, b: D.b, l: D.l, s: D.s, pa: D.pa, ab: D.ab };
+    window.jogo?.obstaculosCantao?.(qd.k);
     estat.quadrados = quads.size; tVis = 0;
   }
+  // plantas dos prédios do quadrado numa grade de 2 m (as caixas de cidade.js, as mesmas que a e-bike usa enquanto a malha
+  // fina não chega): os pedestres desviam delas
+  const PG = 2, NG = 1000 / PG;
+  function gradePredios(Q) {
+    const g = new Uint8Array(NG * NG), x1 = Q.x0 + 1000, z1 = Q.z0 + 1000;
+    for (const caixas of window.cidade?.caixasDoBloco?.values() ?? []) for (const cx of caixas) {
+      const pol = cx.pts; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+      for (const [x, z] of pol) { if (x < a0) a0 = x; if (x > a1) a1 = x; if (z < b0) b0 = z; if (z > b1) b1 = z; }
+      if (a1 < Q.x0 || b1 < Q.z0 || a0 > x1 || b0 > z1) continue;
+      const j0 = Math.max(0, Math.floor((b0 - Q.z0) / PG)), j1 = Math.min(NG - 1, Math.floor((b1 - Q.z0) / PG));
+      const i0 = Math.max(0, Math.floor((a0 - Q.x0) / PG)), i1 = Math.min(NG - 1, Math.floor((a1 - Q.x0) / PG));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const px = Q.x0 + (i + 0.5) * PG, pz = Q.z0 + (j + 0.5) * PG; let d = false;
+        for (let a = 0, b = pol.length - 1; a < pol.length; b = a++) if ((pol[a][1] > pz) !== (pol[b][1] > pz) && px < ((pol[b][0] - pol[a][0]) * (pz - pol[a][1])) / (pol[b][1] - pol[a][1]) + pol[a][0]) d = !d;
+        if (d) g[j * NG + i] = 1;
+      }
+    }
+    return g;
+  }
+  // o ponto (x, z) cai num prédio? (fora do quadrado, no do lado, se já chegou)
+  const emPredio = (Q, x, z) => {
+    let i = Math.floor((x - Q.x0) / PG), j = Math.floor((z - Q.z0) / PG);
+    if (i < 0 || j < 0 || i >= NG || j >= NG) { const O = quads.get(chave(x, z)); if (!O?.predios) return false; Q = O; i = Math.floor((x - Q.x0) / PG); j = Math.floor((z - Q.z0) / PG); }
+    return Q.predios[j * NG + i] === 1;
+  };
   function sai(k) {
     pedidos.delete(k);
     const Q = quads.get(k); if (!Q) return;
@@ -109,13 +150,25 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
 
   // ---------- pedestres esparsos: um conjunto só, repartido entre os quadrados perto da câmera ----------
   const NPED = leve ? 130 : 260;
-  const ped = { im: VID ? VID.novaGente(NPED) : null, q: new Array(NPED).fill(null), c: new Array(NPED).fill(null), s: new Float32Array(NPED), dir: new Int8Array(NPED), v: new Float32Array(NPED), off: new Float32Array(NPED), seg: new Int32Array(NPED) };
+  const ped = { im: VID ? VID.novaGente(NPED) : null, q: new Array(NPED).fill(null), c: new Array(NPED).fill(null), s: new Float32Array(NPED), dir: new Int8Array(NPED), v: new Float32Array(NPED), off: new Float32Array(NPED), seg: new Int32Array(NPED),
+    alvo: new Float32Array(NPED), oc: new Float32Array(NPED), segOk: new Int32Array(NPED).fill(-1) }; // alvo: deslocamento do trecho; oc: o atual, que anda até ele
   if (ped.im) { ped.im.name = 'cantão (pedestres)'; ped.im.count = 0; grupo.add(ped.im); }
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   function sorteiaCaminho(Q, i) {
     let r = hash01(i * 7919 + Math.floor(performance.now())) * Q.compr;
     for (const c of Q.caminhos) { r -= c.L; if (r <= 0) return c; }
     return Q.caminhos[Q.caminhos.length - 1];
+  }
+  // deslocamento lateral para o trecho j do caminho c: o sorteado, ou um mais perto do eixo, ou o outro lado, o primeiro que
+  // não entra num prédio (testado no começo, no meio e no fim do trecho); null se nenhum serve (o pedestre dá meia-volta)
+  function desvio(Q, c, j, o) {
+    const L = c.S[j + 1] - c.S[j] || 1, ux = (c.X[j + 1] - c.X[j]) / L, uz = (c.Z[j + 1] - c.Z[j]) / L;
+    for (const f of [1, 0.7, 0.4, 0, -0.4, -0.7, -1]) {
+      const oo = o * f; let ok = true;
+      for (const u of [0.1, 0.5, 0.9]) if (emPredio(Q, c.X[j] + (c.X[j + 1] - c.X[j]) * u + uz * oo, c.Z[j] + (c.Z[j + 1] - c.Z[j]) * u - ux * oo)) { ok = false; break; }
+      if (ok) return oo;
+    }
+    return null;
   }
   let rr = 1;
   const rnd = () => { rr = (rr * 16807) % 2147483647; return rr / 2147483647; };
@@ -137,6 +190,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
         const c = sorteiaCaminho(Q, i);
         ped.q[i] = Q; ped.c[i] = c; ped.s[i] = rnd() * c.L; ped.dir[i] = rnd() < 0.5 ? 1 : -1; ped.v[i] = 0.95 + rnd() * 0.7; ped.seg[i] = 0;
         ped.off[i] = c.rua ? (rnd() < 0.5 ? -1 : 1) * (3 + 1.1 + rnd() * 0.6) : (rnd() - 0.5) * 1.2; // nas ruas, na calçada
+        ped.segOk[i] = -1; ped.oc[i] = NaN;
         k++;
       }
     }
@@ -152,7 +206,15 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
       while (j > 0 && S[j] > s) j--;
       while (j < S.length - 2 && S[j + 1] < s) j++;
       ped.seg[i] = j;
-      const L = S[j + 1] - S[j] || 1, u = (s - S[j]) / L, ux = (c.X[j + 1] - c.X[j]) / L, uz = (c.Z[j + 1] - c.Z[j]) / L, o = ped.off[i];
+      // trecho novo: o deslocamento que não entra em prédio; sem nenhum, meia-volta (e fica no lugar neste quadro)
+      if (ped.segOk[i] !== j) {
+        const d = desvio(ped.q[i], c, j, ped.off[i]);
+        if (d == null) { ped.dir[i] = -ped.dir[i]; ped.s[i] = s = Math.min(c.L, Math.max(0, s + ped.dir[i] * 0.6)); j = ped.seg[i]; while (j > 0 && S[j] > s) j--; while (j < S.length - 2 && S[j + 1] < s) j++; ped.seg[i] = j; ped.segOk[i] = -1; }
+        else { ped.alvo[i] = d; ped.segOk[i] = j; if (Number.isNaN(ped.oc[i])) ped.oc[i] = d; }
+      }
+      if (Number.isNaN(ped.oc[i])) { ped.im.setMatrixAt(i, zero); continue; }
+      ped.oc[i] += Math.max(-1.5 * dt, Math.min(1.5 * dt, ped.alvo[i] - ped.oc[i])); // atravessa para o outro lado andando
+      const L = S[j + 1] - S[j] || 1, u = (s - S[j]) / L, ux = (c.X[j + 1] - c.X[j]) / L, uz = (c.Z[j + 1] - c.Z[j]) / L, o = ped.oc[i];
       const x = c.X[j] + (c.X[j + 1] - c.X[j]) * u + uz * o, z = c.Z[j] + (c.Z[j + 1] - c.Z[j]) * u - ux * o, y = c.Y[j] + (c.Y[j + 1] - c.Y[j]) * u;
       q4.setFromAxisAngle(UP, Math.atan2(ux * ped.dir[i], uz * ped.dir[i]));
       ped.im.setMatrixAt(i, m4.compose(v3.set(x, y, z), q4, um));
@@ -177,7 +239,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
       const total = (n - 1) * DS, kf = [[0, 0, 2]]; let tp = 0, sp = 0;
       for (const s of t.p) { tp += (s - sp) / V; kf.push([tp, s, 1]); tp += PARA; kf.push([tp, s, 2]); sp = s; }
       tp += (total - sp) / V; kf.push([tp, total, 3]);
-      return { X, Y, Z, n, DS, total, kf, T: tp, blt: t.e === 'BLT', l: t.l, fase: hash01(ti * 131 + 7) };
+      return { X, Y, Z, n, DS, total, kf, T: tp, blt: t.e === 'BLT', l: t.l, p: t.p, fase: hash01(ti * 131 + 7) };
     });
   }).catch(() => {}); };
   function sDe(tr, t) {
@@ -192,15 +254,88 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
     }
     return kf.at(-1)[1];
   }
-  const pos = (tr, s, o) => { const f = lim(s / tr.DS, 0, tr.n - 1.001), i = Math.floor(f), u = f - i; o.x = tr.X[i] + (tr.X[i + 1] - tr.X[i]) * u; o.y = tr.Y[i] + (tr.Y[i + 1] - tr.Y[i]) * u; o.z = tr.Z[i] + (tr.Z[i + 1] - tr.Z[i]) * u; };
+  // além das pontas, reto (o bonde que atravessa a borda do recorte)
+  const pos = (tr, s, o) => {
+    const f = lim(s / tr.DS, 0, tr.n - 1.001), i = Math.floor(f), u = f - i; o.x = tr.X[i] + (tr.X[i + 1] - tr.X[i]) * u; o.y = tr.Y[i] + (tr.Y[i + 1] - tr.Y[i]) * u; o.z = tr.Z[i] + (tr.Z[i + 1] - tr.Z[i]) * u;
+    const fora = s < 0 ? s : s > tr.total ? s - tr.total : 0;
+    if (fora) { const a = s < 0 ? 0 : tr.n - 2, L = Math.hypot(tr.X[a + 1] - tr.X[a], tr.Z[a + 1] - tr.Z[a]) || 1; o.x += ((tr.X[a + 1] - tr.X[a]) / L) * fora; o.z += ((tr.Z[a + 1] - tr.Z[a]) / L) * fora; }
+  };
   const pA = {}, pB = {}, pC = {}, eu = new THREE.Euler(0, 0, 0, 'YXZ');
   // intervalo pela hora (sem bonde de ~0h45 às 5h); as linhas de reforço passam menos
   const intervalo = (h, l) => (h >= 0.75 && h < 5 ? 0 : (h < 6.5 || h >= 20 ? 900 : 450) * (['17', '21', '12'].includes(l) ? 2 : 1));
+  // ---------- o mesmo bonde do recorte, continuando (2026-12-06) ----------
+  // Os padrões do GTFS de vida.js que acabam (ou começam) na borda do recorte casam com o trecho da mesma linha que começa
+  // (ou acaba) ali: cada viagem do horário segue pelo trecho na hora certa, com a velocidade da ponta, e cada lado desenha só
+  // os módulos do seu lado da borda (vida.js até MEIA_FRESTA além da ponta dele; aqui, o resto). O intervalo fixo fica só
+  // para os trechos sem par (linhas que no recorte não vão até a borda, ou do lado de lá de uma ponta solta)
+  let ligados = null;
+  const lboundV = (a, v) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; };
+  function casar() {
+    const TR = window.vida?.trilhos?.(); if (!TR) return;
+    const MF = window.vida.MEIA_FRESTA ?? 4, DS = 2, V = 6.5, PARA = 18;
+    ligados = [];
+    for (const pd of TR) for (const sai of [true, false]) {
+      if (sai ? !pd.sai : !pd.entra) continue;
+      const px = sai ? pd.xs.at(-1) : pd.xs[0], pz = sai ? pd.zs.at(-1) : pd.zs[0];
+      let melhor = null, dm = 18;
+      for (const tr of trechos) {
+        if (tr.l !== pd.p.l) continue;
+        const d = sai ? Math.hypot(tr.X[0] - px, tr.Z[0] - pz) : Math.hypot(tr.X[tr.n - 1] - px, tr.Z[tr.n - 1] - pz);
+        if (d < dm) { dm = d; melhor = tr; }
+      }
+      if (!melhor) continue;
+      const tr = melhor, v = sai ? pd.vFim : pd.vIni;
+      // quadros-chave do trecho para esta viagem: saindo, chega à 1ª parada freando desde a velocidade v da ponta (2s/t = v);
+      // entrando, sai da última parada e chega à borda a v
+      const kf = [[0, 0, sai ? 0 : 2]]; let tp = 0, sp = 0;
+      tr.p.forEach((st, i) => { tp += sai && !i ? Math.max(0.5, (2 * (st - sp)) / v) : (st - sp) / V; kf.push([tp, st, 1]); tp += PARA; kf.push([tp, st, 2]); sp = st; });
+      tp += sai ? (tr.p.length ? (tr.total - sp) / V : tr.total / v) : Math.max(0.5, (2 * (tr.total - sp)) / v); kf.push([tp, tr.total, 3]);
+      tr.casado = true;
+      ligados.push({ tr, pd, sai, v, gap: dm, kf: { kf }, T: tp, corte: sai ? MF - dm : tr.total + dm - MF });
+    }
+  }
+  function bondesLigados(t, p, cont) {
+    const LM = B.LM, GAP = B.GAP, dia = `i_${VS?.dia ?? 'util'}`;
+    for (const L of ligados) {
+      const { tr, pd, sai, v, gap, T } = L, ini = pd.p[dia]; if (!ini?.length) continue;
+      for (const off of [0, 86400]) {
+        const tt = t + off;
+        // saindo: a frente cruza a borda em ini + T_padrão + fresta/v; entrando: chega à borda (o fim do trecho) em ini − fresta/v
+        const a = sai ? tt - pd.p.T - gap / v - T - 30 : tt - 30, b = sai ? tt - pd.p.T + 30 : tt + T + gap / v + 30;
+        for (let k = lboundV(ini, a); k < ini.length && ini[k] <= b; k++) {
+          let s;
+          if (sai) { const tA = ini[k] + pd.p.T + gap / v; if (tt < ini[k] + pd.p.T || tt > tA + T) continue; s = tt < tA ? v * (tt - tA) : sDe(L.kf, tt - tA); }
+          else { const tb = ini[k] - gap / v; if (tt < tb - T || tt > ini[k] + 30) continue; s = tt > tb ? tr.total + v * (tt - tb) : sDe(L.kf, tt - (tb - T)); }
+          pos(tr, s, pA);
+          if (Math.hypot(pA.x - p.x, pA.z - p.z) > 2200 || !quads.has(chave(pA.x, pA.z))) continue;
+          const nn = tr.blt ? cont.nL : cont.nB; if (nn >= NB) continue;
+          let algum = false;
+          for (let q = 0; q < 3; q++) {
+            const sc = s + (q - 1) * (LM + GAP); // como em vida.js: q = 0 é a cabine de trás (virada)
+            const fora = sai ? sc < L.corte : sc > L.corte;
+            if (!fora) { pos(tr, sc, pA); pos(tr, sc - 3, pB); pos(tr, sc + 3, pC); }
+            const dx = pC.x - pB.x, dz = pC.z - pB.z, dy = pC.y - pB.y, Lh = Math.hypot(dx, dz) || 1, tras = q === 0;
+            if (fora) m4.makeScale(0, 0, 0);
+            else { eu.set(tras ? Math.atan2(dy, Lh) : -Math.atan2(dy, Lh), Math.atan2(dx, dz) + (tras ? Math.PI : 0), 0); q4.setFromEuler(eu); m4.compose(v3.set(pA.x, pA.y, pA.z), q4, um); algum = true; }
+            if (q === 1) mB[tr.blt ? 3 : 1].setMatrixAt(nn, m4);
+            else mB[tr.blt ? 2 : 0].setMatrixAt(nn * 2 + (q ? 1 : 0), m4);
+          }
+          if (!algum) continue;
+          if (tr.blt) cont.nL++; else cont.nB++;
+          cont.ligados++;
+        }
+      }
+    }
+  }
   function bondes() {
     if (!mB || !trechos.length) return;
+    if (!ligados) casar();
     const t = VS?.simT ?? performance.now() / 1000, h = (t / 3600) % 24, p = camera.position;
-    let nB = 0, nL = 0;
+    const cont = { nB: 0, nL: 0, ligados: 0 };
+    if (ligados) bondesLigados(t, p, cont);
+    let { nB, nL } = cont;
     for (const tr of trechos) {
+      if (tr.casado) continue;
       const P = intervalo(h, tr.l); if (!P) continue;
       const ciclo = P * Math.ceil((tr.T + 30) / P);
       for (let k = 0; k * P < ciclo; k++) {
@@ -225,7 +360,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
     }
     mB[0].count = nB * 2; mB[1].count = nB; mB[2].count = nL * 2; mB[3].count = nL;
     for (const m of mB) m.instanceMatrix.needsUpdate = true;
-    estat.bondes = nB + nL;
+    estat.bondes = nB + nL; estat.bondesLigados = cont.ligados; estat.trechosCasados = ligados ? new Set(ligados.map((L) => L.tr)).size : 0;
   }
 
   let ult = 0; const quieto = matchMedia('(prefers-reduced-motion: reduce)');

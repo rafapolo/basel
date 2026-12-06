@@ -827,7 +827,14 @@ uniform float uVidaT; uniform float uAnima;`)
     let tp = 0; // a tabela só tem minutos: garante ao menos 14 s de parada e tempos que não voltam atrás
     k.forEach(([s, ta, td]) => { ta = Math.max(ta, tp); td = Math.min(Math.max(td, ta + 14), ta + 20); kf.push([ta, s, 1], [td, s, 2]); tp = td + 4; }); // parada de 14–20 s: a tabela só tem minutos e o bonde ficava um minuto inteiro parado
     kf.push([Math.max(p.T, tp), (xs.length - 1) * DS, 3]);
-    return { xs, ys, zs, total: (xs.length - 1) * DS, kf, p };
+    // pontas na borda do recorte (script/vida.py leva o caminho até lá, onde continua o trecho do cantão, vidacantao.js): o
+    // bonde entra antes do instante 0 e sai depois de T, em linha reta, a vIni e vFim (a velocidade das pontas na tabela),
+    // desenhado só deste lado da borda (MEIA_FRESTA além da ponta); do outro, o mesmo bonde na mesma hora no cantão
+    const naBorda = (x, z) => recorte && Math.min(x - recorte.x0, recorte.x1 - x, z - recorte.z0, recorte.z1 - z) < 9;
+    const v0 = (a, b, t) => lim(((b[1] - a[1]) / (b[0] - a[0] || 1)) * (t ? 2 : 1), 3, 14); // fim/início suave dobra a velocidade média
+    const k1 = kf[1], kn = kf.at(-2), kz = kf.at(-1);
+    return { xs, ys, zs, total: (xs.length - 1) * DS, kf, p, entra: naBorda(xs[0], zs[0]), sai: naBorda(xs.at(-1), zs.at(-1)),
+      vIni: v0(kf[0], k1, k1[2] === 1), vFim: v0(kn, kz, kn[2] === 2) };
   });
   // linhas coloridas (desligadas por padrão; chave no painel): uma fita por linha sobre os trilhos, só no sentido 0 (o de
   // volta passa pelos mesmos trilhos), deslocada para o lado pela posição da linha na lista, para as que dividem a rua
@@ -854,9 +861,13 @@ uniform float uVidaT; uniform float uAnima;`)
     cena.add(g); // fora do grupo da vida: as cores ficam mesmo com gente e bondes desligados
     return { g, nums };
   })();
+  // além das pontas o caminho segue reto (o bonde que entra ou sai pela borda do recorte; antes, os módulos se empilhavam na
+  // ponta)
   function posS(tr, s, o) {
-    const f = lim(s / DS, 0, tr.xs.length - 1.001), i = Math.floor(f), u = f - i;
+    const n = tr.xs.length, f = lim(s / DS, 0, n - 1.001), i = Math.floor(f), u = f - i;
     o.x = tr.xs[i] + (tr.xs[i + 1] - tr.xs[i]) * u; o.y = tr.ys[i] + (tr.ys[i + 1] - tr.ys[i]) * u; o.z = tr.zs[i] + (tr.zs[i + 1] - tr.zs[i]) * u;
+    const fora = s < 0 ? s : s > tr.total ? s - tr.total : 0;
+    if (fora) { const a = s < 0 ? 0 : n - 2, L = Math.hypot(tr.xs[a + 1] - tr.xs[a], tr.zs[a + 1] - tr.zs[a]) || 1; o.x += ((tr.xs[a + 1] - tr.xs[a]) / L) * fora; o.z += ((tr.zs[a + 1] - tr.zs[a]) / L) * fora; }
   }
   function sDe(tr, t) {
     const kf = tr.kf;
@@ -942,6 +953,8 @@ uniform float uVidaT; uniform float uAnima;`)
   const lbound = (a, v) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; };
   const bondeInfo = { perto: 1e9, vel: 0, n: 0 };
   const modulos = []; // [x, z, ux, uz] de cada módulo de bonde no quadro (o jogo testa colisão com eles)
+  const MEIA_FRESTA = 4, EXTRA = (MEIA_FRESTA + 1.5 * LM + GAP) / 3; // s além das pontas (a 3 m/s, o mínimo de vIni/vFim)
+  const escondido = new THREE.Matrix4().makeScale(0, 0, 0);
   function bondes(dt) {
     let nB = 0, nL = 0; const visto = new Set();
     modulos.length = 0;
@@ -952,12 +965,13 @@ uniform float uVidaT; uniform float uAnima;`)
       const tr = trilhos[pi], ini = tr.p[diaCh];
       for (const off of [0, 86400]) {
         const t = S.simT + off;
-        for (let k = lbound(ini, t - tr.p.T); k < ini.length && ini[k] <= t; k++) {
+        const xi = tr.entra ? EXTRA : 0, xf = tr.sai ? EXTRA : 0;
+        for (let k = lbound(ini, t - tr.p.T - xf); k < ini.length && ini[k] <= t + xi; k++) {
           const chave = `${pi}|${ini[k]}|${off}`;
           const tt = t - ini[k];
-          if (tt < 0 || tt > tr.p.T) continue;
+          if (tt < -xi || tt > tr.p.T + xf) continue;
           visto.add(chave);
-          const e = sDe(tr, tt);
+          const e = tt < 0 ? { s: tr.vIni * tt, vel: tr.vIni, parada: false } : tt > tr.p.T ? { s: tr.total + tr.vFim * (tt - tr.p.T), vel: tr.vFim, parada: false } : sDe(tr, tt);
           const est = ativos.get(chave);
           if (est && est.parada && !e.parada && window.ambiente) {
             posS(tr, e.s, pA);
@@ -969,6 +983,10 @@ uniform float uVidaT; uniform float uAnima;`)
           if (nn >= NBOND) continue;
           for (let q = 0; q < MOD; q++) {
             const sc = e.s + (q - 1) * (LM + GAP);
+            if ((tr.entra && sc < -MEIA_FRESTA) || (tr.sai && sc > tr.total + MEIA_FRESTA)) { // do outro lado da borda: o cantão desenha
+              if (q === 1) (blt ? mBLTm : mBVBm).setMatrixAt(nn, escondido); else (blt ? mBLT : mBVB).setMatrixAt(nn * 2 + (q ? 1 : 0), escondido);
+              continue;
+            }
             posS(tr, sc, pA); posS(tr, sc - 3, pB); posS(tr, sc + 3, pC);
             const dx = pC.x - pB.x, dz = pC.z - pB.z, dy = pC.y - pB.y, Lh = Math.hypot(dx, dz) || 1;
             const tras = q === 0; // a cabine de trás olha para trás
@@ -1212,7 +1230,7 @@ uniform float uVidaT; uniform float uAnima;`)
     return im;
   }
   const modelos = { novaGente, CARRO, geoEstacionado, bonde: { cab: mBVB.geometry, meio: mBVBm.geometry, cabBLT: mBLT.geometry, meioBLT: mBLTm.geometry, mat: mBVB.material, LM, GAP } };
-  const api = { grupo, atualizar, ligar, info, S, bate, estacionados, modelos, linhasCores: (on) => { linhasCor.g.visible = on; }, coresLinhas: () => linhasCor.nums.map((l) => [l, COR_LINHA[l] ?? '#888']), fluxo: (x, z) => { const o = { x: 0, z: 0 }; fluxo(x, z, o); return o; }, forcarNado: (v) => { nadoForcado = v ? 1 : 0; }, bondePerto: () => (ligado ? bondeInfo.perto : 1e9), atropela, perfil: () => ({ ped: V.contagem.ped, velo: V.contagem.velo }), padroes: () => trilhos.map((t) => ({ l: t.p.l, e: t.p.e, cab: t.p.cab, total: t.total })), ehAgua, nadadores: () => nd.filter((s) => s.esc > 0.5).map((s) => [s.x, s.z]), gaivotas: () => ave.map((v) => { const b = bandoPos[v.bando]; return [b.x + Math.cos(v.ang) * v.raio, b.z + Math.sin(v.ang) * v.raio]; }) };
+  const api = { grupo, atualizar, ligar, info, S, bate, estacionados, modelos, linhasCores: (on) => { linhasCor.g.visible = on; }, coresLinhas: () => linhasCor.nums.map((l) => [l, COR_LINHA[l] ?? '#888']), fluxo: (x, z) => { const o = { x: 0, z: 0 }; fluxo(x, z, o); return o; }, forcarNado: (v) => { nadoForcado = v ? 1 : 0; }, bondePerto: () => (ligado ? bondeInfo.perto : 1e9), atropela, perfil: () => ({ ped: V.contagem.ped, velo: V.contagem.velo }), padroes: () => trilhos.map((t) => ({ l: t.p.l, e: t.p.e, cab: t.p.cab, total: t.total })), trilhos: () => trilhos, MEIA_FRESTA, ehAgua, nadadores: () => nd.filter((s) => s.esc > 0.5).map((s) => [s.x, s.z]), gaivotas: () => ave.map((v) => { const b = bandoPos[v.bando]; return [b.x + Math.cos(v.ang) * v.raio, b.z + Math.sin(v.ang) * v.raio]; }) };
   window.vida = api;
   return api;
 }
