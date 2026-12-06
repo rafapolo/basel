@@ -85,18 +85,29 @@ const sol = new THREE.DirectionalLight(0xfffaf0, 2.1);
 cena.add(hemi, sol, sol.target);
 const REC = (() => { const [e0, n0, e1, n1] = meta.recorte_lv95; return { x0: e0 - OE, x1: e1 - OE, z0: -(n1 - ON), z1: -(n0 - ON) }; })();
 const CX = (REC.x0 + REC.x1) / 2, CZ = (REC.z0 + REC.z1) / 2;
-{
-  const dir = new THREE.Vector3(-0.55, 1.15, 0.62).normalize(); // de sudoeste (−x = oeste, +z = sul), alto
-  sol.target.position.set(CX, 0, CZ);
-  sol.position.copy(sol.target.position).addScaledVector(dir, 3000);
-  sol.castShadow = true;
-  sol.shadow.mapSize.set(4096, 4096);
-  const r = Math.hypot(REC.x1 - REC.x0, REC.z1 - REC.z0) / 2 + 40; // cobre o recorte inteiro em qualquer giro
-  Object.assign(sol.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1000, far: 5200 });
-  sol.shadow.bias = -0.0005;
-  sol.shadow.normalBias = 0.8;
-  sol.shadow.radius = 3;
+const DIR_SOL = new THREE.Vector3(-0.55, 1.15, 0.62).normalize(); // de sudoeste (−x = oeste, +z = sul), alto
+sol.castShadow = true;
+sol.shadow.mapSize.set(4096, 4096);
+sol.shadow.bias = -0.0005;
+sol.shadow.radius = 3;
+// a sombra segue o alvo da câmera (para valer também no cantão): o quadrado dela cresce com a distância (de longe o cantão
+// inteiro, ~3,5 m por texel; de perto ~0,4 m), em degraus de 25% e com o centro preso a uma grade de 1/4 do raio, para
+// redesenhar o mapa de sombra só quando um degrau muda e a câmera para (sombraSegue, no laço)
+const SOMBRA = { x: NaN, z: NaN, r: 0, pend: null, tMexeu: 0 };
+function sombraPara(tg, d) {
+  const r = 800 * 1.25 ** Math.round(Math.log(THREE.MathUtils.clamp(d * 0.5, 800, 9000) / 800) / Math.log(1.25)), g = r / 4;
+  return { x: Math.round(tg.x / g) * g, z: Math.round(tg.z / g) * g, r };
 }
+function aplicarSombra({ x, z, r }) {
+  Object.assign(SOMBRA, { x, z, r, pend: null });
+  sol.target.position.set(x, 0, z); sol.target.updateMatrixWorld();
+  sol.position.copy(sol.target.position).addScaledVector(DIR_SOL, r + 2000); // acima de tudo: o relevo do cantão sobe no máximo uns 300 m sobre a base
+  Object.assign(sol.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 10, far: 2 * r + 4000 });
+  sol.shadow.camera.updateProjectionMatrix();
+  sol.shadow.normalBias = 0.75 * (2 * r) / sol.shadow.mapSize.x; // ~0,8 com o recorte inteiro, como antes
+  renderer.shadowMap.needsUpdate = true; sujo = true;
+}
+aplicarSombra(sombraPara({ x: CX, z: CZ }, 4400));
 
 // ---------- chão: o relevo de chao.js, repintado em cores chapadas, com as ruas da máscara (ruas_a.webp) ----------
 barra(0.6);
@@ -724,7 +735,12 @@ $('tema').addEventListener('click', () => tema(!document.body.classList.contains
   const pedido = q.get('tema') || g; tema(pedido ? pedido === 'escuro' : matchMedia('(prefers-color-scheme: dark)').matches); }
 
 // ---------- laço: desenha só quando algo muda (a câmera, a cor, a ficha) ----------
-controls.addEventListener('change', pedirQuadro);
+controls.addEventListener('change', () => { SOMBRA.tMexeu = performance.now(); pedirQuadro(); });
+function sombraSegue(agora) {
+  const s = sombraPara(controls.target, camera.position.distanceTo(controls.target));
+  if (s.x === SOMBRA.x && s.z === SOMBRA.z && s.r === SOMBRA.r) return;
+  if (agora - SOMBRA.tMexeu > 250) aplicarSombra(s); // só com a câmera parada: um passe de sombra com 2 milhões de triângulos
+}
 function ajustar() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); pedirQuadro();
@@ -739,6 +755,7 @@ renderer.setAnimationLoop((agora) => {
   const tg = controls.target;
   if (tg.x < LIM.x0 || tg.x > LIM.x1 || tg.z < LIM.z0 || tg.z > LIM.z1) { const dx = THREE.MathUtils.clamp(tg.x, LIM.x0, LIM.x1) - tg.x, dz = THREE.MathUtils.clamp(tg.z, LIM.z0, LIM.z1) - tg.z; tg.x += dx; tg.z += dz; camera.position.x += dx; camera.position.z += dz; }
   blocosSobDemanda(agora);
+  sombraSegue(agora);
   if (!sujo) return;
   sujo = false;
   const d = camera.position.distanceTo(tg);
