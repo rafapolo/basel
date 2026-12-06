@@ -1,10 +1,13 @@
 # Basel-Stadt inteira (Basel, Riehen e Bettingen)
 
-> 2026-12-05: o cantão inteiro já aparece em caixa (`script/cantao.py` → `docs/data/cantao.bin`, 0,9 MB): 18.455 prédios
-> fora do recorte (planta do OSM, andares do GWR) sobre o relevo de 30 m do Copernicus, carregados depois da abertura.
-> Os prédios do recorte vêm por bloco (tarefa 20, 2c). Aberto: telhados (swissBUILDINGS3D a leste), relevo fino, foto
-> aérea, ruas e detalhes fora do recorte, bloco a bloco; para isso, coordenadas por bloco (já no formato de
-> `data/predios/`), não o Int16 absoluto de predios.v2.bin.
+> 2026-12-06: o cantão inteiro no nível do centro, baixado só onde o usuário navega:
+> - prédios com telhado real do swissBUILDINGS3D (16.827 fora do recorte, 346 blocos `data/predios/c_*.bin`,
+>   `script/predios_cantao.py`), com os atributos do GWR em `data/cantao/predios.json`, chegados depois da abertura;
+> - relevo fino swissALTI3D 0,5 m e foto SWISSIMAGE 10 cm por quadrado de 1 km (63 quadrados, `script/terreno_cantao.py`),
+>   sob demanda e soltos de longe; o chão de 30 m do Copernicus (`cantao.bin`) fica por baixo, por quadrado;
+> - 21.139 árvores do cadastro (`script/arvores.py --cantao`).
+> - Fontes em `data/raw/cantao/` (`script/baixa_cantao.py`, ~10 GB). Aberto fora do recorte: ruas desenhadas, meio-fio,
+>   bancos, postes, gente, carros e bondes (a foto aérea mostra as ruas); a e-bike só anda no recorte.
 
 Hoje o modelo cobre um recorte de 6,6 km² (`recorte_lv95` 2609600–2613000 × 1266150–1268100). Basel-Stadt tem
 37 km². Esta nota reúne o que pesa hoje, o que pesaria o cantão inteiro (estimativa) e a memória medida no tour.
