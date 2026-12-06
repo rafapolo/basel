@@ -414,7 +414,10 @@ function passoTempo(agora) {
 $('t-play').addEventListener('click', () => tocar(!tocando));
 $('t-ano').addEventListener('input', (e) => { if (tocando) tocar(false); porAno(fracParaAno(+e.target.value / 1000), { slider: false }); });
 addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.target.closest?.('input, button, textarea')) { e.preventDefault(); tocar(!tocando); } });
-{ const a = +q.get('ano'); if (a >= T0 && a < ANO_FIM) porAno(a); else if (q.get('tocar') === '1') setTimeout(() => tocar(true), 600); }
+{ // sempre uma vez já na abertura: com ?cantao=0 nada mais escreve "N prédios de pé" (era o cantão que chamava porAno)
+  const a = +q.get('ano'); porAno(a >= T0 && a < ANO_FIM ? a : ANO_FIM);
+  if (!(a >= T0 && a < ANO_FIM) && q.get('tocar') === '1') setTimeout(() => tocar(true), 600);
+}
 
 // ---------- árvores: bolas verdes de maquete (cadastro de data.bs.ch + extras do OSM, arvores.bin) ----------
 let arvores = null;
@@ -575,10 +578,14 @@ async function carregarCantao() {
       const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1);
       if (a === -32768 || b === -32768 || d === -32768 || e === -32768) continue;
       const xa = x0 + i * PASSO, za = z0 - j * PASSO;
-      if (CH.dentro(xa + PASSO / 2, za - PASSO / 2) || CH.dentro(xa, za) || CH.dentro(xa + PASSO, za - PASSO)) continue;
+      // fica de fora só a célula que o relevo fino cobre inteira: a que pega a borda dele entra (sem ela sobrava uma fresta
+      // de até 30 m, a linha escura do fundo no modo escuro), com os cantos de dentro 1,5 m abaixo, escondidos sob o relevo
+      const dn = [CH.dentro(xa, za), CH.dentro(xa + PASSO, za), CH.dentro(xa, za - PASSO), CH.dentro(xa + PASSO, za - PASSO)];
+      if (dn.every(Boolean) && CH.dentro(xa + PASSO / 2, za - PASSO / 2)) continue;
       const k = Math.floor(xa / 1000) * 100 + Math.floor(za / 1000); if (!faixas.has(k)) faixas.set(k, { pos: [], cor: [] });
       const F = faixas.get(k), P4 = [[xa, a / 10, za], [xa + PASSO, b / 10, za], [xa, d / 10, za - PASSO], [xa + PASSO, e / 10, za - PASSO]];
-      for (const v of [0, 1, 2, 1, 3, 2]) { F.pos.push(...P4[v]); const c = P4[v][1] < NIVEL_RENO ? COR_AGUA : COR_CHAO; F.cor.push(c.r, c.g, c.b); } // face para cima
+      const Y0 = P4.map((p) => p[1]); dn.forEach((s, v) => { if (s) P4[v][1] -= 1.5; });
+      for (const v of [0, 1, 2, 1, 3, 2]) { F.pos.push(...P4[v]); const c = Y0[v] < NIVEL_RENO ? COR_AGUA : COR_CHAO; F.cor.push(c.r, c.g, c.b); } // face para cima
     }
     MAT_CHAO_CANTAO.color.setScalar(document.body.classList.contains('escuro') ? 0.17 : 1); // o tema já foi escolhido
     for (const F of faixas.values()) {
