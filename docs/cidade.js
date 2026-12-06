@@ -644,7 +644,7 @@ async function carregarCantao() {
   // relevo fino e foto do cantão (script/terreno_cantao.py): índice dos quadrados de 1 km, baixados sob demanda (abaixo)
   const indiceT = await fetch('data/cantao/terreno.json').then((x) => (x.ok ? x.json() : null)).catch(() => null);
   // mobiliário e vida do cantão (vidacantao.js, script/vida_cantao.py): por quadrado, junto com o relevo fino; ?mobcantao=0 desliga
-  if (q.get('mobcantao') !== '0') VIDA_CANTAO = await import('./vidacantao.js').then((m) => m.criarVidaCantao({ THREE, cena, camera, origem: meta.origem_lv95 })).catch((e) => { console.warn('vida do cantão', e); return null; });
+  if (q.get('mobcantao') !== '0') VIDA_CANTAO = await import('./vidacantao.js').then((m) => m.criarVidaCantao({ THREE, cena, camera, origem: meta.origem_lv95, leve })).catch((e) => { console.warn('vida do cantão', e); return null; });
   INDICE_TERRENO = indiceT;
   renderer.shadowMap.needsUpdate = true;
 }

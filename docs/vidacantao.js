@@ -4,9 +4,10 @@
 // (2, 6 até Riehen Grenze, 14, 3, 8…) nos trilhos do OSM (route=tram), além do recorte. Os modelos são os de detalhes.js
 // e vida.js (window.detalhes.modelos, window.vida.modelos). Cada quadrado de 1 km chega junto com o relevo fino dele
 // (cidade.js chama entra/sai) e é solto com ele; as alturas já vêm nos dados, tiradas da mesma malha. ?mobcantao=0 desliga.
-// Fora do recorte não há sombra (cada carga invalidaria o mapa de sombras) e cada tipo some além de uma distância.
+// Fora do recorte não há sombra (cada carga invalidaria o mapa de sombras) e cada tipo some além de uma distância (no modo
+// leve, 60% dela, e metade dos pedestres).
 
-export function criarVidaCantao({ THREE, cena, camera, origem, base = 'data/cantao/' }) {
+export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, base = 'data/cantao/' }) {
   const DET = window.detalhes?.modelos, VID = window.vida?.modelos, VS = window.vida?.S;
   const [OE, ON] = origem;
   const chave = (x, z) => `${Math.floor((x + OE) / 1000)}-${Math.floor((ON - z) / 1000)}`;
@@ -77,7 +78,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, base = 'data/cant
       }
       im.computeBoundingSphere(); im.frustumCulled = true; im.matrixAutoUpdate = false;
       im.castShadow = false; im.receiveShadow = true; im.name = `cantão ${tipo}`; im.visible = false;
-      grupo.add(im); Q.malhas.push({ im, dist: md.dist });
+      grupo.add(im); Q.malhas.push({ im, dist: md.dist * (leve ? 0.6 : 1) });
       estat.instancias += n; estat.malhas++;
     }
     // caminhos dos pedestres: [tipo, x, y, z, ...] em dm
@@ -106,7 +107,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, base = 'data/cant
   }
 
   // ---------- pedestres esparsos: um conjunto só, repartido entre os quadrados perto da câmera ----------
-  const NPED = 260;
+  const NPED = leve ? 130 : 260;
   const ped = { im: VID ? VID.novaGente(NPED) : null, q: new Array(NPED).fill(null), c: new Array(NPED).fill(null), s: new Float32Array(NPED), dir: new Int8Array(NPED), v: new Float32Array(NPED), off: new Float32Array(NPED), seg: new Int32Array(NPED) };
   if (ped.im) { ped.im.name = 'cantão (pedestres)'; ped.im.count = 0; grupo.add(ped.im); }
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -125,7 +126,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, base = 'data/cant
     const quer = new Map(); let total = 0;
     for (const Q of quads.values()) {
       if (!(Q.d < 500) || !Q.caminhos.length) continue;
-      const n = Math.round(Math.min(45, Q.compr / 90) * fat); if (n > 0) { quer.set(Q, n); total += n; }
+      const n = Math.round(Math.min(45, Q.compr / 90) * fat * (leve ? 0.5 : 1)); if (n > 0) { quer.set(Q, n); total += n; }
     }
     const tem = new Map();
     for (let i = 0; i < NPED; i++) { const Q = ped.q[i]; if (!Q) continue; if (!quer.has(Q) || (tem.get(Q) ?? 0) >= quer.get(Q)) { ped.q[i] = null; continue; } tem.set(Q, (tem.get(Q) ?? 0) + 1); }
