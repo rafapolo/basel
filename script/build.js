@@ -69,14 +69,15 @@ const ABERTURAS = {
 const ABERTURA = ABERTURAS['index.html']; // o service worker pré-carrega os da cidade (os da maquete são quase os mesmos)
 const estaticos = [];
 // registro do service worker (sw.js). Depois da abertura, a página manda a ele a lista do que baixou, ela e os workers de
-// carga (window.cargaBaixados, carga.js): o que for dado deste deploy entra no cache, e a segunda visita abre sem rede.
+// carga (window.cargaBaixados, carga.js): o que for dado deste deploy entra no cache, e a segunda visita abre sem rede
+// (de novo 45 s depois: os ladrilhos da ortofoto seguem chegando depois da abertura).
 // Se um service worker de outro deploy assumir a página, ela recarrega na próxima vez que sair de vista (sem misturar
 // código de um commit com dados de outro)
 const REGISTRO = `if('serviceWorker'in navigator){
   navigator.serviceWorker.addEventListener('message',(e)=>{const d=e.data||{};if(d.tipo==='versao'&&d.v&&d.v!==window.BASEL_V&&!window.baselVelha){window.baselVelha=1;document.addEventListener('visibilitychange',()=>{if(document.hidden)location.reload()})}});
   addEventListener('load',()=>navigator.serviceWorker.register('sw.js').then(()=>{
     const manda=()=>navigator.serviceWorker.ready.then((s)=>s.active&&s.active.postMessage({tipo:'guardar',v:window.BASEL_V,urls:[...performance.getEntriesByType('resource').map((x)=>x.name),...(window.cargaBaixados||[])].filter((u)=>u.includes('/data/'))}));
-    const espera=(n)=>{const c=document.getElementById('carregando');if(!c||c.classList.contains('fora')||n>90)setTimeout(manda,4000);else setTimeout(()=>espera(n+1),2000)};espera(0);
+    const espera=(n)=>{const c=document.getElementById('carregando');if(!c||c.classList.contains('fora')||n>90){setTimeout(manda,4000);setTimeout(manda,45000)}else setTimeout(()=>espera(n+1),2000)};espera(0);
   }).catch(()=>{}))}`;
 for (const [pagina, modulo] of PAGINAS) {
   let html = readFileSync(join(SRC, pagina), 'utf-8');
