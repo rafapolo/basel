@@ -10,15 +10,18 @@ export async function criarArvores({ THREE, cena, camera, altura, dentro = () =>
   const leve = ceu.leve;
   const N = meta.n;
   const f32 = new Float32Array(bin, 0, N * 4), cls8 = new Uint8Array(bin, N * 16, N);
+  // o chão sob cada árvore já amostrado do relevo fino (as do cantão, script/arvores.py --cantao): Float32 depois das classes
+  const yChao = meta.y && bin.byteLength >= N * 21 ? new Float32Array(bin.slice(N * 17, N * 21)) : null;
+  const chao = (a) => (Number.isFinite(a.yc) ? a.yc : altura(a.x, a.z));
 
   // ---------- árvores: cadastro + extras do OSM (classes variadas, copa média) ----------
   const hash = (i) => { let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
   const arv = [];
-  for (let i = 0; i < N; i++) arv.push({ x: f32[i * 4], z: f32[i * 4 + 1], h: f32[i * 4 + 2], c: f32[i * 4 + 3], k: cls8[i] });
+  for (let i = 0; i < N; i++) arv.push({ x: f32[i * 4], z: f32[i * 4 + 1], h: f32[i * 4 + 2], c: f32[i * 4 + 3], k: cls8[i], yc: yChao?.[i] });
   meta.extras.forEach(([x, z], i) => { const h = 7 + hash(i) * 8; arv.push({ x, z, h, c: h * 0.7, k: [0, 1, 5, 5, 2, 4][Math.floor(hash(i + 99) * 6)] }); });
   for (const a of arv) { // sem idade no cadastro a altura sai igual: variação de ±28% por árvore (era ±15%: fileiras de clones no Street View)
   const v = hash(Math.round(a.x * 7 + a.z * 13));
-  a.y = altura(a.x, a.z); a.rot = v * 6.283; const k = 0.72 + 0.56 * hash(Math.round(a.x * 11 - a.z * 5)); a.h *= k; a.c *= 0.8 + 0.4 * v; // ±28% na altura, ±20% na copa
+  a.y = chao(a); a.rot = v * 6.283; const k = 0.72 + 0.56 * hash(Math.round(a.x * 11 - a.z * 5)); a.h *= k; a.c *= 0.8 + 0.4 * v; // ±28% na altura, ±20% na copa
 }
   const vivas = arv.filter((a) => a.y > nivelRio);
 
@@ -365,7 +368,7 @@ void main() {
 
   return {
     grupo, patchNormal, estat: () => estat, config: meta.conferencia,
-    reposicionar() { for (const a of arv) a.y = altura(a.x, a.z); atualizarLOD(true); },
+    reposicionar() { for (const a of arv) a.y = chao(a); atualizarLOD(true); },
     visivel(on) { grupo.visible = on; },
   };
 }

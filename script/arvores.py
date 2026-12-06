@@ -4,14 +4,18 @@
 Fontes: Baumkataster (data.bs.ch 100052, CC BY 4.0), cobertura de copa 2024 (100357, CC BY 4.0, só para conferir),
 OSM (gramados, parques, jardins, árvores soltas; ODbL). Baixados em data/16-arvores/ (ver README do script abaixo).
 Uso: uv run --with polars --with pyproj --with numpy --with rasterio script/arvores.py
+--cantao: as árvores fora do recorte (docs/data/cantao/), com a altura do chão amostrada do swissALTI3D 0,5 m
+(data/raw/cantao/alti, script/baixa_cantao.py). BASEL_DADOS aponta outra pasta de dados brutos (padrão: data/ do repositório).
 """
 import json
 from pathlib import Path
 import numpy as np, polars as pl
 from pyproj import Transformer
 
+import os
 RAIZ = Path(__file__).resolve().parent.parent
-BR = RAIZ / "data" / "16-arvores"
+DADOS = Path(os.environ.get("BASEL_DADOS", RAIZ / "data"))
+BR = DADOS / "16-arvores"
 OUT = RAIZ / "docs" / "data"
 meta = json.loads((OUT / "predios.json").read_text())
 OE, ON = meta["origem_lv95"]
@@ -65,9 +69,31 @@ ids = np.arange(len(x))
 # estrutura: x,z (float32 m), altura, diâmetro de copa (m, float32), classe (uint8) — x,z,h,c em Float32Array, depois classes
 buf = np.stack([x, z, H, C], 1).astype("<f4").tobytes() + cls.tobytes()
 if CANTAO:  # só as árvores: sem verde do OSM nem extras (fora do recorte a foto aérea já mostra parques e gramados)
+    # 2026-12-06: o chão sob cada árvore, do swissALTI3D 0,5 m (bilinear), em m acima de BASE_Z; vai no fim do arquivo
+    # (Float32 depois das classes; NaN onde não há quadrado). Antes a cidade apoiava as árvores no chão de 30 m do cantão e
+    # elas boiavam ou afundavam no relevo fino
+    import rasterio
+    e_a, n_a = x + OE, ON - z
+    y = np.full(len(x), np.nan)
+    alti = {f.name.split("_")[2]: f for f in (DADOS / "raw/cantao/alti").glob("*_0.5_2056_5728.tif")}
+    tid = np.array([f"{int(a // 1000)}-{int(b // 1000)}" for a, b in zip(e_a, n_a)])
+    for t in np.unique(tid):
+        if t not in alti:
+            continue
+        sel = tid == t
+        with rasterio.open(alti[t]) as r:
+            h = r.read(1).astype(np.float64); T = r.transform; nd = r.nodata
+        if nd is not None:
+            h[h == nd] = np.nan
+        c = (e_a[sel] - T.c) / T.a - 0.5; l = (n_a[sel] - T.f) / T.e - 0.5  # centro do pixel
+        c0 = np.clip(np.floor(c).astype(int), 0, h.shape[1] - 2); l0 = np.clip(np.floor(l).astype(int), 0, h.shape[0] - 2)
+        u = np.clip(c - c0, 0, 1); v = np.clip(l - l0, 0, 1)
+        y[sel] = (h[l0, c0] * (1 - u) + h[l0, c0 + 1] * u) * (1 - v) + (h[l0 + 1, c0] * (1 - u) + h[l0 + 1, c0 + 1] * u) * v - meta["base_z"]
+    buf += y.astype("<f4").tobytes()
     (OUT / "cantao").mkdir(exist_ok=True)
     (OUT / "cantao/arvores.bin").write_bytes(buf)
-    (OUT / "cantao/arvores.json").write_text(json.dumps({"n": int(len(x)), "classes": CLASSES, "extras": [], "verde": [], "fonte": "Baumkataster Basel-Stadt (data.bs.ch 100052, CC BY 4.0)"}, separators=(",", ":")))
+    (OUT / "cantao/arvores.json").write_text(json.dumps({"n": int(len(x)), "classes": CLASSES, "extras": [], "verde": [], "y": True, "fonte": "Baumkataster Basel-Stadt (data.bs.ch 100052, CC BY 4.0); chão: swissALTI3D (© swisstopo)"}, separators=(",", ":")))
+    print("com chão do swissALTI3D:", int(np.isfinite(y).sum()))
     print("árvores do cantão fora do recorte:", len(x))
     raise SystemExit
 (OUT / "arvores.bin").write_bytes(buf)
