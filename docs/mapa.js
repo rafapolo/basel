@@ -3,7 +3,9 @@
 // uma classe, ficha do prédio ao clicar e a câmera no endereço (?cam=lon,lat,zoom,rumo,inclinação, como no mapped.earth).
 // Reaproveita compacta.js (malhas), blocos.js (prédios e chão em blocos descartáveis) e chao.js (relevo e altura do chão).
 // O cantão inteiro (Basel, Riehen e Bettingen) fora do recorte chega depois da abertura: o chão de 30 m (cantao.bin), os
-// atributos (cantao/predios.json) e os prédios em blocos de 300 m (predios/c_*.bin), baixados perto da câmera primeiro.
+// atributos (cantao/predios.json), os prédios de longe como caixas (cantao/caixas.bin, plantas extrudadas) e, perto do alvo
+// da câmera, com telhado em blocos de 300 m (predios/c_*.bin), soltos de novo quando a câmera se afasta; mais as árvores
+// (cantao/arvores.bin) e as ruas (cantao/r_*.webp, num atlas) no chão de 30 m. A sombra segue o alvo da câmera.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { decodifica, baixaBin } from './compacta.js';
@@ -85,24 +87,35 @@ const sol = new THREE.DirectionalLight(0xfffaf0, 2.1);
 cena.add(hemi, sol, sol.target);
 const REC = (() => { const [e0, n0, e1, n1] = meta.recorte_lv95; return { x0: e0 - OE, x1: e1 - OE, z0: -(n1 - ON), z1: -(n0 - ON) }; })();
 const CX = (REC.x0 + REC.x1) / 2, CZ = (REC.z0 + REC.z1) / 2;
-{
-  const dir = new THREE.Vector3(-0.55, 1.15, 0.62).normalize(); // de sudoeste (−x = oeste, +z = sul), alto
-  sol.target.position.set(CX, 0, CZ);
-  sol.position.copy(sol.target.position).addScaledVector(dir, 3000);
-  sol.castShadow = true;
-  sol.shadow.mapSize.set(4096, 4096);
-  const r = Math.hypot(REC.x1 - REC.x0, REC.z1 - REC.z0) / 2 + 40; // cobre o recorte inteiro em qualquer giro
-  Object.assign(sol.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1000, far: 5200 });
-  sol.shadow.bias = -0.0005;
-  sol.shadow.normalBias = 0.8;
-  sol.shadow.radius = 3;
+const DIR_SOL = new THREE.Vector3(-0.55, 1.15, 0.62).normalize(); // de sudoeste (−x = oeste, +z = sul), alto
+sol.castShadow = true;
+sol.shadow.mapSize.set(4096, 4096);
+sol.shadow.bias = -0.0005;
+sol.shadow.radius = 3;
+// a sombra segue o alvo da câmera (para valer também no cantão): o quadrado dela cresce com a distância (de longe o cantão
+// inteiro, ~4 m por texel; de perto ~1 m, como antes), em degraus de 25% e com o centro preso a uma grade de 1/4 do raio, para
+// redesenhar o mapa de sombra só quando um degrau muda e a câmera para (sombraSegue, no laço)
+const SOMBRA = { x: NaN, z: NaN, r: 0, pend: null, tMexeu: 0 };
+function sombraPara(tg, d) { // de perto, nunca menos que os ~2 km de antes (o recorte inteiro numa vista inclinada)
+  const r = 2000 * 1.25 ** Math.round(Math.log(THREE.MathUtils.clamp(d * 0.5, 2000, 9000) / 2000) / Math.log(1.25)), g = r / 4;
+  return { x: Math.round(tg.x / g) * g, z: Math.round(tg.z / g) * g, r };
 }
+function aplicarSombra({ x, z, r }) {
+  Object.assign(SOMBRA, { x, z, r, pend: null });
+  sol.target.position.set(x, 0, z); sol.target.updateMatrixWorld();
+  sol.position.copy(sol.target.position).addScaledVector(DIR_SOL, r + 2000); // acima de tudo: o relevo do cantão sobe no máximo uns 300 m sobre a base
+  Object.assign(sol.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 10, far: 2 * r + 4000 });
+  sol.shadow.camera.updateProjectionMatrix();
+  sol.shadow.normalBias = 0.75 * (2 * r) / sol.shadow.mapSize.x; // ~0,8 com o recorte inteiro, como antes
+  renderer.shadowMap.needsUpdate = true; sujo = true;
+}
+aplicarSombra(sombraPara({ x: CX, z: CZ }, 4400));
 
 // ---------- chão: o relevo de chao.js, repintado em cores chapadas, com as ruas da máscara (ruas_a.webp) ----------
 barra(0.6);
 const CH = await criarChao(THREE, { meta, ruas, orto: { chao() {} }, nivelReno: NIVEL_RENO, binTerreno, fora: FRONTEIRA?.fora });
 const altura = CH.altura;
-let MAT_AGUA = null;
+let MAT_AGUA = null, U_RUAS = null;
 const COR_CHAO = new THREE.Color('#e6e2d8'), COR_AGUA = new THREE.Color('#86b4d3'), COR_RUA = new THREE.Color('#fbfaf6');
 {
   const g = CH.malha.geometry, pos = g.attributes.position.array, cor = g.attributes.color.array;
@@ -129,6 +142,7 @@ const COR_CHAO = new THREE.Color('#e6e2d8'), COR_AGUA = new THREE.Color('#86b4d3
   CH.malha.traverse((m) => { if (m.isMesh) { m.material = mat; m.receiveShadow = true; } });
   cena.add(CH.malha);
   window.ruasMaquete = (on) => { U.uRuasOn.value = on ? 1 : 0; };
+  U_RUAS = U;
 }
 // o Reno: o contorno do OSM (reno.json) em azul chapado, rente ao nível do relevo que já é água
 {
@@ -414,28 +428,36 @@ function passoTempo(agora) {
 $('t-play').addEventListener('click', () => tocar(!tocando));
 $('t-ano').addEventListener('input', (e) => { if (tocando) tocar(false); porAno(fracParaAno(+e.target.value / 1000), { slider: false }); });
 addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.target.closest?.('input, button, textarea')) { e.preventDefault(); tocar(!tocando); } });
-{ const a = +q.get('ano'); if (a >= T0 && a < ANO_FIM) porAno(a); else if (q.get('tocar') === '1') setTimeout(() => tocar(true), 600); }
+{ // sempre uma vez já na abertura: com ?cantao=0 nada mais escreve "N prédios de pé" (era o cantão que chamava porAno)
+  const a = +q.get('ano'); porAno(a >= T0 && a < ANO_FIM ? a : ANO_FIM);
+  if (!(a >= T0 && a < ANO_FIM) && q.get('tocar') === '1') setTimeout(() => tocar(true), 600);
+}
 
 // ---------- árvores: bolas verdes de maquete (cadastro de data.bs.ch + extras do OSM, arvores.bin) ----------
-let arvores = null;
+// vivas: [x, z, altura, copa, chão]; det: o detalhe do icosaedro (1 = 80 triângulos por árvore, 0 = 20)
+const MAT_ARV = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+const GEO_ARV = [new THREE.IcosahedronGeometry(1, 0), new THREE.IcosahedronGeometry(1, 1)];
+function bolasDeArvore(vivas, det, nome) {
+  const m = new THREE.InstancedMesh(GEO_ARV[det], MAT_ARV, vivas.length);
+  const M = new THREE.Matrix4(), v = new THREE.Vector3(), s = new THREE.Vector3(), qq = new THREE.Quaternion(), c = new THREE.Color();
+  // verde-sálvia claro: não compete com as cores dos prédios (o verde de 1961–1980, a rampa dos andares)
+  const verdes = ['#c9d6b8', '#c2d1b0', '#ced9bf', '#bccbaa'].map((x) => new THREE.Color(x));
+  vivas.forEach(([x, z, h, d, y], i) => {
+    const r = Math.max(1.4, Math.min(7, (d || h * 0.6) / 2.4)), hh = Math.max(4, Math.min(30, h || 8));
+    s.set(r, Math.max(r, hh * 0.42), r);
+    M.compose(v.set(x, y + hh - s.y, z), qq, s);
+    m.setMatrixAt(i, M); m.setColorAt(i, c.copy(verdes[i % verdes.length]));
+  });
+  m.computeBoundingSphere(); m.castShadow = true; m.receiveShadow = true; m.name = nome; m.visible = $('c-arvores').checked;
+  cena.add(m); return m;
+}
+const arvores = [];
 if (arvMeta && arvBin) {
   const N = arvMeta.n, f32 = new Float32Array(arvBin, 0, N * 4), L = [];
   for (let i = 0; i < N; i++) L.push([f32[i * 4], f32[i * 4 + 1], f32[i * 4 + 2], f32[i * 4 + 3]]);
   arvMeta.extras.forEach(([x, z], i) => { const h = 7 + ((i * 7919) % 97) / 97 * 8; L.push([x, z, h, h * 0.7]); });
-  const vivas = L.filter(([x, z]) => CH.dentro(x, z) && altura(x, z) > NIVEL_RENO + 0.3);
-  const g = new THREE.IcosahedronGeometry(1, 1);
-  const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), vivas.length);
-  const M = new THREE.Matrix4(), v = new THREE.Vector3(), s = new THREE.Vector3(), qq = new THREE.Quaternion(), c = new THREE.Color();
-  // verde-sálvia claro: não compete com as cores dos prédios (o verde de 1961–1980, a rampa dos andares)
-  const verdes = ['#c9d6b8', '#c2d1b0', '#ced9bf', '#bccbaa'].map((x) => new THREE.Color(x));
-  vivas.forEach(([x, z, h, d], i) => {
-    const r = Math.max(1.4, Math.min(7, (d || h * 0.6) / 2.4)), hh = Math.max(4, Math.min(30, h || 8));
-    s.set(r, Math.max(r, hh * 0.42), r);
-    M.compose(v.set(x, altura(x, z) + hh - s.y, z), qq, s);
-    m.setMatrixAt(i, M); m.setColorAt(i, c.copy(verdes[i % verdes.length]));
-  });
-  m.castShadow = true; m.receiveShadow = true; m.name = 'árvores';
-  cena.add(m); arvores = m;
+  const vivas = L.filter(([x, z]) => CH.dentro(x, z) && altura(x, z) > NIVEL_RENO + 0.3).map((a) => (a.push(altura(a[0], a[1])), a));
+  arvores.push(bolasDeArvore(vivas, 1, 'árvores'));
 }
 
 // ---------- fronteiras: a nacional tracejada em vermelho, a do cantão em cinza (fronteira.json, linhas [x, z, y, …]) ----------
@@ -548,7 +570,7 @@ canvas.addEventListener('pointerup', (e) => {
   const r = canvas.getBoundingClientRect();
   raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
   const pidDe = (h) => h.object.geometry.attributes.pid.getX(h.face.a); // vale para o recorte e para os blocos do cantão
-  const hit = raio.intersectObject(predios, true).find((h) => ANOS_P[pidDe(h)] <= anoAtual);
+  const hit = raio.intersectObject(predios, true).find((h) => h.object.visible && ANOS_P[pidDe(h)] <= anoAtual); // a caixa escondida não pega o clique
   if (hit) abrirFicha(pidDe(hit)); else fecharFicha();
 });
 { const eg = +q.get('predio'); if (eg) { const i = P.findIndex((p) => p.egid === eg); if (i >= 0) abrirFicha(i); } }
@@ -560,25 +582,75 @@ canvas.addEventListener('pointerup', (e) => {
 // compacta com x e z relativos à origem do bloco). Os prédios usam o mesmo material do recorte: cor por classe, isolar
 // uma classe e a linha do tempo valem para eles sem nada a mais
 const MAT_CHAO_CANTAO = new THREE.MeshLambertMaterial({ vertexColors: true });
-const ESTADO_CANTAO = { chao: false, predios: 0, blocos: 0, carregados: 0 };
+// as ruas do cantão (cantao/r_<k>.webp, script/ruas_cantao.py: máscaras de 2048 px por quadrado de 1 km, asfalto, calçada e
+// bonde em R, G e B) num atlas só de 320 px por km (~3 m por pixel) e um canal (cobertura), pintadas no chão de 30 m na cor
+// das ruas do recorte; a chave das ruas e o modo escuro valem igual (os mesmos uniforms)
+const U_RUAS_C = { uRuasC: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) }, uAtlas: { value: new THREE.Vector4(0, 0, 1, 1) } };
+U_RUAS_C.uRuasC.value.needsUpdate = true;
+MAT_CHAO_CANTAO.onBeforeCompile = (s) => {
+  Object.assign(s.uniforms, U_RUAS_C, { uRuasOn: U_RUAS.uRuasOn, uRua: U_RUAS.uRua, uNivel: U_RUAS.uNivel });
+  s.vertexShader = s.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vP;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position;');
+  s.fragmentShader = s.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform sampler2D uRuasC; uniform vec4 uAtlas; uniform float uRuasOn; uniform vec3 uRua; uniform float uNivel;')
+    .replace('#include <color_fragment>', `#include <color_fragment>
+  vec2 uvA = (vP.xz - uAtlas.xy) * uAtlas.zw;
+  if (uRuasOn > 0.5 && vP.y > uNivel && all(greaterThan(uvA, vec2(0.0))) && all(lessThan(uvA, vec2(1.0))))
+    diffuseColor.rgb = mix(diffuseColor.rgb, uRua, texture2D(uRuasC, uvA).r);`);
+};
+async function ruasCantao() {
+  const [ind, ter] = await Promise.all(['data/cantao/ruas.json', 'data/cantao/terreno.json'].map((u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
+  if (!ind || !ter) return;
+  const org = new Map(ter.quadrados.map((q) => [q.k, q])), qs = ind.quadrados.map((q) => org.get(q.k)).filter(Boolean);
+  if (!qs.length) return;
+  const S = 320, X0 = Math.min(...qs.map((q) => q.x0)), Z0 = Math.min(...qs.map((q) => q.z0));
+  const W = (Math.max(...qs.map((q) => q.x0)) + 1000 - X0) / 1000 * S, H = (Math.max(...qs.map((q) => q.z0)) + 1000 - Z0) / 1000 * S;
+  const cv = new OffscreenCanvas(W, H), ctx = cv.getContext('2d');
+  // uma máscara de cada vez, já reduzida na decodificação (54 × 2048² inteiras dariam ~850 MB)
+  for (let i = 0; i < qs.length; i += 4) await Promise.all(qs.slice(i, i + 4).map(async (q) => {
+    const blob = await fetch(`data/cantao/r_${q.k}.webp`).then((r) => (r.ok ? r.blob() : null)).catch(() => null); if (!blob) return;
+    const bm = await createImageBitmap(blob, { resizeWidth: S, resizeHeight: S, resizeQuality: 'high' });
+    ctx.drawImage(bm, Math.round((q.x0 - X0) / 1000 * S), Math.round((q.z0 - Z0) / 1000 * S)); bm.close();
+  }));
+  const rgba = ctx.getImageData(0, 0, W, H).data, um = new Uint8Array(W * H);
+  for (let k = 0; k < um.length; k++) um[k] = Math.min(255, (rgba[k * 4] + rgba[k * 4 + 1] + rgba[k * 4 + 2]) * 1.4); // como no recorte
+  const tx = new THREE.DataTexture(um, W, H, THREE.RedFormat, THREE.UnsignedByteType);
+  tx.onUpdate = () => { tx.image.data = null; }; // na GPU basta: solta os 10 MB em JS
+  tx.unpackAlignment = 1; tx.magFilter = THREE.LinearFilter; tx.minFilter = THREE.LinearMipmapLinearFilter; tx.generateMipmaps = true; tx.anisotropy = 8; tx.needsUpdate = true;
+  U_RUAS_C.uRuasC.value.dispose(); U_RUAS_C.uRuasC.value = tx; U_RUAS_C.uAtlas.value.set(X0, Z0, 1 / (W / S * 1000), 1 / (H / S * 1000));
+  ESTADO_CANTAO.ruas = qs.length; pedirQuadro();
+}
+const ESTADO_CANTAO = { chao: false, predios: 0, blocos: 0, carregados: 0, caixas: 0, trisCaixas: 0, trisDetalhe: 0, soltos: 0 };
 let BLOCOS_C = null; const blocosC = new Map(); let baixandoC = 0, tBlocosC = 0;
 async function carregarCantao() {
-  const [rc, attr, idxC] = await Promise.all([
+  const [rc, attr, idxC, cxBuf] = await Promise.all([
     fetch('data/cantao.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
     fetch('data/cantao/predios.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
     fetch('data/cantao/blocos.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch('data/cantao/caixas.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
   ]);
   if (rc) { // chão: uma malha por faixa de 1 km (o frustum descarta o que fica fora), sem as células que o relevo fino cobre
     const dv = new DataView(rc), x0 = dv.getFloat32(4, true), z0 = dv.getFloat32(8, true), PASSO = dv.getFloat32(12, true), nx = dv.getUint16(16, true), nz = dv.getUint16(18, true);
     const h = new Int16Array(rc.slice(20, 20 + nx * nz * 2)), Y = (i, j) => h[j * nx + i], faixas = new Map();
+    alturaC = (x, z) => { // o chão de 30 m como desenhado (bilinear nas células; null fora da grade ou sem dado)
+      const fx = (x - x0) / PASSO, fz = (z0 - z) / PASSO, i = Math.floor(fx), j = Math.floor(fz);
+      if (i < 0 || j < 0 || i >= nx - 1 || j >= nz - 1) return null;
+      const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1); if (a === -32768 || b === -32768 || d === -32768 || e === -32768) return null;
+      const u = fx - i, v = fz - j; return ((a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + e * u) * v) / 10;
+    };
     for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
       const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1);
       if (a === -32768 || b === -32768 || d === -32768 || e === -32768) continue;
       const xa = x0 + i * PASSO, za = z0 - j * PASSO;
-      if (CH.dentro(xa + PASSO / 2, za - PASSO / 2) || CH.dentro(xa, za) || CH.dentro(xa + PASSO, za - PASSO)) continue;
+      // fica de fora só a célula que o relevo fino cobre inteira: a que pega a borda dele entra (sem ela sobrava uma fresta
+      // de até 30 m, a linha escura do fundo no modo escuro), com os cantos de dentro 1,5 m abaixo, escondidos sob o relevo
+      const dn = [CH.dentro(xa, za), CH.dentro(xa + PASSO, za), CH.dentro(xa, za - PASSO), CH.dentro(xa + PASSO, za - PASSO)];
+      if (dn.every(Boolean) && CH.dentro(xa + PASSO / 2, za - PASSO / 2)) continue;
       const k = Math.floor(xa / 1000) * 100 + Math.floor(za / 1000); if (!faixas.has(k)) faixas.set(k, { pos: [], cor: [] });
       const F = faixas.get(k), P4 = [[xa, a / 10, za], [xa + PASSO, b / 10, za], [xa, d / 10, za - PASSO], [xa + PASSO, e / 10, za - PASSO]];
-      for (const v of [0, 1, 2, 1, 3, 2]) { F.pos.push(...P4[v]); const c = P4[v][1] < NIVEL_RENO ? COR_AGUA : COR_CHAO; F.cor.push(c.r, c.g, c.b); } // face para cima
+      const Y0 = P4.map((p) => p[1]); dn.forEach((s, v) => { if (s) P4[v][1] -= 1.5; });
+      for (const v of [0, 1, 2, 1, 3, 2]) { F.pos.push(...P4[v]); const c = Y0[v] < NIVEL_RENO ? COR_AGUA : COR_CHAO; F.cor.push(c.r, c.g, c.b); } // face para cima
     }
     MAT_CHAO_CANTAO.color.setScalar(document.body.classList.contains('escuro') ? 0.17 : 1); // o tema já foi escolhido
     for (const F of faixas.values()) {
@@ -586,6 +658,8 @@ async function carregarCantao() {
       const m = new THREE.Mesh(g, MAT_CHAO_CANTAO); m.name = 'cantão (chão)'; m.receiveShadow = true; m.matrixAutoUpdate = false; cena.add(m);
     }
     ESTADO_CANTAO.chao = true;
+    arvoresCantao().catch((e) => console.warn('árvores do cantão', e));
+    ruasCantao().catch((e) => console.warn('ruas do cantão', e));
   }
   if (!attr || !idxC || attr.base !== P.length) return; // atributos de outra versão de predios.json: os ids não batem
   for (const a of attr.predios) { texAno.image.data[P.length * 4] = a.ano || 0; P.push(a); } // o ano de cada um na textura da linha do tempo
@@ -594,6 +668,7 @@ async function carregarCantao() {
   indexar(); pintar(); porAno(anoAtual, { slider: false }); // legenda, contagem e cores com o cantão
   BLOCOS_C = idxC.blocos.map((b) => ({ ...b, cx: (b.x0 + b.x1) / 2, cz: (b.z0 + b.z1) / 2, r: Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2 }));
   Object.assign(ESTADO_CANTAO, { predios: attr.predios.length, blocos: BLOCOS_C.length });
+  if (cxBuf) caixasCantao(cxBuf);
   // ?predio=<EGID> de um prédio do cantão: a ficha abre já (a malha vem com o bloco) e, sem câmera no link, vai até o bloco
   const eg = +q.get('predio');
   if (eg && selecionado < 0) {
@@ -603,9 +678,67 @@ async function carregarCantao() {
   }
   pedirQuadro();
 }
+// ---- de longe, caixas: a planta de cada prédio (cantao/caixas.bin, script/predios_cantao.py: u32 n; por prédio i16 base e
+// i16 topo em 1/16 m, u16 id, u16 np, np × (i16 x, i16 z) em 0,5 m) extrudada até o telhado (o percentil 85 da malha).
+// Uma malha por bloco de 300 m, com o mesmo material e o mesmo pid: cor por classe, isolar e linha do tempo valem igual.
+// ~1/4 dos triângulos da malha com telhado, que só chega (e fica) nos blocos perto do alvo da câmera
+let CAIXAS_OK = false;
+function caixasCantao(buf) {
+  const blocoDe = new Map(); for (const b of BLOCOS_C) for (const id of b.ids) blocoDe.set(id, b);
+  const dv = new DataView(buf), n = dv.getUint32(0, true), lotes = new Map(), base = texAno.image.data, v2 = [];
+  let o = 4, nc = 0;
+  for (let a = 0; a < n; a++) {
+    const y0 = dv.getInt16(o, true) / 16, y1 = dv.getInt16(o + 2, true) / 16, id = dv.getUint16(o + 4, true), np = dv.getUint16(o + 6, true); o += 8;
+    v2.length = 0; for (let k = 0; k < np; k++, o += 4) v2.push(new THREE.Vector2(dv.getInt16(o, true) / 2, dv.getInt16(o + 2, true) / 2));
+    const b = blocoDe.get(id); if (!b || np < 3) continue;
+    if (!lotes.has(b)) lotes.set(b, { pos: [], pid: [], idx: [] });
+    const L = lotes.get(b);
+    let area = 0; for (let k = 0; k < np; k++) { const A = v2[k], C = v2[(k + 1) % np]; area += A.x * C.y - C.x * A.y; }
+    if (area > 0) v2.reverse(); // z = −norte: com a área negativa as paredes abaixo olham para fora
+    for (let k = 0; k < np; k++) {
+      const A = v2[k], C = v2[(k + 1) % np], i0 = L.pos.length / 3;
+      L.pos.push(A.x, y0, A.y, C.x, y0, C.y, C.x, y1, C.y, A.x, y1, A.y); L.pid.push(id, id, id, id);
+      L.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+    }
+    const i0 = L.pos.length / 3;
+    for (const q of v2) { L.pos.push(q.x, y1, q.y); L.pid.push(id); }
+    for (const [t0, t1, t2] of THREE.ShapeUtils.triangulateShape(v2, [])) {
+      const A = v2[t0], B = v2[t1], C = v2[t2], ny = (B.y - A.y) * (C.x - A.x) - (B.x - A.x) * (C.y - A.y); // telhado para cima
+      L.idx.push(i0 + t0, ...(ny >= 0 ? [i0 + t1, i0 + t2] : [i0 + t2, i0 + t1]));
+    }
+    if (base[id * 4 + 3] < 0.5 || y0 < base[id * 4 + 1]) { base[id * 4 + 1] = y0; base[id * 4 + 3] = 1; } // a base, para a linha do tempo
+    nc++;
+  }
+  texAno.needsUpdate = true;
+  for (const [b, L] of lotes) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(L.pos, 3)); g.setAttribute('pid', new THREE.Float32BufferAttribute(L.pid, 1));
+    g.setIndex(L.idx); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, material); m.name = 'prédios do cantão (caixas)'; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = matSombra; m.matrixAutoUpdate = false;
+    m.visible = !blocosC.has(b.k); predios.add(m); b.caixa = m; ESTADO_CANTAO.trisCaixas += L.idx.length / 3;
+  }
+  ESTADO_CANTAO.caixas = nc; CAIXAS_OK = true;
+  renderer.shadowMap.needsUpdate = true; pedirQuadro();
+}
+// as árvores do cadastro no cantão (cantao/arvores.bin, script/arvores.py --cantao: N × f32 [x, z, altura, copa], N × u8 classe,
+// N × f32 chão), as mesmas bolas de maquete, só que de 20 triângulos (são 21 mil), apoiadas no chão de 30 m que se vê
+let alturaC = null;
+async function arvoresCantao() {
+  const [m, bin] = await Promise.all([fetch('data/cantao/arvores.json').then((r) => (r.ok ? r.json() : null)), fetch('data/cantao/arvores.bin').then((r) => (r.ok ? r.arrayBuffer() : null))]);
+  if (!m || !bin) return;
+  const N = m.n, f32 = new Float32Array(bin, 0, N * 4), vivas = [];
+  for (let i = 0; i < N; i++) {
+    const x = f32[i * 4], z = f32[i * 4 + 1]; if (CH.dentro(x, z)) continue; // no recorte já há as do cadastro de lá
+    const y = alturaC?.(x, z); if (y === null || y === undefined || y < NIVEL_RENO + 0.3) continue;
+    vivas.push([x, z, f32[i * 4 + 2], f32[i * 4 + 3], y]);
+  }
+  arvores.push(bolasDeArvore(vivas, 0, 'árvores do cantão'));
+  ESTADO_CANTAO.arvores = vivas.length; renderer.shadowMap.needsUpdate = true; pedirQuadro();
+}
 async function carregarBlocoC(b) {
   const buf = await baixaBin(`data/predios/${b.k}.bin`);
   if (String.fromCharCode(...new Uint8Array(buf, 0, 3)) !== 'PB1') throw new Error('não é um bloco de prédios');
+  if (!b.pedido || blocosC.has(b.k)) return; // a câmera já foi embora enquanto baixava (ou foi e voltou: outro download já pôs a malha)
   const dv = new DataView(buf), ox = dv.getInt32(4, true), oz = dv.getInt32(8, true);
   const { q16: qq, ids16: ids } = sopaDe(decodifica(buf.slice(12), 4, 2), P.length), nV = ids.length;
   const pos = new Float32Array(nV * 3), pid = new Float32Array(nV), base = texAno.image.data;
@@ -618,25 +751,39 @@ async function carregarBlocoC(b) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('pid', new THREE.BufferAttribute(pid, 1)); g.computeBoundingSphere();
   const m = new THREE.Mesh(g, material); m.name = 'prédios do cantão'; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = matSombra; m.matrixAutoUpdate = false;
-  predios.add(m); blocosC.set(b.k, m); ESTADO_CANTAO.carregados = blocosC.size;
+  predios.add(m); blocosC.set(b.k, m); if (b.caixa) b.caixa.visible = false; // a caixa sai só quando o detalhe já está na cena
+  ESTADO_CANTAO.carregados = blocosC.size; ESTADO_CANTAO.trisDetalhe += nV / 3;
   renderer.shadowMap.needsUpdate = true; pedirQuadro();
 }
-// a cada 0,3 s: os blocos que a vista alcança (até 1,3 × a distância da câmera ao alvo, 1,8 km no mínimo), do mais perto
-// do alvo para o mais longe, três downloads de cada vez. Ficam carregados: a maquete é para ver o cantão de longe
+function soltarBlocoC(b) { // volta à caixa e devolve a malha detalhada (GPU e JS); se a câmera voltar, baixa de novo (do cache)
+  const m = blocosC.get(b.k); b.pedido = false;
+  if (!m) return;
+  if (b.caixa) b.caixa.visible = true;
+  predios.remove(m); m.geometry.dispose(); blocosC.delete(b.k);
+  ESTADO_CANTAO.carregados = blocosC.size; ESTADO_CANTAO.trisDetalhe -= m.geometry.attributes.position.count / 3; ESTADO_CANTAO.soltos++;
+  renderer.shadowMap.needsUpdate = true; pedirQuadro();
+}
+// a cada 0,3 s: com as caixas, os blocos com telhado são os que estão a menos de RAIO_DET do alvo (até a borda do bloco), que
+// cresce com a distância da câmera (de perto pouco chão aparece; a mais de 6 km nada pede detalhe: só caixas), do mais perto
+// para o mais longe, três downloads de cada vez; os que ficam a mais de 1,4 × RAIO_DET + 200 m voltam a ser caixa. Sem as
+// caixas (arquivo ausente), o de antes: tudo o que a vista alcança, e fica
+const raioDet = (d) => (d > 6000 ? 0 : THREE.MathUtils.clamp(d * 0.55, 700, 2000));
 function blocosSobDemanda(agora) {
-  if (!BLOCOS_C || baixandoC >= 3 || agora - tBlocosC < 300) return;
+  if (!BLOCOS_C || agora - tBlocosC < 300) return;
   tBlocosC = agora;
-  const tg = controls.target, R = Math.max(1800, camera.position.distanceTo(tg) * 1.3);
-  const fila = BLOCOS_C.filter((b) => !b.pedido && Math.hypot(b.cx - tg.x, b.cz - tg.z) - b.r < R)
-    .sort((a, b) => Math.hypot(a.cx - tg.x, a.cz - tg.z) - Math.hypot(b.cx - tg.x, b.cz - tg.z));
+  const tg = controls.target, d = camera.position.distanceTo(tg), dist = (b) => Math.hypot(b.cx - tg.x, b.cz - tg.z) - b.r;
+  const R = CAIXAS_OK ? raioDet(d) : Math.max(1800, d * 1.3);
+  if (CAIXAS_OK) for (const b of BLOCOS_C) if (b.pedido && dist(b) > R * 1.4 + 200) soltarBlocoC(b);
+  if (baixandoC >= 3) return;
+  const fila = BLOCOS_C.filter((b) => !b.pedido && dist(b) < R).sort((a, b) => dist(a) - dist(b));
   for (const b of fila.slice(0, 3 - baixandoC)) {
     b.pedido = true; baixandoC++;
-    carregarBlocoC(b).catch((e) => console.warn('bloco do cantão', b.k, e)).finally(() => { baixandoC--; });
+    carregarBlocoC(b).catch((e) => { b.pedido = false; console.warn('bloco do cantão', b.k, e); }).finally(() => { baixandoC--; });
   }
 }
 
 // ---------- chaves ----------
-$('c-arvores').addEventListener('change', (e) => { if (arvores) arvores.visible = e.target.checked; renderer.shadowMap.needsUpdate = true; pedirQuadro(); });
+$('c-arvores').addEventListener('change', (e) => { for (const a of arvores) a.visible = e.target.checked; renderer.shadowMap.needsUpdate = true; pedirQuadro(); });
 $('c-ruas').addEventListener('change', (e) => { window.ruasMaquete(e.target.checked); pedirQuadro(); });
 
 // ---------- modo escuro: mesa preta, ruas e água escuras, luz mais baixa; guardado no navegador, ?tema=escuro no link ----------
@@ -658,7 +805,12 @@ $('tema').addEventListener('click', () => tema(!document.body.classList.contains
   const pedido = q.get('tema') || g; tema(pedido ? pedido === 'escuro' : matchMedia('(prefers-color-scheme: dark)').matches); }
 
 // ---------- laço: desenha só quando algo muda (a câmera, a cor, a ficha) ----------
-controls.addEventListener('change', pedirQuadro);
+controls.addEventListener('change', () => { SOMBRA.tMexeu = performance.now(); pedirQuadro(); });
+function sombraSegue(agora) {
+  const s = sombraPara(controls.target, camera.position.distanceTo(controls.target));
+  if (s.x === SOMBRA.x && s.z === SOMBRA.z && s.r === SOMBRA.r) return;
+  if (agora - SOMBRA.tMexeu > 250) aplicarSombra(s); // só com a câmera parada: um passe de sombra com 2 milhões de triângulos
+}
 function ajustar() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); pedirQuadro();
@@ -673,6 +825,7 @@ renderer.setAnimationLoop((agora) => {
   const tg = controls.target;
   if (tg.x < LIM.x0 || tg.x > LIM.x1 || tg.z < LIM.z0 || tg.z > LIM.z1) { const dx = THREE.MathUtils.clamp(tg.x, LIM.x0, LIM.x1) - tg.x, dz = THREE.MathUtils.clamp(tg.z, LIM.z0, LIM.z1) - tg.z; tg.x += dx; tg.z += dz; camera.position.x += dx; camera.position.z += dz; }
   blocosSobDemanda(agora);
+  sombraSegue(agora);
   if (!sujo) return;
   sujo = false;
   const d = camera.position.distanceTo(tg);
