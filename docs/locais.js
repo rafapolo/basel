@@ -3,6 +3,7 @@
 // Basel deixa centenas. Coordenadas locais medidas nos sólidos do swissBUILDINGS3D (prédio 5921 e Centralbahnstrasse 10.1).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { criarTinguely } from './tinguely.js';
 
 // Refeito com fotos do Commons (2026-11-22: «Basel - Markthalle.jpg», «Markthalle Basel.jpg», «Markthalle (50765362043).jpg»;
 // «Bahnhof Basel SBB (2026-08-01).jpg», «Basel SBB, Bahnhof.jpg»):
@@ -256,6 +257,7 @@ function sbbCupulas(g, leve, n, u, rotY) {
 export function criarLocais({ cena, altura, ceu, leve = false }) {
   const g = new THREE.Group(); g.name = 'locais';
   markthalle(g, leve); sbb(g, leve, ceu);
+  criarTinguely(g, leve); // fonte do Museum Tinguely, com a escultura que joga água (tinguely.js)
   // bicicletas estacionadas: rodas, quadro e guidão, em fileiras com tons e ângulos variados
   const roda = (z) => new THREE.TorusGeometry(0.33, 0.025, 4, 12).rotateY(Math.PI / 2).translate(0, 0.35, z);
   const parte = (w, h, d, x, y, z, rx = 0) => new THREE.BoxGeometry(w, h, d).rotateX(rx).translate(x, y, z);
