@@ -9,7 +9,6 @@
 >   desenhado; no chão de 30 m eram 1,1 m);
 > - a e-bike anda no cantão inteiro: ladrilhos de 1 km de ocupação e altura (`jogo.js`), montados perto da bici com os
 >   blocos já chegados e o relevo fino, soltos a 1,6 km; a fronteira de Basel-Stadt e a água barram.
-> - Fontes em `data/raw/cantao/` (`script/baixa_cantao.py`, ~10 GB). Aberto fora do recorte: ruas desenhadas, meio-fio,
 > - ruas desenhadas por quadrado de 1 km (54 quadrados, 2,0 MB, `script/ruas_cantao.py` a partir do OSM
 >   `data/24-cantao/osm_ruas.json`): máscara de asfalto, calçada e leito do bonde pintada no shader do relevo fino
 >   (`r_*.webp`), meio-fio e trilhos como uma malha por quadrado apoiada na própria malha do relevo (`r_*.bin`,
