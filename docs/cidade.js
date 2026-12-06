@@ -5,7 +5,7 @@ import './previa.js'; // a cidade leve da abertura, já baixando (previa.js)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { iniciarCeu } from './ceu.js';
-import { criaOrtofoto } from './ortofoto.js';
+import { criaOrtofoto, tomEstacao } from './ortofoto.js';
 import { criarFachadas } from './fachadas.js';
 import { criarMarcos, MITTLERE } from './marcos.js';
 import { criaAgua } from './agua.js';
@@ -21,7 +21,7 @@ import { criarFronteira } from './fronteira.js';
 import { decodifica, baixaBin } from './compacta.js';
 import { vestirQuadrado, pontes as pontesCantao } from './ruas_cantao.js'; // ruas desenhadas no cantão (script/ruas_cantao.py)
 import { atualizarNuvens, TEMPO } from './nuvens.js';
-import { injetarNeve, atualizarNeve, NEVE } from './neve.js';
+import { vestirNeve, atualizarNeve, NEVE } from './neve.js';
 import { criarRoche } from './roche.js';
 import { criarEntorno } from './entorno.js';
 import { ordenarPorBloco, permutar, malhasPorBloco, soltarAposSubir, atualizarLOD } from './blocos.js';
@@ -629,6 +629,7 @@ async function carregarBloco(b) {
   g.setAttribute('fa', F.atributos.fa); g.setAttribute('fb', F.atributos.fb); g.computeBoundingSphere();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   mat.onBeforeCompile = (s) => { injetar(s, true); F.injetar(s); }; orto.telhados(mat);
+  for (const o of [mat, ...extras.flatMap((e) => { const l = []; e.traverse?.((x) => { if (x.material) l.push(...[x.material].flat()); }); return l; })]) vestirNeve(o); // neve, como no centro (neve.js)
   const m = new THREE.Mesh(g, mat); m.name = 'prédios'; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = profTardio; m.matrixAutoUpdate = false;
   m.userData.ids16 = ids; tardios.add(m);
   soltarAposSubir(g.attributes.color, g.attributes.pid, g.attributes.fa, g.attributes.fb);
@@ -702,6 +703,7 @@ async function carregarCantao() {
     for (const q2 of [0, 1, 2, 1, 3, 2]) { G.pos.push(...P4[q2]); G.cor.push(c.r, c.g, c.b); } // face para cima
   }
   const matChao = new THREE.MeshLambertMaterial({ vertexColors: true });
+  orto.grossa(matChao); vestirNeve(matChao, { tira: 'aguaM(vGrossaP)' }); // a foto grossa e a neve, como no relevo fino (ortofoto.js, neve.js)
   for (const [k, G] of chaos) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(G.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(G.cor, 3)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, matChao); m.name = 'cantão (chão)'; m.receiveShadow = true; cena.add(m); chaoGrosso.set(k, m);
@@ -721,7 +723,8 @@ async function carregarCantao() {
   };
   const malhaDe = (B, nome) => {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setIndex(B.idx); g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, matCaixaCantao); m.name = nome; m.matrixAutoUpdate = false; m.receiveShadow = true; cena.add(m); return m;
+    // fazem sombra como os prédios do centro: sem ela, de cima, o recorte tinha sombras e o cantão ao lado não (2026-12-06)
+    const m = new THREE.Mesh(g, matCaixaCantao); m.name = nome; m.matrixAutoUpdate = false; m.receiveShadow = m.castShadow = true; cena.add(m); return m;
   };
   const cinza = new THREE.Color('#8c8578');
   // prédios com telhado real do cantão (script/predios_cantao.py): atributos, índice dos blocos e caixas por bloco
@@ -762,17 +765,22 @@ async function carregarCantao() {
     const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1); if (a === -32768 || b === -32768 || d === -32768 || e === -32768) return -100;
     return ((a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + e * u) * v) / 10; };
   if (window.cidade) window.cidade.alturaCantao = alturaCantao; // a e-bike, onde o relevo fino ainda não chegou
-  criarArvores({ THREE, cena, camera, altura: (x, z) => (CH.dentro(x, z) ? altura(x, z) : alturaCantao(x, z)), dentro: () => true, ceu, base: 'data/cantao/' }).catch((e) => console.warn('árvores do cantão', e));
+  criarArvores({ THREE, cena, camera, altura: (x, z) => (CH.dentro(x, z) ? altura(x, z) : alturaCantao(x, z)), dentro: () => true, ceu, base: 'data/cantao/' }).then((A) => A?.grupo.traverse((o) => { if (o.material) for (const m of [o.material].flat()) vestirNeve(m); })).catch((e) => console.warn('árvores do cantão', e));
   // relevo fino e foto do cantão (script/terreno_cantao.py): índice dos quadrados de 1 km, baixados sob demanda (abaixo)
   pontesCantao().then((l) => { if (window.cidade) window.cidade.pontesCantao = l; }); // pontes fora do recorte: tabuleiro (ruas_cantao.js) e chão da e-bike (jogo.js)
   const indiceT = await fetch('data/cantao/terreno.json').then((x) => (x.ok ? x.json() : null)).catch(() => null);
   // mobiliário e vida do cantão (vidacantao.js, script/vida_cantao.py): por quadrado, junto com o relevo fino; ?mobcantao=0 desliga
   if (q.get('mobcantao') !== '0') VIDA_CANTAO = await import('./vidacantao.js').then((m) => m.criarVidaCantao({ THREE, cena, camera, origem: meta.origem_lv95, leve })).catch((e) => { console.warn('vida do cantão', e); return null; });
   INDICE_TERRENO = indiceT;
+  if (indiceT?.grossa) orto.carregaGrossa(indiceT.grossa, 'data/cantao/foto_grossa.webp').catch((e) => console.warn('foto grossa do cantão', e));
   renderer.shadowMap.needsUpdate = true;
 }
 // ---- quadrados de 1 km de relevo fino com foto aérea do cantão, sob demanda (como os blocos de prédios) ----
 const chaoGrosso = new Map(), matCaixaCantao = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+vestirNeve(matCaixaCantao); // prédios em caixa do cantão: a neve do centro (neve.js)
+// neve no quadrado com ruas: o asfalto e a calçada da máscara (ruas_cantao.js) ficam limpos, como no centro
+// e os rios da máscara de água (ortofoto.js) também, sem a foto do rio branca ou listrada sob a água do entorno
+const TIRA_CANTAO = '(texture2D(uRuaMasc, (vRuaP - uRuaQ) / 1000.0).r * 0.85 + texture2D(uRuaMasc, (vRuaP - uRuaQ) / 1000.0).g * 0.45 + aguaM(vFotoP))';
 let INDICE_TERRENO = null; const quadrados = new Map(), quadFalhos = new Set(); let carregandoQ = null, tQ = 0; let VIDA_CANTAO = null;
 async function carregarQuadrado(qd, I) {
   const [buf, tex] = await Promise.all([baixaBin(`data/cantao/t_${qd.k}.bin`), qd.foto ? new THREE.TextureLoader().loadAsync(`data/cantao/f_${qd.k}.webp`).catch(() => null) : null]);
@@ -788,6 +796,8 @@ async function carregarQuadrado(qd, I) {
   if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; }
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial(tex ? { map: tex } : { color: 0x6e7350 })); m.name = 'cantão (relevo fino)'; m.receiveShadow = true; m.matrixAutoUpdate = false;
   await vestirQuadrado(m, qd, pos, idx, CH.alturaBorda).catch((e) => console.warn('ruas do quadrado', qd.k, e)); // asfalto, calçada, meio-fio e trilhos
+  if (tex) { orto.fotoCantao(m.material); vestirNeve(m.material, { tira: m.material.customProgramCacheKey().includes('ruas-cantao') ? TIRA_CANTAO : 'aguaM(vFotoP)' }); } else vestirNeve(m.material); // o tom da foto do centro e a neve
+  m.traverse((o) => { if (o !== m && o.material && !o.material.polygonOffset) vestirNeve(o.material); }); // meio-fio, trilhos e pontes; a pintura de faixa fica limpa
   cena.add(m); quadrados.set(qd.k, m); VIDA_CANTAO?.entra(qd);
   const cg = chaoGrosso.get(qd.k); if (cg) cg.visible = false;
   renderer.shadowMap.needsUpdate = true;
@@ -1155,25 +1165,19 @@ const camAnt = new Float32Array(16); let nQuadro = 0;
 renderer.shadowMap.autoUpdate = false;
 // entorno (entorno.js): o chão em volta e o Reno da fronteira alemã à francesa; a cidade não termina mais numa borda
 const ENTORNO = q.get('entorno') === '0' ? null : await criarEntorno({ cena, pais: mascaraPais(FRONTEIRA) }).catch(() => null);
+if (ENTORNO) orto.mascaraAgua(ENTORNO.agua.geometry.attributes.position.array); // rios da foto do cantão sem neve nem estação
 const FUNDO = criarFundo({ cena, dados: FRONTEIRA }); // chão escuro fora do quadrado, preto fora da Suíça
 let diaCeu = ceu.estado().dia; ceu.aoMudar((e) => { diaCeu = e.dia; });
+tomEstacao(ceu.estado().data); ceu.aoMudar((e) => tomEstacao(e.data)); // a vegetação da foto aérea pela estação (ortofoto.js)
 // torres da Roche (roche.js)
 const ROCHE = q.get('roche') === '0' ? null : await criarRoche({ cena, U, recorte: (() => { const T = meta.terreno, L = (T.nvlado ?? 2048) * T.passo; return { x0: T.x0 + 0.3, x1: T.x0 + L - 0.3, z0: T.z0 + 0.3, z1: T.z0 + L - 0.3, y: 8 }; })() }); // buraco do tamanho do relevo fino (chao.py), não do relevo de 5 m
 // neve (neve.js): em tudo o que já está na cena (prédios, marcos, árvores, detalhes), antes da gente e dos bondes; o chão à
 // parte, com as ruas limpas (a máscara de ruas de chao.js tira a neve do asfalto e de parte das calçadas)
+// (vestirNeve: o que chega depois, no cantão, se veste ao chegar: carregarQuadrado, carregarBloco, carregarCantao)
 {
-  const feitos = new Set();
-  const comNeve = (m, op) => {
-    if (feitos.has(m) || m.userData.semNeve || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial)) return;
-    feitos.add(m);
-    const orig = m.onBeforeCompile, chave = m.customProgramCacheKey();
-    m.onBeforeCompile = (sh, r) => { orig?.call(m, sh, r); injetarNeve(sh, op); };
-    m.customProgramCacheKey = () => `${chave}|neve`;
-    m.needsUpdate = true;
-  };
   NEVE.uNeveAgua.value = AGUA.nivel + 0.05;
-  comNeve(CH.malha.material, { xz: 'vChaoP', tira: '(texture2D(uRuasA, (vChaoP - uRuasRet.xy) * uRuasRet.zw).r * 0.85 + texture2D(uRuasA, (vChaoP - uRuasRet.xy) * uRuasRet.zw).b * 0.45) * uRuasOn' });
-  cena.traverse((o) => { if ((o.isMesh || o.isInstancedMesh) && o !== CH.malha && !o.userData.semNeve) for (const m of [o.material].flat()) comNeve(m); });
+  vestirNeve(CH.malha.material, { xz: 'vChaoP', tira: '(texture2D(uRuasA, (vChaoP - uRuasRet.xy) * uRuasRet.zw).r * 0.85 + texture2D(uRuasA, (vChaoP - uRuasRet.xy) * uRuasRet.zw).b * 0.45) * uRuasOn' });
+  cena.traverse((o) => { if ((o.isMesh || o.isInstancedMesh) && o !== CH.malha && !o.userData.semNeve) for (const m of [o.material].flat()) vestirNeve(m); });
 }
 // gente e movimento (tarefa 19, docs/vida.js): bondes pelo horário do GTFS, pedestres, bicicletas, carros, gaivotas e nadadores
 await previa(); carga?.etapa(0.96, t('gente e bondes…', 'people and trams…', 'Menschen und Trams…'));

@@ -3,16 +3,54 @@
 // próximos da câmera aos mais distantes, todos desenhados num único canvas de 4096 px que vira textura.
 // O chão e as faces de telhado (normal para cima) amostram essa textura por x, z do mundo; as paredes
 // ficam de fora (a foto não vê fachada).
+// A mesma foto no centro e no cantão (2026-12-06): os tiles do centro saem de script/ortofoto.py com as sombras clareadas e
+// entram no shader × uOrtoK; as fotos dos quadrados do cantão (f_*.webp) e a foto grossa do chão de 30 m vêm cruas. Sem o
+// mesmo tratamento, a borda do recorte virava uma emenda de dois tons. A foto é do verão de 2024: a vegetação dela (grama,
+// copas) muda pela estação com a cor da grama de arvores.js, dos dois lados da borda.
+// uAguaM: máscara dos rios fora do recorte (o Reno e a Wiese do OSM, entorno.json), para a água da foto, verde como a grama,
+// não mudar de estação nem juntar neve (mascaraAgua, abaixo)
+export const TOM = { uVegCor: { value: [0.18, 0.24, 0.05] }, uVegK: { value: 0 }, uAguaM: { value: null }, uAguaRet: { value: [0, 0, 0, 0] } };
+const GLSL_TOM = `uniform vec3 uVegCor; uniform float uVegK; uniform sampler2D uAguaM; uniform vec4 uAguaRet;
+float aguaM(vec2 p) { vec2 u = (p - uAguaRet.xy) * uAguaRet.zw; return u.x > 0.0 && u.y > 0.0 && u.x < 1.0 && u.y < 1.0 ? texture2D(uAguaM, u).r : 0.0; }
+vec3 vegEstacao(vec3 c, float agua) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float veg = smoothstep(0.06, 0.24, (c.g - max(c.r, c.b)) / max(c.g, 1e-3)) * (1.0 - agua);
+  return mix(c, uVegCor * (l / max(dot(uVegCor, vec3(0.2126, 0.7152, 0.0722)), 1e-3)), veg * uVegK);
+}
+// clareia_sombras de script/ortofoto.py (em sRGB aproximado): a curva que os tiles do centro já trazem assada
+vec3 clareiaFoto(vec3 c) {
+  vec3 s = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+  float l = dot(s, vec3(0.299, 0.587, 0.114));
+  return pow(clamp(s * (0.12 + 0.88 * pow(l, 0.62)) / max(l, 1e-3), 0.0, 1.0), vec3(2.2));
+}`;
+// cor e força da troca pela data: a grama de arvores.js (parda no inverno, verde vivo na primavera, seca no alto verão,
+// amarelada no outono); no verão a foto fica como está
+const GRAMA = { primavera: [0x5c, 0x9a, 0x36], verao: [0x75, 0x8a, 0x3e], outono: [0x8f, 0x8b, 0x45], inverno: [0x8c, 0x8a, 0x62] };
+export function tomEstacao(data) {
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const [a, m, d] = data.split('-').map(Number), doy = Math.round((Date.UTC(a, m - 1, d) - Date.UTC(a, 0, 0)) / 86400000);
+  const pri = ss(75, 110, doy) * (1 - ss(165, 200, doy)), seco = ss(180, 215, doy) * (1 - ss(250, 270, doy));
+  const out = ss(260, 300, doy) * (1 - ss(330, 355, doy)), inv = Math.min(1, doy < 75 || doy > 330 ? 1 : (1 - ss(60, 100, doy)) + ss(320, 345, doy));
+  const lin = (v) => ((v / 255) <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4), cor = GRAMA.verao.map(lin);
+  const lerp = (alvo, t) => alvo.map(lin).forEach((v, i) => { cor[i] += (v - cor[i]) * t; });
+  lerp(GRAMA.primavera, pri); lerp(GRAMA.outono, Math.max(out, 0.35 * seco)); lerp(GRAMA.inverno, inv * 0.85);
+  TOM.uVegCor.value = cor;
+  TOM.uVegK.value = Math.max(0.75 * inv, 0.6 * out, 0.25 * seco, 0.2 * pri);
+}
+
 export function criaOrtofoto(THREE, renderer, controls, base = 'data/ortofoto/') {
   const vazio = new THREE.DataTexture(new Uint8Array([200, 190, 170, 255]), 1, 1);
   vazio.needsUpdate = true;
+  const vazio0 = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); vazio0.needsUpdate = true;
+  TOM.uAguaM.value ??= vazio0;
   const U = {
     uOrto: { value: vazio },
     uOrtoRet: { value: new THREE.Vector4(0, 0, 1, 1) }, // x0, z0, 1/largura, 1/profundidade
     uOrtoChao: { value: 0 }, uOrtoTelhado: { value: 0 }, uOrtoK: { value: 0.78 },
+    uGrossa: { value: vazio0 }, uGrossaRet: { value: new THREE.Vector4(0, 0, 0, 0) }, // foto grossa do cantão (grossa)
   };
   let pronto = false;
-  const DECL = 'uniform sampler2D uOrto; uniform vec4 uOrtoRet; uniform float uOrtoChao; uniform float uOrtoTelhado; uniform float uOrtoK;';
+  const DECL = `uniform sampler2D uOrto; uniform vec4 uOrtoRet; uniform float uOrtoChao; uniform float uOrtoTelhado; uniform float uOrtoK;\n${GLSL_TOM}`;
   const amostra = (p) => `texture2D(uOrto, (${p} - uOrtoRet.xy) * uOrtoRet.zw).rgb * uOrtoK`;
 
   function encadeia(mat, fn, nome) {
@@ -20,7 +58,7 @@ export function criaOrtofoto(THREE, renderer, controls, base = 'data/ortofoto/')
     const chave = mat.customProgramCacheKey?.bind(mat);
     // os closures abaixo têm o mesmo texto: sem chave própria o three reaproveitaria um programa pelo outro
     mat.customProgramCacheKey = () => `orto-${nome}-${chave?.() ?? ant?.toString() ?? ''}`;
-    mat.onBeforeCompile = (s, r) => { ant?.(s, r); Object.assign(s.uniforms, U); fn(s); };
+    mat.onBeforeCompile = (s, r) => { ant?.(s, r); Object.assign(s.uniforms, U, TOM); fn(s); };
     mat.needsUpdate = true;
   }
 
@@ -38,7 +76,7 @@ export function criaOrtofoto(THREE, renderer, controls, base = 'data/ortofoto/')
           .replace('#include <color_fragment>', `#include <color_fragment>
   { float baixo = 1.0 - smoothstep(6.0, 30.0, cameraPosition.y - vOrtoY);
     float perto = 1.0 - smoothstep(30.0, 140.0, length(vec3(vOrtoP.x, vOrtoY, vOrtoP.y) - cameraPosition));
-    vec3 foto = ${amostra('vOrtoP')};
+    vec3 foto = vegEstacao(${amostra('vOrtoP')}, aguaM(vOrtoP));
     // fica a cor média da foto (o tom da praça), sem o desenho das manchas
     float lum = dot(foto, vec3(0.299, 0.587, 0.114)), lumC = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
     vec3 suave = mix(diffuseColor.rgb * clamp(lum / max(lumC, 0.02), 0.85, 1.15), foto * 0.92, 0.35); // um terço do tom da foto: grama verde, pedra cinza
@@ -78,6 +116,52 @@ export function criaOrtofoto(THREE, renderer, controls, base = 'data/ortofoto/')
     }
   }`);
       }, 'telhado');
+    },
+    // quadrado de relevo fino do cantão (cidade.js, carregarQuadrado), depois das ruas dele: a foto crua (map) recebe o
+    // tratamento dos tiles do centro, antes das ruas pintadas por cima
+    fotoCantao(mat) {
+      encadeia(mat, (s) => {
+        s.vertexShader = s.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vFotoP;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFotoP = (modelMatrix * vec4(position, 1.0)).xz;');
+        s.fragmentShader = s.fragmentShader
+          .replace('#include <common>', `#include <common>\nvarying vec2 vFotoP; ${DECL}`)
+          .replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb = vegEstacao(clareiaFoto(diffuseColor.rgb), aguaM(vFotoP)) * uOrtoK;');
+      }, 'cantao');
+    },
+    // chão grosso de 30 m do cantão (cidade.js, carregarCantao): a foto grossa (script/foto_grossa_cantao.py, ~7,8 m/px)
+    // pelo x, z do mundo, com o mesmo tratamento; onde ela não cobre (alfa 0), fica a cor do vértice
+    grossa(mat) {
+      encadeia(mat, (s) => {
+        s.vertexShader = s.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vGrossaP;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrossaP = position.xz;');
+        s.fragmentShader = s.fragmentShader
+          .replace('#include <common>', `#include <common>\nvarying vec2 vGrossaP; uniform sampler2D uGrossa; uniform vec4 uGrossaRet;\n${DECL}`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+  { vec4 fg = texture2D(uGrossa, (vGrossaP - uGrossaRet.xy) * uGrossaRet.zw);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vegEstacao(clareiaFoto(fg.rgb), aguaM(vGrossaP)) * uOrtoK, step(0.5, fg.a)); }`);
+      }, 'grossa');
+    },
+    // máscara dos rios: os triângulos de água do entorno (x, z do mundo) pintados num canvas de ~5 m/px, um pouco alargados
+    // (a margem da foto e a do OSM não batem ao metro)
+    mascaraAgua(pos) {
+      let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+      for (let i = 0; i < pos.length; i += 3) { x0 = Math.min(x0, pos[i]); x1 = Math.max(x1, pos[i]); z0 = Math.min(z0, pos[i + 2]); z1 = Math.max(z1, pos[i + 2]); }
+      x0 -= 20; z0 -= 20; x1 += 20; z1 += 20;
+      const k = 0.2, cv = document.createElement('canvas'); cv.width = Math.ceil((x1 - x0) * k); cv.height = Math.ceil((z1 - z0) * k);
+      const c = cv.getContext('2d'); c.fillStyle = c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.lineJoin = 'round';
+      for (let i = 0; i < pos.length; i += 9) {
+        c.beginPath(); c.moveTo((pos[i] - x0) * k, (pos[i + 2] - z0) * k); c.lineTo((pos[i + 3] - x0) * k, (pos[i + 5] - z0) * k); c.lineTo((pos[i + 6] - x0) * k, (pos[i + 8] - z0) * k); c.closePath(); c.fill(); c.stroke();
+      }
+      const tex = new THREE.CanvasTexture(cv); tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; // linha 0 = menor z
+      TOM.uAguaM.value = tex; TOM.uAguaRet.value = [x0, z0, 1 / (x1 - x0), 1 / (z1 - z0)];
+    },
+    async carregaGrossa(g, url) {
+      const tex = await new THREE.TextureLoader().loadAsync(url);
+      tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 4; // linha 0 = norte = menor z
+      U.uGrossa.value = tex;
+      U.uGrossaRet.value.set(g.x0, g.z0, 1 / (g.nx * 1000), 1 / (g.nz * 1000));
     },
     // KTX2 (2026-11-20, script/ortofoto_ktx2.py): tiles em Basis ETC1S transcodificados para o formato comprimido da GPU
     // (ETC2 ou BC1, 4 bits por pixel; BC7 ou ASTC, 8). A foto inteira de 5120 px fica em ~18 MB de memória de vídeo, contra ~140 MB em

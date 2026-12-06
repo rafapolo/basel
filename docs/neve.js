@@ -49,6 +49,20 @@ export function injetarNeve(s, { xz = 'vNeveXZ', tira = '0.0', forca = '1.0' } =
 #include <emissivemap_fragment>`);
 }
 
+// veste um material com a neve uma vez só (material compartilhado, ou já vestido em outro lugar, não leva duas camadas).
+// As opções entram na chave do programa: sem elas o three reaproveitaria o programa de outro material de mesmo texto.
+// Usado no centro (cidade.js, tudo o que está na cena na abertura) e no que chega depois: quadrados de relevo fino, chão
+// grosso, prédios e árvores do cantão (2026-12-06: o cantão ficava de verão ao lado do recorte nevado)
+export function vestirNeve(m, op = {}) {
+  if (!m || m.userData.semNeve || m.userData.comNeve || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial)) return;
+  const orig = m.onBeforeCompile, chave = m.customProgramCacheKey();
+  if (chave.includes('|neve')) return;
+  m.userData.comNeve = true;
+  m.onBeforeCompile = function (sh, r) { orig?.call(this, sh, r); injetarNeve(sh, op); };
+  m.customProgramCacheKey = () => `${chave}|neve${op.tira ? `:${op.tira}` : ''}`;
+  m.needsUpdate = true;
+}
+
 // flocos: pontos numa caixa de 180 m que acompanha a câmera, caindo a ~1 m/s com o vento
 export function criarFlocos({ cena, camera, leve }) {
   const N = leve ? 2500 : 9000, L = 180, H = 90;
