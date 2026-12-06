@@ -35,14 +35,24 @@ const [OE, ON] = C.origem;
 const chaveDe = (x, z) => `${Math.floor((x + OE) / LADO)}-${Math.floor((ON - z) / LADO)}`;
 const ladrilho = (x, z) => ladrilhos.get(chaveDe(x, z));
 // altura do chão: o relevo do recorte; fora dele, o relevo fino do ladrilho; sem ele, o chão de 30 m do cantão
-function chao(x, z) {
-  if (C.dentro(x, z)) return altura(x, z);
+function fina(x, z) {
+  // os dois nós de cada lado no relevo do recorte (na última célula dele o bilinear misturava a altura com 0)
+  if (C.dentro(x - 0.5, z - 0.5) && C.dentro(x + 0.5, z + 0.5)) return altura(x, z);
   const T = ladrilho(x, z);
   if (T?.h) {
     const fx = x - T.x0, fz = z - T.z0, i = Math.min(LADO - 1, Math.floor(fx)), j = Math.min(LADO - 1, Math.floor(fz)), u = fx - i, v = fz - j, n = LADO + 1, h = T.h;
     const a = h[j * n + i], b = h[j * n + i + 1], c = h[(j + 1) * n + i], d = h[(j + 1) * n + i + 1];
     if (a !== VAZIO && b !== VAZIO && c !== VAZIO && d !== VAZIO) return ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) / 100;
   }
+  return C.dentro(x, z) ? altura(x, z) : null;
+}
+// na fresta entre o relevo do recorte e um quadrado fino (onde o ladrilho cai todo no recorte e não tem quadrado), a média
+// do relevo fino a 4 e 8 m em volta; só sem nada disso, o chão de 30 m (que erra metros)
+const VOLTA = [[4, 0], [-4, 0], [0, 4], [0, -4], [8, 0], [-8, 0], [0, 8], [0, -8]];
+function chao(x, z) {
+  const f = fina(x, z); if (f != null) return f;
+  let s = 0, n = 0; for (const [dx, dz] of VOLTA) { const v = fina(x + dx, z + dz); if (v != null) { s += v; n++; } }
+  if (n) return s / n;
   const g = C.alturaCantao?.(x, z);
   return g != null && g > -50 ? g : altura(x, z);
 }
@@ -80,7 +90,8 @@ function rasterizar(g, p, nt) {
     if (passe === 0) varre(d, (q, l, y) => { oc[q] = 1; const h = dm(y); if (h < baixo[l]) baixo[l] = h; });
     else varre(d, (q, l, y) => { if (dm(y) > baixo[l] + 15) cima[l] = 1; });
   }
-  for (let l = 0; l < W * H; l++) {
+  // ladrilho ainda sem o relevo fino (g.fino === false): o chão de 30 m erra metros, e o vão sairia falso; sem vãos até ele chegar
+  if (g.fino !== false) for (let l = 0; l < W * H; l++) {
     if (!cima[l]) continue;
     const i = i0 + (l % W), j = j0 + Math.floor(l / W);
     if (baixo[l] / 10 - 200 > chao(g.x0 + i + 0.5, g.z0 + j + 0.5) + 2.4) oc[j * g.nx + i] = 0;
@@ -92,7 +103,7 @@ const caixaBB = (cx) => { if (!cx.bb) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = 
 function pintaPoligono(g, cx, v) {
   const pol = cx.pts, [x0, x1, z0, z1] = caixaBB(cx);
   if (x1 < g.x0 || z1 < g.z0 || x0 > g.x0 + g.nx || z0 > g.z0 + g.nz) return;
-  if (v && cx.y0 != null && cx.y0 > chao((x0 + x1) / 2, (z0 + z1) / 2) + 2.4) return;
+  if (v && g.fino !== false && cx.y0 != null && cx.y0 > chao((x0 + x1) / 2, (z0 + z1) / 2) + 2.4) return;
   for (let z = Math.floor(z0); z <= z1; z++) for (let x = Math.floor(x0); x <= x1; x++) {
     const i = x - g.x0, j = z - g.z0; if (i < 0 || j < 0 || i >= g.nx || j >= g.nz) continue;
     const px = x + 0.5, pz = z + 0.5; let d = false;
@@ -147,6 +158,19 @@ function alturaDoQuadrado(T, m) {
       h[j * n + i] = Math.round((l1 * pos[a + 1] + l2 * pos[b + 1] + l3 * pos[d + 1]) * 100);
     }
   }
+  // na borda do recorte o script tira os triângulos com centro dentro dele, e sobra uma fresta de até ~10 m sem nó entre as
+  // duas malhas (lá o chão de 30 m errava 4 m e a bici dava um degrau): os nós vazios herdam a média dos vizinhos, 12 passadas
+  for (let passe = 0, v = h.slice(); passe < 12; passe++, v.set(h)) {
+    let mudou = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const q = j * n + i; if (v[q] !== VAZIO) continue;
+      let s = 0, c = 0;
+      if (i > 0 && v[q - 1] !== VAZIO) { s += v[q - 1]; c++; } if (i < LADO && v[q + 1] !== VAZIO) { s += v[q + 1]; c++; }
+      if (j > 0 && v[q - n] !== VAZIO) { s += v[q - n]; c++; } if (j < LADO && v[q + n] !== VAZIO) { s += v[q + n]; c++; }
+      if (c) { h[q] = Math.round(s / c); mudou++; }
+    }
+    if (!mudou) break;
+  }
   return h;
 }
 // monta (ou remonta, quando o relevo fino chega) o ladrilho de chave k
@@ -157,7 +181,8 @@ function montarLadrilho(k) {
   if (q) { T.h = alturaDoQuadrado(T, q); T.fino = true; }
   ladrilhos.set(k, T); // já vale para chao() nas caixas e nos vãos abaixo
   mascaraFronteira(T);
-  // água (o Reno em Kleinhüningen e Birsfelden, o Wiese) barra: fora do recorte não há boia nem corrente
+  // água abaixo do nível do Reno (o Reno a jusante, em Kleinhüningen) barra: fora do recorte não há boia nem corrente; o Wiese
+  // e o Reno acima da barragem de Birsfelden ficam acima desse nível e não barram
   if (T.fino) {
     const h = T.h, n = LADO + 1, lim = (C.nivelReno - 0.25) * 400; // soma dos 4 nós em cm
     for (let j = 0; j < LADO; j++) for (let i = 0; i < LADO; i++) {
