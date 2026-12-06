@@ -246,19 +246,44 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
   // com uma faixa de lajes por cima até 2,6 m para dentro (cobre a rampa), meio-fio de granito e guarda-corpo de ferro
   {
     const BORDA = [[-58.7, -157.8], [-60.5, -157.1], [-68.7, -166.1], [-68.5, -169.2], [-84.8, -187.0], [-107.1, -220.9], [-118.6, -243.2]];
-    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d');
-    // blocos de 1,1 × 0,5 m (a textura cobre 4,4 × 2 m): cinza-granito com grão, juntas claras de argamassa
-    c.fillStyle = '#b9b6b0'; c.fillRect(0, 0, 256, 256);
-    for (let r = 0; r < 4; r++) for (let k = -1; k < 5; k++) {
-      const x0 = k * 64 + (r % 2) * 32, h = hash(r * 31 + k + 7);
-      c.fillStyle = `rgb(${118 + h * 30 | 0},${116 + h * 28 | 0},${112 + h * 26 | 0})`; c.fillRect(x0 + 2, r * 64 + 2, 60, 60);
+    // granito em fiadas de 0,5 m com blocos de 0,8–1,7 m (a textura cobre 4,4 × 2 m, 512 × 256 px): cada bloco num tom
+    // (cinza, cinza-rosado, cinza-azulado), face rústica com pintas do grão, aresta de cima clara e a de baixo escura (o
+    // bloco salta da junta), juntas fundas escuras. O limo junto da água vem da cor por vértice (abaixo), não da textura
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const c = cv.getContext('2d');
+    const PXU = 512 / 4.4, PXV = 128, TONS = [[172, 172, 170], [182, 174, 168], [160, 165, 170], [150, 150, 148], [190, 188, 182]];
+    c.fillStyle = '#5c5b57'; c.fillRect(0, 0, 512, 256);
+    for (let r = 0; r < 4; r++) {
+      const ls = []; let soma = 0;
+      while (soma < 4.4 - 0.8) { const l = 0.8 + 0.9 * hash(r * 53 + ls.length * 7 + 3); ls.push(l); soma += l; }
+      const esc = 4.4 / soma, off = hash(r * 11 + 5) * 4.4; // fecha a fiada em 4,4 m (a textura repete sem costura)
+      let x = off;
+      ls.forEach((l0, k) => {
+        const l = l0 * esc, hb = hash(r * 97 + k * 13 + 1), tom = TONS[Math.floor(hb * TONS.length)], f = 0.97 + 0.18 * hash(r * 7 + k * 31);
+        for (const dx of [-4.4, 0]) { // a parte que passa da borda volta pelo outro lado
+          const x0 = (x + dx) * PXU, x1 = (x + l + dx) * PXU, y0 = r * 64, y1 = y0 + 64;
+          if (x1 < 0 || x0 > 512) continue;
+          c.fillStyle = `rgb(${tom[0] * f | 0},${tom[1] * f | 0},${tom[2] * f | 0})`; c.fillRect(x0 + 2, y0 + 2, x1 - x0 - 4, 60);
+          c.fillStyle = 'rgba(235,232,224,0.35)'; c.fillRect(x0 + 2, y0 + 2, x1 - x0 - 4, 4); c.fillRect(x0 + 2, y0 + 2, 3, 60);
+          c.fillStyle = 'rgba(30,30,28,0.35)'; c.fillRect(x0 + 2, y1 - 7, x1 - x0 - 4, 5); c.fillRect(x1 - 6, y0 + 2, 4, 60);
+          for (let i = 0; i < 5; i++) { // face rústica: manchas largas e fracas
+            const hx = hash(r * 401 + k * 37 + i * 3), hy = hash(r * 409 + k * 41 + i * 5);
+            c.fillStyle = i % 2 ? 'rgba(255,250,240,0.10)' : 'rgba(20,20,20,0.12)';
+            c.beginPath(); c.ellipse(x0 + 6 + hx * (x1 - x0 - 12), y0 + 8 + hy * 48, 8 + 18 * hx, 5 + 8 * hy, 0, 0, Math.PI * 2); c.fill();
+          }
+        }
+        x += l;
+      });
     }
     // grão do granito em pintas (sem getImageData: ler o canvas trava esperando a GPU, ~20 s no swiftshader)
-    for (let i = 0; i < 2500; i++) { const h = hash(i * 3 + 1); c.fillStyle = h < 0.5 ? 'rgba(40,40,40,0.25)' : 'rgba(235,232,225,0.22)'; c.fillRect(hash(i * 3 + 2) * 256, hash(i * 3 + 3) * 256, 1 + (h * 4 | 0) % 2, 1 + (h * 7 | 0) % 2); }
-    c.fillStyle = 'rgba(40,48,40,0.35)'; c.fillRect(0, 200, 256, 56); // marca d'água e limo embaixo
+    for (let i = 0; i < 9000; i++) { const h = hash(i * 3 + 1); c.fillStyle = h < 0.45 ? 'rgba(25,25,25,0.4)' : h < 0.9 ? 'rgba(240,238,232,0.32)' : 'rgba(150,110,100,0.4)'; c.fillRect(hash(i * 3 + 2) * 512, hash(i * 3 + 3) * 256, 1 + (h * 4 | 0) % 2, 1 + (h * 7 | 0) % 2); }
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
-    const pos = [], uv = [], lajes = [], ferro = [];
-    const quad = (a, b, cc, d, ua, ub, va, vb) => { pos.push(...a, ...b, ...cc, ...a, ...cc, ...d); uv.push(ua, va, ub, va, ub, vb, ua, va, ub, vb, ua, vb); };
+    const pos = [], uv = [], cor = [], lajes = [], ferro = [];
+    // quad com cor por vértice: ka embaixo, kb em cima (1 = a cor da textura; < 1 escurece e esverdeia: limo)
+    const quad = (a, b, cc, d, ua, ub, va, vb, ka = 1, kb = 1) => {
+      pos.push(...a, ...b, ...cc, ...a, ...cc, ...d); uv.push(ua, va, ub, va, ub, vb, ua, va, ub, vb, ua, vb);
+      const L = (k) => [k * (0.85 + 0.15 * k), k, k * (0.8 + 0.2 * k)];
+      for (const k of [ka, ka, kb, ka, kb, kb]) cor.push(...L(k));
+    };
     let acc = 0;
     for (let i = 0; i < BORDA.length - 1; i++) {
       const [ax, az] = BORDA[i], [bx, bz] = BORDA[i + 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
@@ -271,8 +296,10 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
         const topo = (p) => Math.max(altura(p[0] + nx * 2.6, p[1] + nz * 2.6), altura(p[0] + nx * 3.4, p[1] + nz * 3.4));
         const h0 = topo(p0), h1 = topo(p1), y0 = nivelReno - 1.2;
         const x = (p, d) => p[0] - nx * d, z = (p, d) => p[1] - nz * d;
-        // face para o rio, 5 cm para fora da borda
-        quad([x(p0, 0.05), y0, z(p0, 0.05)], [x(p1, 0.05), y0, z(p1, 0.05)], [x(p1, 0.05), h1 + 0.12, z(p1, 0.05)], [x(p0, 0.05), h0 + 0.12, z(p0, 0.05)], (acc + s0) / 4.4, (acc + s1) / 4.4, (y0 - h0) / 2, 0.06);
+        // face para o rio, 5 cm para fora da borda: até 0,5 m acima da água escura de limo, depois o granito limpo (v = y / 2 m)
+        const yl = Math.min(nivelReno + 0.5, Math.min(h0, h1)), V = (y) => y / 2;
+        quad([x(p0, 0.05), y0, z(p0, 0.05)], [x(p1, 0.05), y0, z(p1, 0.05)], [x(p1, 0.05), yl, z(p1, 0.05)], [x(p0, 0.05), yl, z(p0, 0.05)], (acc + s0) / 4.4, (acc + s1) / 4.4, V(y0), V(yl), 0.6, 0.92);
+        quad([x(p0, 0.05), yl, z(p0, 0.05)], [x(p1, 0.05), yl, z(p1, 0.05)], [x(p1, 0.05), h1 + 0.12, z(p1, 0.05)], [x(p0, 0.05), h0 + 0.12, z(p0, 0.05)], (acc + s0) / 4.4, (acc + s1) / 4.4, V(yl), V((h0 + h1) / 2 + 0.12), 0.92, 1);
         // lajes do cais, da borda até 2,8 m para dentro
         lajes.push([x(p0, 0.05), h0 + 0.12, z(p0, 0.05)], [x(p1, 0.05), h1 + 0.12, z(p1, 0.05)], [x(p1, -2.8), h1 + 0.04, z(p1, -2.8)], [x(p0, -2.8), h0 + 0.04, z(p0, -2.8)]);
         // guarda-corpo: montante a cada 1,5 m e corrimão
@@ -283,8 +310,8 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
       }
       acc += L;
     }
-    const gm = new THREE.BufferGeometry(); gm.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gm.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gm.computeVertexNormals();
-    const muro = new THREE.Mesh(gm, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide }));
+    const gm = new THREE.BufferGeometry(); gm.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gm.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gm.setAttribute('color', new THREE.Float32BufferAttribute(cor, 3)); gm.computeVertexNormals();
+    const muro = new THREE.Mesh(gm, new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
     const lp = []; for (let i = 0; i < lajes.length; i += 4) { const [a, b, cc, d] = lajes.slice(i, i + 4); lp.push(...a, ...b, ...cc, ...a, ...cc, ...d); }
     const gl = new THREE.BufferGeometry(); gl.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); gl.computeVertexNormals();
     const laje = new THREE.Mesh(gl, new THREE.MeshStandardMaterial({ color: 0x8e8b85, roughness: 0.8, side: THREE.DoubleSide }));
