@@ -93,11 +93,11 @@ sol.shadow.mapSize.set(4096, 4096);
 sol.shadow.bias = -0.0005;
 sol.shadow.radius = 3;
 // a sombra segue o alvo da câmera (para valer também no cantão): o quadrado dela cresce com a distância (de longe o cantão
-// inteiro, ~3,5 m por texel; de perto ~0,4 m), em degraus de 25% e com o centro preso a uma grade de 1/4 do raio, para
+// inteiro, ~4 m por texel; de perto ~1 m, como antes), em degraus de 25% e com o centro preso a uma grade de 1/4 do raio, para
 // redesenhar o mapa de sombra só quando um degrau muda e a câmera para (sombraSegue, no laço)
 const SOMBRA = { x: NaN, z: NaN, r: 0, pend: null, tMexeu: 0 };
-function sombraPara(tg, d) {
-  const r = 800 * 1.25 ** Math.round(Math.log(THREE.MathUtils.clamp(d * 0.5, 800, 9000) / 800) / Math.log(1.25)), g = r / 4;
+function sombraPara(tg, d) { // de perto, nunca menos que os ~2 km de antes (o recorte inteiro numa vista inclinada)
+  const r = 2000 * 1.25 ** Math.round(Math.log(THREE.MathUtils.clamp(d * 0.5, 2000, 9000) / 2000) / Math.log(1.25)), g = r / 4;
   return { x: Math.round(tg.x / g) * g, z: Math.round(tg.z / g) * g, r };
 }
 function aplicarSombra({ x, z, r }) {
@@ -616,6 +616,7 @@ async function ruasCantao() {
   const rgba = ctx.getImageData(0, 0, W, H).data, um = new Uint8Array(W * H);
   for (let k = 0; k < um.length; k++) um[k] = Math.min(255, (rgba[k * 4] + rgba[k * 4 + 1] + rgba[k * 4 + 2]) * 1.4); // como no recorte
   const tx = new THREE.DataTexture(um, W, H, THREE.RedFormat, THREE.UnsignedByteType);
+  tx.onUpdate = () => { tx.image.data = null; }; // na GPU basta: solta os 10 MB em JS
   tx.unpackAlignment = 1; tx.magFilter = THREE.LinearFilter; tx.minFilter = THREE.LinearMipmapLinearFilter; tx.generateMipmaps = true; tx.anisotropy = 8; tx.needsUpdate = true;
   U_RUAS_C.uRuasC.value.dispose(); U_RUAS_C.uRuasC.value = tx; U_RUAS_C.uAtlas.value.set(X0, Z0, 1 / (W / S * 1000), 1 / (H / S * 1000));
   ESTADO_CANTAO.ruas = qs.length; pedirQuadro();
@@ -737,7 +738,7 @@ async function arvoresCantao() {
 async function carregarBlocoC(b) {
   const buf = await baixaBin(`data/predios/${b.k}.bin`);
   if (String.fromCharCode(...new Uint8Array(buf, 0, 3)) !== 'PB1') throw new Error('não é um bloco de prédios');
-  if (!b.pedido) return; // a câmera já foi embora enquanto baixava
+  if (!b.pedido || blocosC.has(b.k)) return; // a câmera já foi embora enquanto baixava (ou foi e voltou: outro download já pôs a malha)
   const dv = new DataView(buf), ox = dv.getInt32(4, true), oz = dv.getInt32(8, true);
   const { q16: qq, ids16: ids } = sopaDe(decodifica(buf.slice(12), 4, 2), P.length), nV = ids.length;
   const pos = new Float32Array(nV * 3), pid = new Float32Array(nV), base = texAno.image.data;
