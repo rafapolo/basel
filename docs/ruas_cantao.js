@@ -123,8 +123,10 @@ export async function vestirQuadrado(m, qd, pos, idx) {
   if (tex) {
     tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 8; tex.generateMipmaps = true;
     const mat = m.material, U = { uRuaMasc: { value: tex }, uRuaQ: { value: new THREE.Vector2(qd.x0, qd.z0) } };
-    mat.onBeforeCompile = (s) => { Object.assign(s.uniforms, U); s.vertexShader = VERT(s.vertexShader); s.fragmentShader = FRAG(s.fragmentShader); };
-    mat.customProgramCacheKey = () => 'ruas-cantao';
+    // encadeia o que já houver no material (sombra em cascata, neve), como ceu.js e cidade.js fazem
+    const antes = mat.onBeforeCompile, chave = mat.customProgramCacheKey();
+    mat.onBeforeCompile = function (s, r) { antes.call(this, s, r); Object.assign(s.uniforms, U); s.vertexShader = VERT(s.vertexShader); s.fragmentShader = FRAG(s.fragmentShader); };
+    mat.customProgramCacheKey = () => `ruas-cantao|${chave}`;
     mat.needsUpdate = true; soltos.push(tex);
   }
   if (buf) {
