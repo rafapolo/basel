@@ -48,6 +48,9 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) 
   const P = meta.predios, nTris = meta.n_tris, nVert = nTris * 3;
   let fa = new Float32Array(nVert * 4), fb = new Float32Array(nVert * 4); // soltos depois de virar atributo (83 MB)
   const muro = (p) => !p.egid && p.ano == null;
+  // terraços da Pfalz e do Rheinsprung (Street View, 2026-12-06): muro de arenito avermelhado (material 4), não o cinza
+  const TERRACOS = [[200, 118, 278, 198], [-62, -146, 42, -22]]; // [x0, z0, x1, z1]
+  const terraco = (x, z) => TERRACOS.some(([x0, z0, x1, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
   const velho = (p) => (p.ano ?? 2000) < 1950 ? 1 : 0;
   // época (fb.y = material + 10·época): 0 desde 1990, 1 1950–1989, 2 1900–1949, 3 antes de 1900, 4 antes de 1900 na cidade velha
   const epoca = (p, x, z) => {
@@ -201,7 +204,7 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) 
     // Münster é o caso clássico), não prédio: pedra de cantaria e nenhuma janela, porta ou vitrine (material 3)
     const um = (g.umin + g.umax) / 2, mx = g.tx * um + g.nhx * g.dh, mz = g.tz * um + g.nhz * g.dh; // meio da parede no chão
     g.ep = muro(p) ? 0 : epoca(p, mx, mz);
-    g.mat = (muro(p) ? 3 : (p.mat ?? 0)) + 10 * g.ep;
+    g.mat = (muro(p) ? (terraco(mx, mz) ? 4 : 3) : (p.mat ?? 0)) + 10 * g.ep;
     // vitrine contínua no térreo (loja 3): só na parede que desce até a rua e está virada para ela, não nos pátios e fundos.
     // Uso de comércio (OSM/GWR) basta uma rua ou viela à frente; nas ruas comerciais, qualquer prédio de uso misto;
     // nas principais e de bonde, parte dos prédios de apartamentos com 3 andares ou mais
@@ -482,9 +485,9 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           float rowB = floor(v / 0.55); float bu = u / 1.3 + 0.5 * mod(rowB, 2.0) + wseed * 5.0;
           float jx = smoothstep(0.0, 0.04, fract(bu)) * smoothstep(1.0, 0.96, fract(bu)), jy = smoothstep(0.0, 0.07, fract(v / 0.55));
           float f = 1.0 - smoothstep(0.12, 0.45, lw / 0.55);
-          vec3 pedra = vec3(0.58, 0.52, 0.46) * (0.82 + 0.3 * fh21(vec2(floor(bu), rowB) + vPred * 23.0));
+          vec3 pedra = (mat > 3.5 ? vec3(0.62, 0.42, 0.36) : vec3(0.58, 0.52, 0.46)) * (0.82 + 0.3 * fh21(vec2(floor(bu), rowB) + vPred * 23.0));
           pedra *= 1.0 - 0.18 * smoothstep(0.55, 0.9, fhn(vec2(u * 0.15, v * 0.5) + wseed * 9.0)); // escorrido de umidade
-          parede = mix(vec3(0.55, 0.50, 0.45), pedra * mix(0.62, 1.0, jx * jy), f);
+          parede = mix(mat > 3.5 ? vec3(0.56, 0.40, 0.35) : vec3(0.55, 0.50, 0.45), pedra * mix(0.62, 1.0, jx * jy), f);
           fachH = mix(0.0, jx * jy, f); fachBump = 0.45;
         } else if (mat > 1.5) {
           float pj = smoothstep(0.0, 0.025, fract(u / 2.4)) * smoothstep(0.0, 0.025, fract(v / 3.1));
