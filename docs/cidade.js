@@ -502,6 +502,36 @@ const OCULTOS = MARC.esconde(geo);
 // câmera troca o LOD2 com fachadas (o grosso dos triângulos e do custo de sombra) pela caixa do prédio (caixas.bin,
 // script/caixas.py): a planta extrudada até o telhado, nas mesmas cores de colorir(). Perto, o detalhe volta
 const LONGE_DET = 1500; // m até a borda do bloco; a névoa (ceu.js) começa por volta daí
+// janelas acesas nas caixas (2026-12-06): a caixa não tem os atributos das fachadas (fa/fb), e à noite a cidade de longe e
+// os prédios do cantão ainda em caixa ficavam sem nenhuma luz (a luz das janelas só existia em fachadas.js, no LOD2 de
+// perto: afastando a câmera, cada bloco que virava caixa apagava). Aqui uma grade de janelas em coordenadas do mundo, só nas
+// paredes (normal da face pelas derivadas, como no relevo das fachadas), ~2,8 m por coluna e 3,1 m por andar, acesas em
+// 28% (menos que os 45% de fachadas.js: lá venezianas, persianas e paredes cegas já apagam parte; com 45% a cidade de longe
+// brilhava mais que a de perto), na cor e força das casas de fachadas.js (GLSL_NOITE), com os mesmos uNoite e uApagao
+function luzesDaCaixa(s) {
+  s.uniforms.uNoite = U.uNoite; s.uniforms.uApagao = U.uApagao;
+  s.vertexShader = s.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vMundoC;')
+    .replace('#include <project_vertex>', 'vMundoC = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>');
+  s.fragmentShader = s.fragmentShader
+    .replace('#include <common>', `#include <common>
+varying vec3 vMundoC; uniform float uNoite; uniform float uApagao;
+float hCaixa(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  if (uNoite > 0.01) {
+    vec3 nC = normalize(cross(dFdx(vMundoC), dFdy(vMundoC)));
+    if (abs(nC.y) < 0.3) {
+      vec2 nh = normalize(nC.xz), tg = vec2(-nh.y, nh.x);
+      float u = dot(vMundoC.xz, tg) / 2.8, v = vMundoC.y / 3.1;
+      vec2 f = fract(vec2(u, v)), cel = floor(vec2(u, v));
+      // a parede (distância da face à origem, arredondada) entra no sorteio: paredes paralelas não repetem o mesmo padrão
+      float parede = floor(dot(vMundoC.xz, nh) * 0.5 + 0.5);
+      float jan = step(0.28, f.x) * step(f.x, 0.72) * step(0.3, f.y) * step(f.y, 0.78);
+      float acesa = step(0.72, hCaixa(cel + vec2(parede * 7.13, parede * 3.71)));
+      totalEmissiveRadiance += vec3(1.0, 0.72, 0.38) * 1.5 * jan * acesa * uNoite * (1.0 - uApagao);
+    }
+  }`);
+}
 const caixasPorBloco = [], caixasSemMalha = [], caixaDoBloco = new Map(), caixasDoBlocoK = new Map(); // caixasSemMalha: plantas dos prédios sem malha fina (?blocos=1), para o jogo
 {
   const blocoDe = new Int32Array(P.length).fill(-1);
@@ -536,6 +566,7 @@ const caixasPorBloco = [], caixasSemMalha = [], caixaDoBloco = new Map(), caixas
       for (const [a0, a1, a2] of THREE.ShapeUtils.triangulateShape(v2, [])) B.idx.push(i0 + a0, i0 + a2, i0 + a1, i0 + a0, i0 + a1, i0 + a2);
     }
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    mat.onBeforeCompile = luzesDaCaixa; // à noite, janelas acesas também nas caixas (de longe e no cantão)
     for (const [k, B] of porFora) { // sempre à vista (até o bloco detalhado chegar)
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setIndex(B.idx); g.computeBoundingSphere();
