@@ -113,7 +113,7 @@ aplicarSombra(sombraPara({ x: CX, z: CZ }, 4400));
 barra(0.6);
 const CH = await criarChao(THREE, { meta, ruas, orto: { chao() {} }, nivelReno: NIVEL_RENO, binTerreno, fora: FRONTEIRA?.fora });
 const altura = CH.altura;
-let MAT_AGUA = null;
+let MAT_AGUA = null, U_RUAS = null;
 const COR_CHAO = new THREE.Color('#e6e2d8'), COR_AGUA = new THREE.Color('#86b4d3'), COR_RUA = new THREE.Color('#fbfaf6');
 {
   const g = CH.malha.geometry, pos = g.attributes.position.array, cor = g.attributes.color.array;
@@ -140,6 +140,7 @@ const COR_CHAO = new THREE.Color('#e6e2d8'), COR_AGUA = new THREE.Color('#86b4d3
   CH.malha.traverse((m) => { if (m.isMesh) { m.material = mat; m.receiveShadow = true; } });
   cena.add(CH.malha);
   window.ruasMaquete = (on) => { U.uRuasOn.value = on ? 1 : 0; };
+  U_RUAS = U;
 }
 // o Reno: o contorno do OSM (reno.json) em azul chapado, rente ao nível do relevo que já é água
 {
@@ -579,6 +580,44 @@ canvas.addEventListener('pointerup', (e) => {
 // compacta com x e z relativos à origem do bloco). Os prédios usam o mesmo material do recorte: cor por classe, isolar
 // uma classe e a linha do tempo valem para eles sem nada a mais
 const MAT_CHAO_CANTAO = new THREE.MeshLambertMaterial({ vertexColors: true });
+// as ruas do cantão (cantao/r_<k>.webp, script/ruas_cantao.py: máscaras de 2048 px por quadrado de 1 km, asfalto, calçada e
+// bonde em R, G e B) num atlas só de 320 px por km (~3 m por pixel) e um canal (cobertura), pintadas no chão de 30 m na cor
+// das ruas do recorte; a chave das ruas e o modo escuro valem igual (os mesmos uniforms)
+const U_RUAS_C = { uRuasC: { value: new THREE.DataTexture(new Uint8Array(4), 1, 1) }, uAtlas: { value: new THREE.Vector4(0, 0, 1, 1) } };
+U_RUAS_C.uRuasC.value.needsUpdate = true;
+MAT_CHAO_CANTAO.onBeforeCompile = (s) => {
+  Object.assign(s.uniforms, U_RUAS_C, { uRuasOn: U_RUAS.uRuasOn, uRua: U_RUAS.uRua, uNivel: U_RUAS.uNivel });
+  s.vertexShader = s.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vP;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvP = position;');
+  s.fragmentShader = s.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vP; uniform sampler2D uRuasC; uniform vec4 uAtlas; uniform float uRuasOn; uniform vec3 uRua; uniform float uNivel;')
+    .replace('#include <color_fragment>', `#include <color_fragment>
+  vec2 uvA = (vP.xz - uAtlas.xy) * uAtlas.zw;
+  if (uRuasOn > 0.5 && vP.y > uNivel && all(greaterThan(uvA, vec2(0.0))) && all(lessThan(uvA, vec2(1.0))))
+    diffuseColor.rgb = mix(diffuseColor.rgb, uRua, texture2D(uRuasC, uvA).r);`);
+};
+async function ruasCantao() {
+  const [ind, ter] = await Promise.all(['data/cantao/ruas.json', 'data/cantao/terreno.json'].map((u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
+  if (!ind || !ter) return;
+  const org = new Map(ter.quadrados.map((q) => [q.k, q])), qs = ind.quadrados.map((q) => org.get(q.k)).filter(Boolean);
+  if (!qs.length) return;
+  const S = 320, X0 = Math.min(...qs.map((q) => q.x0)), Z0 = Math.min(...qs.map((q) => q.z0));
+  const W = (Math.max(...qs.map((q) => q.x0)) + 1000 - X0) / 1000 * S, H = (Math.max(...qs.map((q) => q.z0)) + 1000 - Z0) / 1000 * S;
+  const cv = new OffscreenCanvas(W, H), ctx = cv.getContext('2d');
+  // uma máscara de cada vez, já reduzida na decodificação (54 × 2048² inteiras dariam ~850 MB)
+  for (let i = 0; i < qs.length; i += 4) await Promise.all(qs.slice(i, i + 4).map(async (q) => {
+    const blob = await fetch(`data/cantao/r_${q.k}.webp`).then((r) => (r.ok ? r.blob() : null)).catch(() => null); if (!blob) return;
+    const bm = await createImageBitmap(blob, { resizeWidth: S, resizeHeight: S, resizeQuality: 'high' });
+    ctx.drawImage(bm, Math.round((q.x0 - X0) / 1000 * S), Math.round((q.z0 - Z0) / 1000 * S)); bm.close();
+  }));
+  const rgba = ctx.getImageData(0, 0, W, H).data, um = new Uint8Array(W * H);
+  for (let k = 0; k < um.length; k++) um[k] = Math.min(255, (rgba[k * 4] + rgba[k * 4 + 1] + rgba[k * 4 + 2]) * 1.4); // como no recorte
+  const tx = new THREE.DataTexture(um, W, H, THREE.RedFormat, THREE.UnsignedByteType);
+  tx.unpackAlignment = 1; tx.magFilter = THREE.LinearFilter; tx.minFilter = THREE.LinearMipmapLinearFilter; tx.generateMipmaps = true; tx.anisotropy = 8; tx.needsUpdate = true;
+  U_RUAS_C.uRuasC.value.dispose(); U_RUAS_C.uRuasC.value = tx; U_RUAS_C.uAtlas.value.set(X0, Z0, 1 / (W / S * 1000), 1 / (H / S * 1000));
+  ESTADO_CANTAO.ruas = qs.length; pedirQuadro();
+}
 const ESTADO_CANTAO = { chao: false, predios: 0, blocos: 0, carregados: 0, caixas: 0, trisCaixas: 0, trisDetalhe: 0, soltos: 0 };
 let BLOCOS_C = null; const blocosC = new Map(); let baixandoC = 0, tBlocosC = 0;
 async function carregarCantao() {
@@ -617,6 +656,7 @@ async function carregarCantao() {
     }
     ESTADO_CANTAO.chao = true;
     arvoresCantao().catch((e) => console.warn('árvores do cantão', e));
+    ruasCantao().catch((e) => console.warn('ruas do cantão', e));
   }
   if (!attr || !idxC || attr.base !== P.length) return; // atributos de outra versão de predios.json: os ids não batem
   for (const a of attr.predios) { texAno.image.data[P.length * 4] = a.ano || 0; P.push(a); } // o ano de cada um na textura da linha do tempo
