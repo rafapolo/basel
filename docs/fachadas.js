@@ -191,6 +191,9 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) 
       for (const f of [0.15, 0.5, 0.85]) { const uu = g.umin + f * len; mn = Math.min(mn, altura(g.tx * uu + g.nhx * (g.dh + 1), g.tz * uu + g.nhz * (g.dh + 1))); }
       if (Number.isFinite(mn)) y0 = Math.max(g.ymin, Math.min(mn, eave - 2.5));
     }
+    // muro: fiadas contadas da cota 0, não do pé de cada pedaço; o muro do Rheinsprung e da Pfalz vem em dezenas de facetas
+    // e cada uma começava as fiadas e o parapeito na sua altura (blocos em zigue-zague, faixas de arenito no meio do muro)
+    if (muro(P[g.id])) y0 = 0;
     g.y0 = y0;
     const hW = Math.max(1, eave - y0);
     const p = P[g.id];
@@ -199,12 +202,13 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) 
     if (!p.andFoto && hW / nF < 2.5) nF = Math.max(1, Math.round(hW / 2.9)); // andares lidos de foto valem como estão
     if (!p.andFoto && hW / nF > 4.6) nF = Math.max(1, Math.round(hW / 4.0));
     g.len = len; g.hW = hW; g.nF = nF;
-    g.seed = hash(g.id * 977 + Math.round(g.umin * 3) + Math.round(g.ymin));
+    g.seed = muro(p) ? hash(g.id * 977) : hash(g.id * 977 + Math.round(g.umin * 3) + Math.round(g.ymin));
     // sem registro no GWR (sem EGID nem ano): muro, cais ou terraço do swissBUILDINGS3D (o muro da Pfalz sob o
     // Münster é o caso clássico), não prédio: pedra de cantaria e nenhuma janela, porta ou vitrine (material 3)
     const um = (g.umin + g.umax) / 2, mx = g.tx * um + g.nhx * g.dh, mz = g.tz * um + g.nhz * g.dh; // meio da parede no chão
     g.ep = muro(p) ? 0 : epoca(p, mx, mz);
-    g.mat = (muro(p) ? (terraco(mx, mz) ? 4 : 3) : (p.mat ?? 0)) + 10 * g.ep;
+    // parapeito de arenito (material 4) só nas facetas que chegam ao topo do muro (o plano de cima mais alto do sólido)
+    g.mat = (muro(p) ? (terraco(mx, mz) && eave > bTopo[g.id] - 0.6 ? 4 : 3) : (p.mat ?? 0)) + 10 * g.ep;
     // vitrine contínua no térreo (loja 3): só na parede que desce até a rua e está virada para ela, não nos pátios e fundos.
     // Uso de comércio (OSM/GWR) basta uma rua ou viela à frente; nas ruas comerciais, qualquer prédio de uso misto;
     // nas principais e de bonde, parte dos prédios de apartamentos com 3 andares ou mais
