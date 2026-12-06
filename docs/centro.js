@@ -206,15 +206,25 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
   if (D.messe?.length) {
     // faixas horizontais onduladas que se cruzam (como na foto do Commons «Basel - Messe Basel-City Lounge»): canvas
     // repetido, u ao longo da parede e v na altura, em metros
-    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; const c = cv.getContext('2d');
-    c.fillStyle = '#34383c'; c.fillRect(0, 0, 256, 256);
-    for (let f = 0; f < 4; f++) for (const fase of [0, Math.PI]) {
-      const y0 = f * 64 + 32;
-      const g = c.createLinearGradient(0, y0 - 30, 0, y0 + 30); g.addColorStop(0, '#a7aeb3'); g.addColorStop(0.5, '#e6e9eb'); g.addColorStop(1, '#949a9f');
-      c.fillStyle = g; c.beginPath();
-      for (let x = 0; x <= 256; x += 4) c.lineTo(x, y0 - 17 + 12 * Math.sin((x / 256) * Math.PI * 4 + fase));
-      for (let x = 256; x >= 0; x -= 4) c.lineTo(x, y0 + 17 + 12 * Math.sin((x / 256) * Math.PI * 4 + fase));
-      c.closePath(); c.fill();
+    // refeito com «Basel-Messe-02-2026-gje.jpg» e «Tram rolls in front of Messe Basel.jpg»: fitas de alumínio claro em
+    // fiadas de 0,5 m, cada fita torcida deixa aberturas em amêndoa (escuras) desencontradas de uma fiada para a outra;
+    // a abertura cresce e diminui em ondas largas, como na fachada. 512 px = 3,2 × 3,0 m
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512; const c = cv.getContext('2d');
+    c.fillStyle = '#c9ced1'; c.fillRect(0, 0, 512, 512);
+    const FI = 6, LA = 2, ah = 512 / FI, aw = 512 / LA; // fiadas e amêndoas por fiada
+    for (let f = 0; f < FI; f++) {
+      const y0 = f * ah;
+      const g = c.createLinearGradient(0, y0, 0, y0 + ah); g.addColorStop(0, '#eef0f1'); g.addColorStop(0.55, '#c4c9cc'); g.addColorStop(1, '#9ea4a8');
+      c.fillStyle = g; c.fillRect(0, y0, 512, ah);
+      for (let k = -1; k <= LA; k++) {
+        const cx = (k + 0.5 + (f % 2) * 0.5) * aw, cy = y0 + ah * 0.55;
+        const abre = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin((f / FI) * Math.PI * 2 + k * 1.3)); // 0,25–1: abertura da amêndoa
+        const hw = aw * 0.47, hh = ah * 0.42 * abre;
+        c.beginPath(); c.moveTo(cx - hw, cy); c.quadraticCurveTo(cx, cy - 2 * hh, cx + hw, cy); c.quadraticCurveTo(cx, cy + 2 * hh, cx - hw, cy); c.closePath();
+        c.fillStyle = '#23272a'; c.fill();
+        c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx - hw, cy); c.quadraticCurveTo(cx, cy + 2 * hh, cx + hw, cy); c.stroke(); // borda de baixo da fita, no sol
+      }
+      c.fillStyle = 'rgba(40,44,48,0.35)'; c.fillRect(0, y0 + ah - 2, 512, 2); // junta entre fiadas
     }
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
     const p = new Float32Array(D.messe), uv = new Float32Array((p.length / 3) * 2), a = new THREE.Vector3(), b = new THREE.Vector3(), cc = new THREE.Vector3();
@@ -224,7 +234,7 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
       for (let k = 0; k < 3; k++) { const x = p[t * 9 + k * 3], y = p[t * 9 + k * 3 + 1], z = p[t * 9 + k * 3 + 2]; uv[(t * 3 + k) * 2] = ((x * tx + z * tz) / L) / 3.2; uv[(t * 3 + k) * 2 + 1] = y / 3.0; }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.38, metalness: 0.7, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.42, metalness: 0.35, side: THREE.DoubleSide }));
     m.name = 'messe-pele'; m.castShadow = false; m.receiveShadow = !leve; grupo.add(m);
     estat.messe = p.length / 9;
   }
