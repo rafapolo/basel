@@ -93,6 +93,48 @@ function sbb(g, leve, ceu) {
   }
   const acerta = (st) => { const h = st.hora ?? 12; for (const [a, b] of ponteiros) { a.rotation.z = -((h % 12) / 12) * Math.PI * 2; b.rotation.z = -(h % 1) * Math.PI * 2; } };
   if (ceu) { acerta(ceu.estado()); ceu.aoMudar(acerta); }
+  sbbCupulas(g, leve, n, u, rotY);
+}
+
+// SBB, 2026-12-06 (fotos do Commons «Basel SBB Exterior.jpg», «Empfangsgebäude Basel SBB und Tramstation (2023).jpg»):
+// - cúpulas bulbosas de cobre verde sobre as duas torres, com lanterninha e mastro. O sólido do swissBUILDINGS3D tem o
+//   corpo da torre até 50,9 m e uma tampa de ~4,3 m de raio até 58,1 m (medido com raios verticais); a cúpula a cobre.
+// - a marquise de vidro e ferro que corre na frente do térreo inteiro, a ~5,4 m da praça (34,3 m), com consoles de ferro
+//   verde a cada ~3,6 m; nas torres (que saem 1,2 m da fachada) ela anda junto
+function sbbCupulas(g, leve, n, u, rotY) {
+  const COBRE = new THREE.MeshStandardMaterial({ color: 0x7fae96, roughness: 0.55, metalness: 0.25 });
+  const FERRO = new THREE.MeshStandardMaterial({ color: 0x4f6f5c, roughness: 0.5, metalness: 0.4 });
+  const perfil = [[0, 50.6], [4.75, 50.6], [4.75, 51.3], [4.45, 51.5], [4.55, 52.6], [4.62, 53.6], [4.4, 54.7], [3.85, 55.8], [2.95, 56.8], [1.8, 57.6], [0.95, 58.1], [0.62, 58.35], [0.62, 59.6], [0.85, 59.75], [0, 60.5]]
+    .map(([r, y]) => new THREE.Vector2(r, y - 50.6));
+  const cupula = new THREE.LatheGeometry(perfil, 20);
+  const pecas = [];
+  for (const [x, z] of [[12.3, 1174.9], [48.1, 1195.3]]) {
+    pecas.push(cupula.clone().translate(x, 50.6, z));
+    pecas.push(new THREE.CylinderGeometry(0.05, 0.07, 3.2, 5).translate(x, 62.0, z)); // mastro
+    pecas.push(new THREE.SphereGeometry(0.16, 8, 6).translate(x, 60.6, z));
+  }
+  const m = new THREE.Mesh(mergeGeometries(pecas.map((p) => (p.index ? p.toNonIndexed() : p)).map((p) => { p.deleteAttribute('uv'); return p; })), COBRE);
+  m.castShadow = !leve; m.receiveShadow = true; g.add(m);
+  // marquise: telhado de vidro levemente inclinado para fora, perfil de ferro na borda e consoles em mão-francesa
+  const Y0 = 34.3, H = 5.4, F = [31.25, 1182.75];
+  const trechos = [[-27, -15.6, 1.2], [-15.6, 15.6, 0], [15.6, 27, 1.2]]; // [s0, s1, quanto sai da fachada]
+  const vidro = [], ferro = [];
+  for (const [s0, s1, sai] of trechos) {
+    const L = s1 - s0, sm = (s0 + s1) / 2, cx = F[0] + u.x * sm + n.x * (sai + 1.35), cz = F[1] + u.y * sm + n.y * (sai + 1.35);
+    vidro.push(new THREE.BoxGeometry(L, 0.04, 2.7).rotateX(0.07).rotateY(Math.PI - rotY).translate(cx, Y0 + H, cz));
+    const bx = F[0] + u.x * sm + n.x * (sai + 2.7), bz = F[1] + u.y * sm + n.y * (sai + 2.7);
+    ferro.push(new THREE.BoxGeometry(L, 0.32, 0.08).rotateY(Math.PI - rotY).translate(bx, Y0 + H - 0.12, bz));
+    ferro.push(new THREE.BoxGeometry(L, 0.1, 0.12).rotateY(Math.PI - rotY).translate(F[0] + u.x * sm + n.x * (sai + 0.05), Y0 + H + 0.1, F[1] + u.y * sm + n.y * (sai + 0.05)));
+    for (let s = s0 + 0.4; s <= s1 - 0.3; s += L / Math.max(1, Math.round(L / 3.6))) {
+      const px = F[0] + u.x * s, pz = F[1] + u.y * s;
+      // console: viga sob o vidro e a escora diagonal até a parede
+      ferro.push(new THREE.BoxGeometry(0.08, 0.14, 2.7).rotateX(0.07).rotateY(Math.PI - rotY).translate(px + n.x * (sai + 1.35), Y0 + H - 0.1, pz + n.y * (sai + 1.35)));
+      ferro.push(new THREE.BoxGeometry(0.07, 0.07, 2.2).rotateX(-0.62).rotateY(Math.PI - rotY).translate(px + n.x * (sai + 0.85), Y0 + H - 0.75, pz + n.y * (sai + 0.85)));
+    }
+  }
+  const mv = new THREE.Mesh(mergeGeometries(vidro), new THREE.MeshStandardMaterial({ color: 0x8fa9a4, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.45, side: THREE.DoubleSide }));
+  const mf = new THREE.Mesh(mergeGeometries(ferro), FERRO);
+  mv.castShadow = !leve; mf.castShadow = !leve; mf.receiveShadow = true; g.add(mv, mf);
 }
 
 export function criarLocais({ cena, altura, ceu, leve = false }) {
