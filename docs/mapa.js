@@ -2,6 +2,8 @@
 // sem foto nem céu, em cores chapadas por um atributo do GWR (ano de construção, andares ou uso), com legenda que isola
 // uma classe, ficha do prédio ao clicar e a câmera no endereço (?cam=lon,lat,zoom,rumo,inclinação, como no mapped.earth).
 // Reaproveita compacta.js (malhas), blocos.js (prédios e chão em blocos descartáveis) e chao.js (relevo e altura do chão).
+// O cantão inteiro (Basel, Riehen e Bettingen) fora do recorte chega depois da abertura: o chão de 30 m (cantao.bin), os
+// atributos (cantao/predios.json) e os prédios em blocos de 300 m (predios/c_*.bin), baixados perto da câmera primeiro.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { decodifica, baixaBin } from './compacta.js';
@@ -10,6 +12,7 @@ import { criarChao } from './chao.js';
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
+const CANTAO = q.get('cantao') !== '0'; // ?cantao=0: só o recorte detalhado
 const barra = (f) => { const b = document.querySelector('#carregando .barra'); if (b) { b.firstElementChild.style.transform = `scaleX(${f})`; b.setAttribute('aria-valuenow', Math.round(f * 100)); } };
 
 barra(0.05);
@@ -60,7 +63,7 @@ canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); addEven
 const FUNDO = new THREE.Color('#f1efea');
 const cena = new THREE.Scene();
 cena.background = FUNDO;
-cena.fog = new THREE.Fog(FUNDO, 6000, 14000); // só apaga a borda do relevo, bem longe
+cena.fog = new THREE.Fog(FUNDO, 6000, 14000); // só apaga a borda do relevo, bem longe (cresce com a distância, no laço)
 
 // fov de 36,87° (o do MapLibre/Mapbox): com ele o zoom do ?cam vale o mesmo que lá
 const FOV = 2 * THREE.MathUtils.radToDeg(Math.atan(1 / 3));
@@ -71,7 +74,7 @@ controls.dampingFactor = 0.1;
 controls.screenSpacePanning = false;
 controls.zoomToCursor = true;
 controls.minDistance = 40;
-controls.maxDistance = 14000;
+controls.maxDistance = 22000; // o cantão inteiro cabe na tela
 controls.maxPolarAngle = THREE.MathUtils.degToRad(80);
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }; // como num mapa (e na cidade)
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
@@ -140,33 +143,34 @@ const COR_CHAO = new THREE.Color('#e6e2d8'), COR_AGUA = new THREE.Color('#86b4d3
 
 // ---------- prédios (mesma decodificação de cidade.js) ----------
 barra(0.72);
-const nVert = meta.n_tris * 3;
-const ids16 = new Uint16Array(nVert);
-let q16 = new Int16Array(nVert * 3);
-{
-  const { cols: [cx, cy, cz, cid], idx } = decodifica(bin, 4, 2);
-  bin = null;
-  // sólidos do avesso (z = −norte espelha o LV95) e abertos: desvira pelo volume e confere pelo telhado, como em cidade.js
-  const vol = new Float64Array(P.length);
+// sólidos do avesso (z = −norte espelha o LV95) e abertos: desvira pelo volume e confere pelo telhado, como em cidade.js.
+// nId: ids possíveis (os do cantão continuam a lista do recorte)
+function sopaDe({ cols: [cx, cy, cz, cid], idx }, nId) {
+  const nV = idx.length, ids16 = new Uint16Array(nV), q16 = new Int16Array(nV * 3);
+  const vol = new Float64Array(nId);
   for (let t = 0; t < idx.length; t += 3) {
     const a = idx[t], b = idx[t + 1], c = idx[t + 2];
     vol[cid[a]] += cx[a] * (cy[b] * cz[c] - cz[b] * cy[c]) - cy[a] * (cx[b] * cz[c] - cz[b] * cx[c]) + cz[a] * (cx[b] * cy[c] - cy[b] * cx[c]);
   }
-  const y0 = new Int32Array(P.length).fill(1 << 30), y1 = new Int32Array(P.length).fill(-(1 << 30)), topo = new Float64Array(P.length);
+  const y0 = new Int32Array(nId).fill(1 << 30), y1 = new Int32Array(nId).fill(-(1 << 30)), topo = new Float64Array(nId);
   for (let v = 0; v < idx.length; v++) { const k = idx[v], id = cid[k]; if (cy[k] < y0[id]) y0[id] = cy[k]; if (cy[k] > y1[id]) y1[id] = cy[k]; }
   for (let t = 0; t < idx.length; t += 3) {
     const a = idx[t], b = idx[t + 1], c = idx[t + 2], id = cid[a];
     if ((cy[a] + cy[b] + cy[c]) / 3 < y0[id] + 0.66 * (y1[id] - y0[id])) continue;
     topo[id] += (cz[b] - cz[a]) * (cx[c] - cx[a]) - (cx[b] - cx[a]) * (cz[c] - cz[a]);
   }
-  const gira = new Uint8Array(P.length);
-  for (let i = 0; i < P.length; i++) { const g = vol[i] < 0, tt = g ? -topo[i] : topo[i]; gira[i] = tt < -1024 ? !g : g; }
-  for (let v = 0; v < nVert; v++) {
+  const gira = new Uint8Array(nId);
+  for (let i = 0; i < nId; i++) { const g = vol[i] < 0, tt = g ? -topo[i] : topo[i]; gira[i] = tt < -1024 ? !g : g; }
+  for (let v = 0; v < nV; v++) {
     const r = v % 3, k0 = idx[v - r];
     const k = gira[cid[k0]] && r ? idx[v - r + 3 - r] : idx[v];
     q16[v * 3] = cx[k]; q16[v * 3 + 1] = cy[k]; q16[v * 3 + 2] = cz[k]; ids16[v] = cid[k];
   }
+  return { q16, ids16 };
 }
+const nVert = meta.n_tris * 3;
+let { q16, ids16 } = sopaDe(decodifica(bin, 4, 2), P.length);
+bin = null;
 const CENTRO = new Float32Array(P.length * 3); // centro de cada prédio (x, topo, z): para a câmera e os testes
 const BLOCOS = (() => {
   const sx = new Float64Array(P.length), sz = new Float64Array(P.length), sn = new Uint32Array(P.length);
@@ -187,8 +191,9 @@ const geo = new THREE.BufferGeometry();
 geo.setAttribute('position', new THREE.BufferAttribute(posicoes, 3));
 geo.setAttribute('pid', new THREE.BufferAttribute(aPid, 1));
 
-// cor de cada prédio numa textura (um texel por prédio): trocar o atributo reescreve 12 mil texels, não 3 milhões de vértices
-const TW = 128, TH = Math.ceil(P.length / TW);
+// cor de cada prédio numa textura (um texel por prédio): trocar o atributo reescreve 12 mil texels, não 3 milhões de vértices.
+// 256 × 256 = todos os ids de 16 bits: os 17 mil prédios do cantão, que chegam depois, cabem sem trocar a textura
+const TW = 256, TH = 256;
 const texCor = new THREE.DataTexture(new Uint8Array(TW * TH * 4), TW, TH, THREE.RGBAFormat);
 texCor.colorSpace = THREE.SRGBColorSpace; texCor.magFilter = texCor.minFilter = THREE.NearestFilter; texCor.generateMipmaps = false;
 // ano e base de cada prédio (R: ano de construção, 0 sem registro; G: cota da base), para a linha do tempo: o prédio
@@ -306,12 +311,15 @@ const ATRIB = {
     return { classes, classe: (p) => { const g = p.cls && USO[p.cls]?.[2]; const i = G.findIndex(([k]) => k === g); return i < 0 ? (p.cls ? G.length - 1 : G.length) : i; } };
   })(),
 };
-for (const a of Object.values(ATRIB)) {
-  a.idx = Uint8Array.from(P, (p) => a.classe(p));
-  a.n = new Uint32Array(a.classes.length);
-  for (const i of a.idx) a.n[i]++;
-  for (const c of a.classes) c.rgb = new THREE.Color(c.cor);
+function indexar() { // classe de cada prédio em cada atributo (de novo quando o cantão chega)
+  for (const a of Object.values(ATRIB)) {
+    a.idx = Uint8Array.from(P, (p) => a.classe(p));
+    a.n = new Uint32Array(a.classes.length);
+    for (const i of a.idx) a.n[i]++;
+    for (const c of a.classes) c.rgb ??= new THREE.Color(c.cor);
+  }
 }
+indexar();
 const CINZA_ISOLADO = new THREE.Color('#e4e1da');
 let atual = ATRIB[q.get('cor')] ? q.get('cor') : 'ano', isolada = -1;
 function pintar() {
@@ -370,7 +378,7 @@ function marcos() { // rótulos em cima ou embaixo da régua, onde couberem (lar
   }).join('');
 }
 marcos(); addEventListener('resize', marcos);
-const ANOS_P = Float32Array.from(P, (p) => p.ano || ANO_FIM);
+let ANOS_P = Float32Array.from(P, (p) => p.ano || ANO_FIM);
 let anoAtual = ANO_FIM, tocando = false, tAnt = 0, contaT = 0;
 const DUR = 32; // segundos para atravessar a régua inteira
 function porAno(a, { slider = true } = {}) {
@@ -479,8 +487,9 @@ function camDoLink() {
   if (i >= 0) return { alvo: [CENTRO[i * 3], altura(CENTRO[i * 3], CENTRO[i * 3 + 2]), CENTRO[i * 3 + 2]], dist: 900, rumo: -12, incl: 55 };
   return null;
 }
-// vista inicial: de sul, a cidade velha na frente, o Reno e Kleinbasel atrás, a Messe e o porto ao fundo
-const VISTA0 = { alvo: [200, 0, 60], dist: 4700, rumo: -12, incl: 50 }; // um pouco a leste: a legenda fica à direita
+// vista inicial: o cantão inteiro de sul, a cidade velha na frente, Kleinbasel e Riehen atrás, Bettingen no morro à direita
+// (com ?cantao=0, só o recorte: a cidade velha, o Reno e Kleinbasel, a Messe e o porto ao fundo)
+const VISTA0 = CANTAO ? { alvo: [3700, 0, -300], dist: 14500, rumo: -8, incl: 42 } : { alvo: [200, 0, 60], dist: 4700, rumo: -12, incl: 50 }; // um pouco a leste: a legenda fica à direita
 VISTA0.alvo[1] = altura(VISTA0.alvo[0], VISTA0.alvo[2]);
 porCamera(camDoLink() || VISTA0);
 if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
@@ -538,10 +547,93 @@ canvas.addEventListener('pointerup', (e) => {
   if (!apertou || e.button !== 0 || Math.hypot(e.clientX - apertou[0], e.clientY - apertou[1]) > 5) return;
   const r = canvas.getBoundingClientRect();
   raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-  const hit = raio.intersectObject(predios, true).find((h) => ANOS_P[ids16[h.face.a]] <= anoAtual);
-  if (hit) abrirFicha(ids16[hit.face.a]); else fecharFicha();
+  const pidDe = (h) => h.object.geometry.attributes.pid.getX(h.face.a); // vale para o recorte e para os blocos do cantão
+  const hit = raio.intersectObject(predios, true).find((h) => ANOS_P[pidDe(h)] <= anoAtual);
+  if (hit) abrirFicha(pidDe(hit)); else fecharFicha();
 });
 { const eg = +q.get('predio'); if (eg) { const i = P.findIndex((p) => p.egid === eg); if (i >= 0) abrirFicha(i); } }
+
+// ---------- o cantão fora do recorte (Basel, Riehen e Bettingen): chão de 30 m e prédios em blocos sob demanda ----------
+// script/cantao.py → cantao.bin ('CT1\0', f32 x0, f32 z0, f32 passo, u16 nx, u16 nz, nx·nz × i16 altura em dm; as caixas
+// do OSM que vêm depois não entram aqui); script/predios_cantao.py → cantao/predios.json (atributos, ids a partir de
+// base = o tamanho de predios.json), cantao/blocos.json (índice) e predios/c_<i>_<j>.bin ('PB1\0', i32 ox, i32 oz, malha
+// compacta com x e z relativos à origem do bloco). Os prédios usam o mesmo material do recorte: cor por classe, isolar
+// uma classe e a linha do tempo valem para eles sem nada a mais
+const MAT_CHAO_CANTAO = new THREE.MeshLambertMaterial({ vertexColors: true });
+const ESTADO_CANTAO = { chao: false, predios: 0, blocos: 0, carregados: 0 };
+let BLOCOS_C = null; const blocosC = new Map(); let baixandoC = 0, tBlocosC = 0;
+async function carregarCantao() {
+  const [rc, attr, idxC] = await Promise.all([
+    fetch('data/cantao.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
+    fetch('data/cantao/predios.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch('data/cantao/blocos.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  ]);
+  if (rc) { // chão: uma malha por faixa de 1 km (o frustum descarta o que fica fora), sem as células que o relevo fino cobre
+    const dv = new DataView(rc), x0 = dv.getFloat32(4, true), z0 = dv.getFloat32(8, true), PASSO = dv.getFloat32(12, true), nx = dv.getUint16(16, true), nz = dv.getUint16(18, true);
+    const h = new Int16Array(rc.slice(20, 20 + nx * nz * 2)), Y = (i, j) => h[j * nx + i], faixas = new Map();
+    for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1);
+      if (a === -32768 || b === -32768 || d === -32768 || e === -32768) continue;
+      const xa = x0 + i * PASSO, za = z0 - j * PASSO;
+      if (CH.dentro(xa + PASSO / 2, za - PASSO / 2) || CH.dentro(xa, za) || CH.dentro(xa + PASSO, za - PASSO)) continue;
+      const k = Math.floor(xa / 1000) * 100 + Math.floor(za / 1000); if (!faixas.has(k)) faixas.set(k, { pos: [], cor: [] });
+      const F = faixas.get(k), P4 = [[xa, a / 10, za], [xa + PASSO, b / 10, za], [xa, d / 10, za - PASSO], [xa + PASSO, e / 10, za - PASSO]];
+      for (const v of [0, 1, 2, 1, 3, 2]) { F.pos.push(...P4[v]); const c = P4[v][1] < NIVEL_RENO ? COR_AGUA : COR_CHAO; F.cor.push(c.r, c.g, c.b); } // face para cima
+    }
+    MAT_CHAO_CANTAO.color.setScalar(document.body.classList.contains('escuro') ? 0.17 : 1); // o tema já foi escolhido
+    for (const F of faixas.values()) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(F.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(F.cor, 3)); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, MAT_CHAO_CANTAO); m.name = 'cantão (chão)'; m.receiveShadow = true; m.matrixAutoUpdate = false; cena.add(m);
+    }
+    ESTADO_CANTAO.chao = true;
+  }
+  if (!attr || !idxC || attr.base !== P.length) return; // atributos de outra versão de predios.json: os ids não batem
+  for (const a of attr.predios) { texAno.image.data[P.length * 4] = a.ano || 0; P.push(a); } // o ano de cada um na textura da linha do tempo
+  texAno.needsUpdate = true;
+  ANOS_P = Float32Array.from(P, (p) => p.ano || ANO_FIM);
+  indexar(); pintar(); porAno(anoAtual, { slider: false }); // legenda, contagem e cores com o cantão
+  BLOCOS_C = idxC.blocos.map((b) => ({ ...b, cx: (b.x0 + b.x1) / 2, cz: (b.z0 + b.z1) / 2, r: Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2 }));
+  Object.assign(ESTADO_CANTAO, { predios: attr.predios.length, blocos: BLOCOS_C.length });
+  // ?predio=<EGID> de um prédio do cantão: a ficha abre já (a malha vem com o bloco) e, sem câmera no link, vai até o bloco
+  const eg = +q.get('predio');
+  if (eg && selecionado < 0) {
+    const i = P.findIndex((p) => p.egid === eg), b = i >= 0 && BLOCOS_C.find((x) => x.ids.includes(i));
+    if (i >= 0) abrirFicha(i);
+    if (b && !q.get('cam')) porCamera({ alvo: [b.cx, altura(b.cx, b.cz), b.cz], dist: 900, rumo: -12, incl: 55 });
+  }
+  pedirQuadro();
+}
+async function carregarBlocoC(b) {
+  const buf = await baixaBin(`data/predios/${b.k}.bin`);
+  if (String.fromCharCode(...new Uint8Array(buf, 0, 3)) !== 'PB1') throw new Error('não é um bloco de prédios');
+  const dv = new DataView(buf), ox = dv.getInt32(4, true), oz = dv.getInt32(8, true);
+  const { q16: qq, ids16: ids } = sopaDe(decodifica(buf.slice(12), 4, 2), P.length), nV = ids.length;
+  const pos = new Float32Array(nV * 3), pid = new Float32Array(nV), base = texAno.image.data;
+  for (let v = 0; v < nV; v++) {
+    const id = ids[v], y = qq[v * 3 + 1] / meta.escala - (P[id].dz || 0);
+    pos[v * 3] = qq[v * 3] / meta.escala + ox; pos[v * 3 + 1] = y; pos[v * 3 + 2] = qq[v * 3 + 2] / meta.escala + oz; pid[v] = id;
+    if (base[id * 4 + 3] < 0.5 || y < base[id * 4 + 1]) { base[id * 4 + 1] = y; base[id * 4 + 3] = 1; } // A marca "já tem base"
+  }
+  texAno.needsUpdate = true; // a cota da base: na linha do tempo o prédio sobe do chão dele (Riehen e Bettingen estão no morro)
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('pid', new THREE.BufferAttribute(pid, 1)); g.computeBoundingSphere();
+  const m = new THREE.Mesh(g, material); m.name = 'prédios do cantão'; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = matSombra; m.matrixAutoUpdate = false;
+  predios.add(m); blocosC.set(b.k, m); ESTADO_CANTAO.carregados = blocosC.size;
+  renderer.shadowMap.needsUpdate = true; pedirQuadro();
+}
+// a cada 0,3 s: os blocos que a vista alcança (até 1,3 × a distância da câmera ao alvo, 1,8 km no mínimo), do mais perto
+// do alvo para o mais longe, três downloads de cada vez. Ficam carregados: a maquete é para ver o cantão de longe
+function blocosSobDemanda(agora) {
+  if (!BLOCOS_C || baixandoC >= 3 || agora - tBlocosC < 300) return;
+  tBlocosC = agora;
+  const tg = controls.target, R = Math.max(1800, camera.position.distanceTo(tg) * 1.3);
+  const fila = BLOCOS_C.filter((b) => !b.pedido && Math.hypot(b.cx - tg.x, b.cz - tg.z) - b.r < R)
+    .sort((a, b) => Math.hypot(a.cx - tg.x, a.cz - tg.z) - Math.hypot(b.cx - tg.x, b.cz - tg.z));
+  for (const b of fila.slice(0, 3 - baixandoC)) {
+    b.pedido = true; baixandoC++;
+    carregarBlocoC(b).catch((e) => console.warn('bloco do cantão', b.k, e)).finally(() => { baixandoC--; });
+  }
+}
 
 // ---------- chaves ----------
 $('c-arvores').addEventListener('change', (e) => { if (arvores) arvores.visible = e.target.checked; renderer.shadowMap.needsUpdate = true; pedirQuadro(); });
@@ -554,6 +646,7 @@ function tema(escuro) {
   $('tema').setAttribute('aria-pressed', escuro); $('tema').textContent = escuro ? '☀' : '☾';
   FUNDO.set(escuro ? '#16171b' : '#f1efea'); cena.fog.color.copy(FUNDO);
   CH.malha.traverse((m) => { if (m.isMesh) m.material.color.setScalar(escuro ? 0.17 : 1); });
+  MAT_CHAO_CANTAO.color.setScalar(escuro ? 0.17 : 1);
   COR_RUA.copy(escuro ? new THREE.Color('#3a3d45') : RUA_CLARA);
   MAT_AGUA?.color.set(escuro ? '#26415a' : '#86b4d3');
   hemi.intensity = escuro ? 1.2 : 1.75; hemi.groundColor.set(escuro ? 0x2a2a30 : 0xb8b2a6);
@@ -572,22 +665,26 @@ function ajustar() {
 }
 addEventListener('resize', ajustar);
 ajustar();
-const LIM = 2600; // o alvo não sai do relevo
+// o alvo não sai do relevo: o retângulo do cantão (contorno em fronteira.json), ou o do recorte com ?cantao=0
+const LIM = CANTAO ? { x0: -2650, x1: 7850, z0: -4780, z1: 4360 } : { x0: -2600, x1: 2600, z0: -2600, z1: 2600 };
 renderer.shadowMap.needsUpdate = true;
-renderer.setAnimationLoop(() => {
+renderer.setAnimationLoop((agora) => {
   controls.update();
   const tg = controls.target;
-  if (Math.abs(tg.x) > LIM || Math.abs(tg.z) > LIM) { const dx = THREE.MathUtils.clamp(tg.x, -LIM, LIM) - tg.x, dz = THREE.MathUtils.clamp(tg.z, -LIM, LIM) - tg.z; tg.x += dx; tg.z += dz; camera.position.x += dx; camera.position.z += dz; }
+  if (tg.x < LIM.x0 || tg.x > LIM.x1 || tg.z < LIM.z0 || tg.z > LIM.z1) { const dx = THREE.MathUtils.clamp(tg.x, LIM.x0, LIM.x1) - tg.x, dz = THREE.MathUtils.clamp(tg.z, LIM.z0, LIM.z1) - tg.z; tg.x += dx; tg.z += dz; camera.position.x += dx; camera.position.z += dz; }
+  blocosSobDemanda(agora);
   if (!sujo) return;
   sujo = false;
   const d = camera.position.distanceTo(tg);
   camera.near = Math.max(1, d / 200); camera.far = Math.max(12000, d * 6); camera.updateProjectionMatrix();
+  cena.fog.near = Math.max(6000, d * 1.3); cena.fog.far = Math.max(14000, d * 3); // de longe o cantão inteiro fica nítido
   renderer.render(cena, camera);
 });
 
 barra(1);
 requestAnimationFrame(() => requestAnimationFrame(() => {
   $('carregando').classList.add('fora');
-  window.mapa = { THREE, camera, controls, P, CENTRO, ATRIB, abrirFicha, fecharFicha, lerCamera, porCamera, escreverURL, altura, renderer, cena, ids16 };
+  window.mapa = { THREE, camera, controls, P, CENTRO, ATRIB, abrirFicha, fecharFicha, lerCamera, porCamera, escreverURL, altura, renderer, cena, ids16, cantao: ESTADO_CANTAO };
   window.mapaPronto = true;
+  if (CANTAO) setTimeout(() => carregarCantao().catch((e) => console.warn('cantão', e)), 400); // depois da abertura
 }));
