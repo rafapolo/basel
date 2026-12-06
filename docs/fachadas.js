@@ -40,7 +40,7 @@ const CLS_SEM_LOJA = new Set(['Gebäude mit einer Wohnung', 'Garagengebäude', '
   'Schul- und Hochschulgebäude, Forschungseinrichtungen', 'Behälter, Silos und Lagergebäude', 'Landwirtschaftliche Betriebsgebäude', 'Sporthallen',
   'Krankenhäuser und Facheinrichtungen des Gesundheitswesens', 'Museen und Bibliotheken']);
 // prédios trocados por um marco (marcos.js: Rathaus, Münster, igrejas, portas): o LOD2 some e o toldo ficaria solto no ar
-const EGID_MARCO = new Set([440080, 243009807, 243000946, 243008474, 243009202, 243010854, 243013263, 243013506, 243014187, 243016294, 243053964, 243058129, 2084811, 151515, 243040]);
+const EGID_MARCO = new Set([440080, 243009807, 243000946, 243008474, 243009202, 243010854, 243013263, 243013506, 243014187, 243016294, 243053964, 243058129, 2084811, 151515, 243040, 243057824]); // o último: corpo da SBB (fachada pintada em locais.js, sem vitrine nem toldo)
 const CLS_COMERCIO = new Set(['Gross-und Einzelhandelsgebäude', 'Hotelgebäude', 'Bürogebäude']);
 
 export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) {
