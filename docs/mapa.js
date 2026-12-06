@@ -3,7 +3,9 @@
 // uma classe, ficha do prédio ao clicar e a câmera no endereço (?cam=lon,lat,zoom,rumo,inclinação, como no mapped.earth).
 // Reaproveita compacta.js (malhas), blocos.js (prédios e chão em blocos descartáveis) e chao.js (relevo e altura do chão).
 // O cantão inteiro (Basel, Riehen e Bettingen) fora do recorte chega depois da abertura: o chão de 30 m (cantao.bin), os
-// atributos (cantao/predios.json) e os prédios em blocos de 300 m (predios/c_*.bin), baixados perto da câmera primeiro.
+// atributos (cantao/predios.json), os prédios de longe como caixas (cantao/caixas.bin, plantas extrudadas) e, perto do alvo
+// da câmera, com telhado em blocos de 300 m (predios/c_*.bin), soltos de novo quando a câmera se afasta; mais as árvores
+// (cantao/arvores.bin) e as ruas (cantao/r_*.webp, num atlas) no chão de 30 m. A sombra segue o alvo da câmera.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { decodifica, baixaBin } from './compacta.js';
