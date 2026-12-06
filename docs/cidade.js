@@ -394,11 +394,64 @@ colorir(); cores = null; // só uma vez; o atributo solta o array depois de subi
 const U = { uSel: { value: -1 }, uNoite: { value: 0 }, uApagao: { value: 0 } }; // uApagao: Morgestraich, a cidade às escuras
 let apagaAlvo = 0; // 1 durante o Morgestraich (fasnacht.js), ver laço
 let raioT = -1e9, proxRaio = 0; const BRANCO_RAIO = new THREE.Color('#dfe6ff'); // relâmpagos em trovoada (nuvens.js → TEMPO)
+// fachadas (tarefa 22, 2026-12-06): na abertura só os blocos de 300 m a menos de FACH_PERTO do alvo ou da câmera; os outros
+// em fatias ociosas logo depois (montarFachadasRestantes, abaixo), com as paredes lisas até lá (fa = fb = 0: sem janelas nem
+// telha, as cores de sempre). Cada prédio fica inteiro num bloco, então montar por bloco dá os mesmos atributos que montar
+// tudo de uma vez. ?fach=tudo monta tudo na abertura, como antes
+const FACH_PERTO = 450;
+let faT = new Float32Array(nVert * 4), fbT = new Float32Array(nVert * 4); // soltos quando todos os blocos estiverem prontos
+const FACH_FILA = []; // faixas de triângulos [t0, n] dos blocos deixados para depois
+const FACH_STATS = { paredes: 0, lojas: 0, toldos: 0, telhados: 0, chamines: 0, trapeiras: 0 };
+function fachadasDe(t0, n) {
+  const F = criarFachadas({ cena, meta: { ...meta, n_tris: n }, posicoes: posicoes.subarray(t0 * 9, (t0 + n) * 9), ids16: ids16.subarray(t0 * 3, (t0 + n) * 3), U, ruas, altura });
+  faT.set(F.atributos.fa.array, t0 * 12); fbT.set(F.atributos.fb.array, t0 * 12);
+  for (const k in FACH_STATS) FACH_STATS[k] += F.stats[k];
+  return F;
+}
 performance.mark('fachadas'); // tempo de montagem: performance.getEntriesByName('fachadas', 'measure')
-const FACH = criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura });
+const FACH = (() => {
+  const c = camera.position, a = controls.target, todas = q.get('fach') === 'tudo';
+  const perto = BLOCOS.map(([t0, n]) => {
+    if (todas) return true;
+    let sx = 0, sz = 0, k = 0; for (let t = t0; t < t0 + n; t += 7) { sx += posicoes[t * 9]; sz += posicoes[t * 9 + 2]; k++; }
+    const x = sx / k, z = sz / k;
+    return Math.hypot(x - a.x, z - a.z) < FACH_PERTO || Math.hypot(x - c.x, z - c.z) < FACH_PERTO;
+  });
+  // faixas contíguas: os blocos vizinhos na lista viram uma chamada só
+  let F = null;
+  for (let b = 0; b < BLOCOS.length;) {
+    let e = b; while (e + 1 < BLOCOS.length && perto[e + 1] === perto[b] && BLOCOS[e + 1][0] === BLOCOS[e][0] + BLOCOS[e][1]) e++;
+    const t0 = BLOCOS[b][0], n = BLOCOS[e][0] + BLOCOS[e][1] - t0;
+    // os de longe em pedaços de até ~80 mil triângulos (~40 ms): cada chamada cria as próprias chaminés, trapeiras e toldos
+    // (InstancedMesh desenhadas em todo passe), então poucas chamadas grandes em vez de uma por bloco
+    if (perto[b]) F = fachadasDe(t0, n);
+    else for (let i = b; i <= e; i++) { const u = FACH_FILA.at(-1); if (u && u[0] + u[1] === BLOCOS[i][0] && u[1] + BLOCOS[i][1] <= 80000) u[1] += BLOCOS[i][1]; else FACH_FILA.push([...BLOCOS[i]]); }
+    b = e + 1;
+  }
+  F ??= fachadasDe(0, 0); // o shader (injetar) é o mesmo em todas as chamadas
+  return { ...F, atributos: { fa: new THREE.BufferAttribute(faT, 4), fb: new THREE.BufferAttribute(fbT, 4) }, stats: FACH_STATS };
+})();
 performance.measure('fachadas', 'fachadas');
 geo.setAttribute('fa', FACH.atributos.fa);
 geo.setAttribute('fb', FACH.atributos.fb);
+if (!FACH_FILA.length) faT = fbT = null;
+// os pedaços que ficaram para depois, um por fatia ociosa; cada um sobe só a sua faixa dos atributos. No fim, o JS solta os arrays
+function montarFachadasRestantes() {
+  const fa = geo.attributes.fa, fb = geo.attributes.fb;
+  const fatia = (prazo) => {
+    while (FACH_FILA.length && (prazo.timeRemaining() > 4 || prazo.didTimeout)) {
+      const [t0, n] = FACH_FILA.shift();
+      fachadasDe(t0, n);
+      fa.addUpdateRange(t0 * 12, n * 12); fb.addUpdateRange(t0 * 12, n * 12); fa.needsUpdate = fb.needsUpdate = true;
+      if (prazo.didTimeout) break;
+    }
+    renderer.shadowMap.needsUpdate = true;
+    if (FACH_FILA.length) ocioso(fatia);
+    else { soltarAposSubir(fa, fb); faT = fbT = null; window.fachadasProntas = performance.now(); } // o último pedaço ainda sobe
+  };
+  ocioso(fatia);
+}
+const ocioso = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 300 }) : setTimeout(() => f({ timeRemaining: () => 8, didTimeout: true }), 16));
 const VERT_DECL = `
 attribute float pid;
 uniform float uSel;
@@ -687,7 +740,8 @@ function trocarLOD(agora) {
     if (det[b].visible !== perto) { det[b].visible = perto; if (caixasPorBloco[b]) caixasPorBloco[b].visible = !perto; renderer.shadowMap.needsUpdate = true; }
   }
 }
-soltarAposSubir(geo.attributes.color, geo.attributes.pid, geo.attributes.fa, geo.attributes.fb); // a GPU guarda; o JS não relê
+soltarAposSubir(geo.attributes.color, geo.attributes.pid); // a GPU guarda; o JS não relê
+if (!FACH_FILA.length) soltarAposSubir(geo.attributes.fa, geo.attributes.fb); // senão, só depois das fatias (montarFachadasRestantes)
 
 AGUA.iniciar({ leve }); // superfície do Reno, depois do céu (usa o sol e a névoa dele)
 // detalhes de rua (tarefa 17): fontes, postes, bancos, toldos, bandeiras, balsas e navios; antes do 1º render, para a sombra em cascata pegar
@@ -1110,6 +1164,7 @@ await prepKTX2;
 renderer.shadowMap.needsUpdate = true; try { ceu.render(); } catch {} // um quadro ainda atrás da abertura: compila o que sobra (sombras, G-buffer do GTAO, composer)
 requestAnimationFrame(quadro);
 orto.carrega(); // tiles chegam depois da abertura
+if (FACH_FILA.length) montarFachadasRestantes(); // fachadas dos blocos de longe, em fatias ociosas
 carga?.etapa(1, '');
 $('carregando').classList.add('fora');
 window.previa?.fechar(); // a cidade completa entra no lugar da prévia

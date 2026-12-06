@@ -43,6 +43,8 @@ const CLS_SEM_LOJA = new Set(['Gebäude mit einer Wohnung', 'Garagengebäude', '
 const EGID_MARCO = new Set([440080, 243009807, 243000946, 243008474, 243009202, 243010854, 243013263, 243013506, 243014187, 243016294, 243053964, 243058129, 2084811, 151515, 243040]);
 const CLS_COMERCIO = new Set(['Gross-und Einzelhandelsgebäude', 'Hotelgebäude', 'Bürogebäude']);
 
+const GRADES = new WeakMap();
+let detalhesP = null; // detalhes.json uma vez só, para todas as chamadas (toldos dos cafés, abaixo)
 export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) {
   toldosLoja.length = 0;
   const P = meta.predios, nTris = meta.n_tris, nVert = nTris * 3;
@@ -56,17 +58,21 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) 
     return Math.hypot(x + 90, z - 150) < 540 || Math.hypot(x - 210, z + 250) < 230 ? 4 : 3; // Grossbasel e Kleinbasel medievais
   };
 
-  // ruas amostradas a cada 2 m numa grade de 8 m: classe 1 comercial (pedestre ou nome da lista), 2 principal/bonde, 3 as outras
-  const ruaGrade = new Map();
-  for (const l of ruas?.linhas ?? []) {
-    if (l.t === 'steps' || l.t === 'platform' || l.t === 'motorway' || l.t === 'motorway_link' || l.t === 'elevator' || l.t === 'corridor') continue;
-    const cl = l.t === 'pedestrian' || RUAS_LOJA.has(l.n) ? 1 : /^(primary|secondary|tertiary|tram|living_street)/.test(l.t) ? 2 : 3;
-    const c = l.c;
-    for (let i = 0; i + 3 < c.length; i += 2) {
-      const dx = c[i + 2] - c[i], dz = c[i + 3] - c[i + 1], n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 2));
-      for (let k = 0; k <= n; k++) {
-        const x = c[i] + dx * k / n, z = c[i + 1] + dz * k / n, ch = Math.floor(x / 8) * 4096 + Math.floor(z / 8);
-        const lista = ruaGrade.get(ch); if (lista) lista.push(x, z, cl); else ruaGrade.set(ch, [x, z, cl]);
+  // ruas amostradas a cada 2 m numa grade de 8 m: classe 1 comercial (pedestre ou nome da lista), 2 principal/bonde, 3 as outras.
+  // Uma grade por `ruas` (GRADES): a cidade monta as fachadas em várias chamadas (blocos de perto e os outros em fatias)
+  let ruaGrade = ruas && GRADES.get(ruas);
+  if (!ruaGrade) {
+    ruaGrade = new Map(); if (ruas) GRADES.set(ruas, ruaGrade);
+    for (const l of ruas?.linhas ?? []) {
+      if (l.t === 'steps' || l.t === 'platform' || l.t === 'motorway' || l.t === 'motorway_link' || l.t === 'elevator' || l.t === 'corridor') continue;
+      const cl = l.t === 'pedestrian' || RUAS_LOJA.has(l.n) ? 1 : /^(primary|secondary|tertiary|tram|living_street)/.test(l.t) ? 2 : 3;
+      const c = l.c;
+      for (let i = 0; i + 3 < c.length; i += 2) {
+        const dx = c[i + 2] - c[i], dz = c[i + 3] - c[i + 1], n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 2));
+        for (let k = 0; k <= n; k++) {
+          const x = c[i] + dx * k / n, z = c[i + 1] + dz * k / n, ch = Math.floor(x / 8) * 4096 + Math.floor(z / 8);
+          const lista = ruaGrade.get(ch); if (lista) lista.push(x, z, cl); else ruaGrade.set(ch, [x, z, cl]);
+        }
       }
     }
   }
@@ -401,7 +407,7 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) 
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.frustumCulled = false; mesh.name = 'toldos-vitrine';
       cena.add(mesh); malhas.push(mesh);
-      fetch('data/detalhes.json').then((r) => r.json()).then((D) => {
+      (detalhesP ??= fetch('data/detalhes.json').then((r) => r.json())).then((D) => {
         const cafes = D.toldos ?? [];
         lista.forEach((t, i) => { if (cafes.some(([x, z]) => (x - t.x) ** 2 + (z - t.z) ** 2 < 20)) pos(t, i, 0); });
         mesh.instanceMatrix.needsUpdate = true;
@@ -412,9 +418,8 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) 
   // ---- 4. atributos e shader ----
   const atributos = { fa: new THREE.BufferAttribute(fa, 4), fb: new THREE.BufferAttribute(fb, 4) };
   fa = fb = null; // o atributo segura o array até subir para a GPU (cidade.js, soltarAposSubir)
-  Object.assign(U, {
-    uFachada: { value: 1 }, uJanelas: { value: 1 }, uTelhaDetalhe: { value: 1 }, uFotoTelhado: { value: 0 },
-  });
+  // só na primeira chamada: as seguintes (blocos que chegam depois) usam os mesmos uniforms, já ligados aos shaders compilados
+  for (const [k, v] of Object.entries({ uFachada: 1, uJanelas: 1, uTelhaDetalhe: 1, uFotoTelhado: 0 })) U[k] ??= { value: v };
 
   // cor sRGB → literal GLSL linear (o three trabalha em espaço linear: #2a3238 escrito direto saía cinza lavado)
   const L = (h) => { const c = new THREE.Color(h); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
