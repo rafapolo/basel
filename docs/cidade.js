@@ -19,6 +19,9 @@ import { criarBarras } from './barras.js';
 import { criarLocais } from './locais.js';
 import { criarFronteira } from './fronteira.js';
 import { decodifica, baixaBin } from './compacta.js';
+import { tarefa, Falhas } from './carga.js'; // pool de workers da carga sob demanda (decodificar fora do thread principal)
+import { sopa } from './carga_tarefas.js';
+import { baixa, baixaJSON, bufDe } from './rede.js'; // nova tentativa e tempo-limite por inatividade: um tropeço da rede não derruba a abertura
 import { vestirQuadrado, pontes as pontesCantao } from './ruas_cantao.js'; // ruas desenhadas no cantão (script/ruas_cantao.py)
 import { atualizarNuvens, TEMPO } from './nuvens.js';
 import { injetarNeve, atualizarNeve, NEVE } from './neve.js';
@@ -37,15 +40,19 @@ carga?.etapa(0.03, t('baixando os dados…', 'downloading the data…', 'Daten w
 const BLOCOS_ON = q.get('blocos') !== '0'; // padrão desde 2026-12-05; ?blocos=0 volta ao predios.v2.bin inteiro
 const RAIO_INICIAL = 1000;
 async function baixarBlocosIniciais() {
-  const idx = await fetch('data/predios/blocos.json').then((r) => r.json());
+  const idx = await baixaJSON('data/predios/blocos.json');
   // ponto de referência: o alvo do # do link, ou a câmera da vista da Pfalz
   let cx = -720, cz = 682; { const p = location.hash.slice(1).split('/').map(Number); if (p.length === 6 && p.every(Number.isFinite)) { cx = p[0]; cz = p[2]; } }
   const perto = (b) => { const mx = (b.x0 + b.x1) / 2, mz = (b.z0 + b.z1) / 2, r = Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2;
     return Math.hypot(mx - cx, mz - cz) - r < RAIO_INICIAL || Math.hypot(mx, mz) - r < 700; };
-  const sel = idx.blocos.filter(perto);
-  const bufs = await Promise.all(sel.map((b) => baixaBin(`data/predios/b_${b.k}.bin`)));
-  // decodifica cada bloco e junta: x e z voltam à origem local (1/16 m), o índice ganha o deslocamento dos vértices
-  const partes = bufs.map((buf) => { const dv = new DataView(buf), ox = dv.getInt32(4, true), oz = dv.getInt32(8, true); return { ox, oz, ...decodifica(buf.slice(12), 4, 2) }; });
+  // baixados e decodificados nos workers de carga (carga.js), em paralelo; um bloco que falha (depois das novas tentativas)
+  // não derruba a abertura: fica em caixa e volta a ser pedido sob demanda, como os de longe
+  const conta = (url) => (n, total) => carga?.bytes(url, n, total);
+  const res = await Promise.all(idx.blocos.filter(perto).map((b) => { const url = `data/predios/b_${b.k}.bin`;
+    return tarefa('blocoCru', { url: new URL(url, location.href).href, gz: !!globalThis.BASEL_GZ }, { progresso: carga ? conta(url) : null })
+      .then((p) => [b, p], (e) => { console.warn('bloco inicial', b.k, e); return null; }); }));
+  const sel = res.filter(Boolean).map(([b]) => b), partes = res.filter(Boolean).map(([, p]) => p);
+  // junta os blocos: x e z voltam à origem local (1/16 m), o índice ganha o deslocamento dos vértices
   const nu = partes.reduce((a, p) => a + p.cols[0].length, 0), ni = partes.reduce((a, p) => a + p.idx.length, 0);
   const cols = [0, 1, 2, 3].map(() => new Int16Array(nu)), idxT = new Uint32Array(ni);
   let ou = 0, oi = 0;
@@ -59,12 +66,12 @@ async function baixarBlocosIniciais() {
   return { decodificado: { cols, idx: idxT }, idsCarregados: new Set(sel.flatMap((b) => b.ids)), indice: idx.blocos, iniciais: new Set(sel.map((b) => b.k)) };
 }
 let binTerreno = baixaBin('data/terreno.v2.bin'); // em paralelo com os prédios: a barra da abertura conta os dois
-const binCaixas = fetch('data/caixas.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null); // prédios em bloco: os de longe (abaixo)
+const binCaixas = baixa('data/caixas.bin').then(bufDe).catch(() => null); // prédios em bloco: os de longe (abaixo)
 let [meta, ruas, bin, rel, RETOQUES, FRONTEIRA] = await Promise.all([
-  fetch('data/predios.json').then((r) => r.json()),
-  fetch('data/ruas.json').then((r) => r.json()),
+  baixaJSON('data/predios.json'),
+  baixaJSON('data/ruas.json'),
   BLOCOS_ON ? baixarBlocosIniciais() : baixaBin('data/predios.v2.bin'),
-  fetch('data/relevo.bin').then((r) => r.arrayBuffer()),
+  baixa('data/relevo.bin').then(bufDe),
   // retoques por prédio (EGID → cor da parede, do telhado, material), tirados de fotos reais do Commons (script/casa_referencias.py)
   fetch('data/retoques.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
   // fronteiras (script/fronteira.py): a nacional e a de Basel-Stadt, e os pedaços do terreno fora da Suíça (cortados)
@@ -301,35 +308,8 @@ const nVert = meta.n_tris * 3;
 // predios.v2.bin (script/compacta.py): vértices únicos + índice; aqui volta à sopa de triângulos de sempre
 // sopa de triângulos a partir de vértices únicos + índice, com cada sólido do avesso desvirado (também para os blocos
 // que chegam depois, com ?blocos=1)
-function sopaDe({ cols: [cx, cy, cz, cid], idx }) {
-  const nV = idx.length, ids16 = new Uint16Array(nV), q16 = new Int16Array(nV * 3);
-  // giro dos triângulos: o swissBUILDINGS3D chega com quase todo sólido do avesso (1.889 de 1.892: volume assinado
-  // negativo, porque z = −norte espelha o LV95). Com FrontSide o three cortava as faces de fora: o telhado (visto de
-  // cima) sumia e só se viam as paredes de dentro do lado oposto, "de papel". Aqui cada sólido do avesso é desvirado.
-  const vol = new Float64Array(P.length);
-  for (let t = 0; t < idx.length; t += 3) {
-    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
-    vol[cid[a]] += cx[a] * (cy[b] * cz[c] - cz[b] * cy[c]) - cy[a] * (cx[b] * cz[c] - cz[b] * cx[c]) + cz[a] * (cx[b] * cy[c] - cy[b] * cx[c]);
-  }
-  // sólidos abertos (5 na cidade: Peter Merian-Strasse 23, Buchenstrasse 9, Clarastrasse 25…) têm volume com sinal que
-  // engana: o telhado saía virado para baixo, sumia visto de cima e o prédio ficava oco. Confere o topo: a soma de n.y·área
-  // dos triângulos no terço de cima tem de dar positiva depois do giro; se não der, gira ao contrário
-  const y0 = new Int32Array(P.length).fill(1 << 30), y1 = new Int32Array(P.length).fill(-(1 << 30)), topo = new Float64Array(P.length);
-  for (let v = 0; v < idx.length; v++) { const k = idx[v], id = cid[k]; if (cy[k] < y0[id]) y0[id] = cy[k]; if (cy[k] > y1[id]) y1[id] = cy[k]; }
-  for (let t = 0; t < idx.length; t += 3) {
-    const a = idx[t], b = idx[t + 1], c = idx[t + 2], id = cid[a];
-    if ((cy[a] + cy[b] + cy[c]) / 3 < y0[id] + 0.66 * (y1[id] - y0[id])) continue;
-    topo[id] += (cz[b] - cz[a]) * (cx[c] - cx[a]) - (cx[b] - cx[a]) * (cz[c] - cz[a]); // n.y (·2·área)
-  }
-  const gira = new Uint8Array(P.length);
-  for (let i = 0; i < P.length; i++) { const g = vol[i] < 0, tt = g ? -topo[i] : topo[i]; gira[i] = tt < -1024 ? !g : g; } // 1024 = 2 m² em 1/16 m
-  for (let v = 0; v < nV; v++) {
-    const r = v % 3, k0 = idx[v - r];
-    const k = gira[cid[k0]] && r ? idx[v - r + 3 - r] : idx[v]; // do avesso: troca o 2º e o 3º vértice
-    q16[v * 3] = cx[k]; q16[v * 3 + 1] = cy[k]; q16[v * 3 + 2] = cz[k]; ids16[v] = cid[k];
-  }
-  return { q16, ids16 };
-}
+// (carga_tarefas.js: a mesma função roda nos workers para os blocos que chegam depois)
+const sopaDe = (d) => sopa(d, P.length);
 const S0 = sopaDe(BLOCOS_ON ? bin.decodificado : decodifica(bin, 4, 2)); bin = null; // 9 MB
 const ids16 = S0.ids16;
 let q16 = S0.q16;
@@ -380,7 +360,6 @@ function corTri(id, telhado, c) {
   if (telhado ? p.telha : p.cor) c.set(telhado ? p.telha : p.cor);
   return c;
 }
-const ehTelhadoTri = (pos, t, a, b, c) => { a.fromArray(pos, t * 9); b.fromArray(pos, t * 9 + 3); c.fromArray(pos, t * 9 + 6); const n = b.sub(a).cross(c.sub(a)).normalize(); return Math.abs(n.y) > 0.35; };
 function colorir() {
   const c = new THREE.Color();
   for (let t = 0; t < meta.n_tris; t++) {
@@ -569,25 +548,32 @@ function zoomLOD() {
 // MAX_TARDIOS blocos ao mesmo tempo; um de cada vez, para não travar o quadro
 const tardios = new THREE.Group(); tardios.name = 'prédios (blocos tardios)'; cena.add(tardios);
 const RAIO_CARGA = 900, RAIO_DESCARTE = 1500, MAX_TARDIOS = 40;
-const lotes = new Map(), falhos = new Set(); let carregando = null, tBlocos = 0; // falhos: não tenta de novo a cada 0,8 s
+const lotes = new Map(), falhos = new Falhas(); let carregando = null, tBlocos = 0; // falhos: espera e tenta de novo (até 4 vezes)
 const profTardio = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); profTardio.onBeforeCompile = (s) => injetar(s, false);
 async function carregarBloco(b) {
-  const buf = await baixaBin(`data/predios/${b.k.startsWith('c_') ? b.k : `b_${b.k}`}.bin`); // os do cantão já se chamam c_<i>_<j>
-  if (String.fromCharCode(...new Uint8Array(buf, 0, 3)) !== 'PB1') throw new Error('não é um bloco de prédios');
-  const dv = new DataView(buf), ox = dv.getInt32(4, true), oz = dv.getInt32(8, true), d = decodifica(buf.slice(12), 4, 2);
-  // x e z ficam relativos à origem do bloco no Int16 (no cantão a coordenada absoluta passa dos ±2 km do Int16 a 1/16 m);
-  // a origem só entra na posição em ponto flutuante
-  const { q16: qq, ids16: ids } = sopaDe(d), nV = ids.length, pos = new Float32Array(nV * 3);
-  for (let v = 0; v < nV; v++) { pos[v * 3] = qq[v * 3] / meta.escala + ox; pos[v * 3 + 1] = qq[v * 3 + 1] / meta.escala; pos[v * 3 + 2] = qq[v * 3 + 2] / meta.escala + oz; }
-  for (let v = 0; v < nV; v++) { const dz = P[ids[v]].dz; if (dz) pos[v * 3 + 1] -= dz; }
-  const g = new THREE.BufferGeometry(), cor = new Float32Array(nV * 3), pid = new Float32Array(nV), c = new THREE.Color(), va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
-  for (let t = 0; t < nV / 3; t++) { corTri(ids[t * 3], ehTelhadoTri(pos, t, va, vb, vc), c); for (let k = 0; k < 3; k++) { c.toArray(cor, (t * 3 + k) * 3); pid[t * 3 + k] = ids[t * 3]; } }
+  // baixado, conferido ('PB1'), decodificado, desvirado e posto em metros num worker (carga_tarefas.js): aqui só o pé dz
+  // de cada prédio, as cores (dependem dos atributos e dos retoques) e as fachadas
+  const url = `data/predios/${b.k.startsWith('c_') ? b.k : `b_${b.k}`}.bin`; // os do cantão já se chamam c_<i>_<j>
+  const { pos, ids, telhado } = await tarefa('bloco', { url: new URL(url, location.href).href, gz: !!globalThis.BASEL_GZ, escala: meta.escala, nIds: P.length });
+  if (lotes.has(b.k)) return;
+  const nV = ids.length;
+  for (let v = 0; v < nV; v++) { const dz = P[ids[v]]?.dz; if (dz) pos[v * 3 + 1] -= dz; }
+  const g = new THREE.BufferGeometry(), cor = new Float32Array(nV * 3), pid = new Float32Array(nV), c = new THREE.Color();
+  for (let t = 0; t < nV / 3; t++) { corTri(ids[t * 3], telhado[t], c); for (let k = 0; k < 3; k++) { c.toArray(cor, (t * 3 + k) * 3); pid[t * 3 + k] = ids[t * 3]; } }
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('pid', new THREE.BufferAttribute(pid, 1)); g.setAttribute('color', new THREE.BufferAttribute(cor, 3));
-  const antes = new Set(cena.children);
   // no cantão (c_*): as ruas do cantão à volta do bloco (eixos.bin) e o chão do relevo fino, não os do recorte, que lá
   // não valem (sem rua à frente não saía vitrine, e com o chão 0 o térreo ficava enterrado no pé do sólido)
-  const doCantao = b.k.startsWith('c_');
-  const F = criarFachadas({ cena, meta: { ...meta, n_tris: nV / 3 }, posicoes: pos, ids16: ids, U, ruas: doCantao ? await ruasPerto(pos) : ruas, altura: doCantao ? alturaNoCantao : altura, soComercio: doCantao });
+  const doCantao = b.k.startsWith('c_'), ruasB = doCantao ? await ruasPerto(pos) : ruas;
+  // o que entra na cena daqui até o fim é do bloco (sai com ele); a espera pelas ruas fica antes, senão um quadrado do
+  // cantão que chegasse no meio dela era tomado por resto deste bloco e solto com ele
+  const antes = new Set(cena.children);
+  let F;
+  try {
+    F = criarFachadas({ cena, meta: { ...meta, n_tris: nV / 3 }, posicoes: pos, ids16: ids, U, ruas: ruasB, altura: doCantao ? alturaNoCantao : altura, soComercio: doCantao });
+  } catch (e) { // o que as fachadas já puseram na cena sai junto: um bloco que falha não deixa restos
+    for (const o of cena.children.filter((o) => !antes.has(o))) { o.parent?.remove(o); o.geometry?.dispose(); }
+    g.dispose(); throw e;
+  }
   const extras = cena.children.filter((o) => !antes.has(o));
   g.setAttribute('fa', F.atributos.fa); g.setAttribute('fb', F.atributos.fb); g.computeBoundingSphere();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
@@ -602,8 +588,8 @@ async function carregarBloco(b) {
 }
 // eixos das ruas do cantão (script/ruas_cantao.py → eixos.bin), no formato de ruas.linhas, baixados no primeiro bloco c_*
 let eixosP = null;
-const eixosCantao = () => (eixosP ??= fetch('data/cantao/eixos.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null).then((buf) => {
-  const out = []; if (!buf) return out;
+const eixosCantao = () => (eixosP ??= tarefa('bin', { url: new URL('data/cantao/eixos.bin', location.href).href }).catch(() => null).then((buf) => {
+  const out = []; if (!buf) { eixosP = null; return out; } // falhou: o próximo bloco do cantão pede de novo
   const dv = new DataView(buf), n = dv.getUint32(4, true), T = ['', 'pedestrian', 'primary', 'residential']; let o = 8;
   for (let i = 0; i < n; i++) {
     const cl = dv.getUint8(o), np = dv.getUint16(o + 2, true); o += 4;
@@ -638,23 +624,27 @@ function blocosSobDemanda(agora) {
   for (const k of [...lotes.keys()]) { const b = INDICE_BLOCOS.find((x) => x.k === k); if (dist(b) > RAIO_DESCARTE) soltarBloco(k); }
   if (lotes.size >= MAX_TARDIOS) return;
   let melhor = null, dm = RAIO_CARGA;
-  for (const b of INDICE_BLOCOS) { if (INICIAIS.has(b.k) || lotes.has(b.k) || falhos.has(b.k)) continue; const d = dist(b); if (d < dm) { dm = d; melhor = b; } }
-  if (melhor) { carregando = melhor.k; carregarBloco(melhor).catch((e) => { console.warn('bloco', melhor.k, e); falhos.add(melhor.k); }).finally(() => { carregando = null; }); }
+  for (const b of INDICE_BLOCOS) { if (INICIAIS.has(b.k) || lotes.has(b.k) || !falhos.pode(b.k, agora)) continue; const d = dist(b); if (d < dm) { dm = d; melhor = b; } }
+  if (melhor) { carregando = melhor.k; carregarBloco(melhor).then(() => falhos.limpa(melhor.k), (e) => { console.warn('bloco', melhor.k, e); falhos.marca(melhor.k, e); }).finally(() => { carregando = null; }); }
 }
 // ---- o cantão inteiro em caixa (2026-12-05; script/cantao.py → cantao.bin, 0,9 MB): fora do recorte detalhado, o chão de
 // Basel-Stadt numa grade de 30 m (Copernicus, só onde o relevo fino não cobre) e os 18 mil prédios de Basel, Riehen e
 // Bettingen como blocos (planta do OSM, altura dos andares do GWR), nas cores dos prédios de longe. Baixado depois da
 // abertura; ?cantao=0 desliga
+// montado em fatias de ~8 ms (cede o thread entre elas): de uma vez eram centenas de ms de quadro parado logo depois da
+// abertura (o chão de 30 m e a extrusão dos 18 mil prédios em bloco)
+const cede = () => new Promise((ok) => setTimeout(ok, 0));
+const fatiador = (ms = 8) => { let t = performance.now(); return () => { const a = performance.now(); if (a - t < ms) return false; t = a; return true; }; };
 async function carregarCantao() {
-  const r = await fetch('data/cantao.bin'); if (!r.ok) return;
-  const buf = await r.arrayBuffer(), dv = new DataView(buf);
+  const buf = await baixa('data/cantao.bin').then(bufDe).catch((e) => { console.warn('cantao.bin', e); return null; }); if (!buf) return;
+  const dv = new DataView(buf), passou = fatiador();
   const x0 = dv.getFloat32(4, true), z0 = dv.getFloat32(8, true), PASSO = dv.getFloat32(12, true), nx = dv.getUint16(16, true), nz = dv.getUint16(18, true);
   const h = new Int16Array(buf.slice(20, 20 + nx * nz * 2)), Y = (i, j) => h[j * nx + i];
   const [OE, ON] = meta.origem_lv95, quad = (x, z) => `${Math.floor((x + OE) / 1000)}-${Math.floor((ON - z) / 1000)}`; // quadrado de 1 km (E-N em km)
   // chão grosso (30 m) por quadrado de 1 km: some quando o quadrado de relevo fino com foto chega (abaixo)
   const CAMPO = ['#5d6b45', '#66724b', '#56643f', '#6e7350', '#61694a'].map((x) => new THREE.Color(x)); // escuros: com o sol do ACES o verde médio virava bege
   const chaos = new Map(), c = new THREE.Color();
-  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+  for (let j = 0; j < nz - 1; j++) { if (passou()) await cede(); for (let i = 0; i < nx - 1; i++) {
     const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1);
     if (a === -32768 || b === -32768 || d === -32768 || e === -32768) continue;
     const xa = x0 + i * PASSO, za = z0 - j * PASSO;
@@ -663,9 +653,10 @@ async function carregarCantao() {
     const G = chaos.get(k); c.copy(CAMPO[(i * 7 + j * 13) % CAMPO.length]);
     const P4 = [[xa, a / 10, za], [xa + PASSO, b / 10, za], [xa, d / 10, za - PASSO], [xa + PASSO, e / 10, za - PASSO]];
     for (const q2 of [0, 1, 2, 1, 3, 2]) { G.pos.push(...P4[q2]); G.cor.push(c.r, c.g, c.b); } // face para cima
-  }
+  } }
   const matChao = new THREE.MeshLambertMaterial({ vertexColors: true });
   for (const [k, G] of chaos) {
+    if (passou()) await cede();
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(G.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(G.cor, 3)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, matChao); m.name = 'cantão (chão)'; m.receiveShadow = true; cena.add(m); chaoGrosso.set(k, m);
   }
@@ -689,13 +680,14 @@ async function carregarCantao() {
   const cinza = new THREE.Color('#8c8578');
   // prédios com telhado real do cantão (script/predios_cantao.py): atributos, índice dos blocos e caixas por bloco
   const [attr, idxC, cxBuf] = await Promise.all(['data/cantao/predios.json', 'data/cantao/blocos.json', 'data/cantao/caixas.bin']
-    .map((u, i) => fetch(u).then((x) => (x.ok ? (i === 2 ? x.arrayBuffer() : x.json()) : null)).catch(() => null)));
+    .map((u, i) => (i === 2 ? baixa(u).then(bufDe) : baixaJSON(u)).catch(() => null)));
   if (attr && idxC && cxBuf && attr.base === P.length && INDICE_BLOCOS) {
     for (const a of attr.predios) P.push(a);
-    for (const b of idxC.blocos) { INDICE_BLOCOS.push(b); for (const id of b.ids) BLOCO_DE_ID.set(id, b.k); }
+    for (const b of idxC.blocos) for (const id of b.ids) BLOCO_DE_ID.set(id, b.k); // no índice sob demanda só no fim (abaixo)
     const d2 = new DataView(cxBuf), n2 = d2.getUint32(0, true), lotes = new Map(), v2 = [];
     let o = 4;
     for (let a = 0; a < n2; a++) {
+      if (!(a & 63) && passou()) await cede();
       let y0 = d2.getInt16(o, true) / 16, y1 = d2.getInt16(o + 2, true) / 16; const id = d2.getUint16(o + 4, true), np = d2.getUint16(o + 6, true); o += 8;
       v2.length = 0; for (let k = 0; k < np; k++, o += 4) v2.push(new THREE.Vector2(d2.getInt16(o, true) / 2, d2.getInt16(o + 2, true) / 2));
       const k = BLOCO_DE_ID.get(id); if (!k) continue;
@@ -703,12 +695,16 @@ async function carregarCantao() {
       extrudar(lote(lotes, k), v2, y0, y1, cp, ct);
       const cx = { id, y0, pts: v2.map((q) => [q.x, q.y]) }; caixasSemMalha.push(cx); if (!caixasDoBlocoK.has(k)) caixasDoBlocoK.set(k, []); caixasDoBlocoK.get(k).push(cx);
     }
-    for (const [k, B] of lotes) caixaDoBloco.set(k, malhaDe(B, 'cantão (prédios em bloco)'));
+    for (const [k, B] of lotes) { if (passou()) await cede(); caixaDoBloco.set(k, malhaDe(B, 'cantão (prédios em bloco)')); }
+    // os blocos c_* entram na carga sob demanda só com as caixas prontas (montadas em fatias): um bloco que chegasse antes
+    // da própria caixa ficaria com ela por cima
+    for (const b of idxC.blocos) INDICE_BLOCOS.push(b);
     window.cantao = { predios: attr.predios.length, blocos: idxC.blocos.length, telhados: true };
   } else { // sem os dados do swissBUILDINGS3D: as plantas do OSM de cantao.bin
     let o = 20 + nx * nz * 2; const n = dv.getUint32(o, true); o += 4;
     const lotes = new Map(), v2 = [];
     for (let a = 0; a < n; a++) {
+      if (!(a & 63) && passou()) await cede();
       let y0 = dv.getInt16(o, true) / 10, y1 = dv.getInt16(o + 2, true) / 10; const ano = dv.getUint16(o + 4, true), np = dv.getUint16(o + 6, true); o += 8;
       v2.length = 0; let sx = 0, sz = 0;
       for (let k = 0; k < np; k++, o += 4) { const x = dv.getInt16(o, true) / 2, z = dv.getInt16(o + 2, true) / 2; v2.push(new THREE.Vector2(x, z)); sx += x; sz += z; }
@@ -728,7 +724,7 @@ async function carregarCantao() {
   criarArvores({ THREE, cena, camera, altura: (x, z) => (CH.dentro(x, z) ? altura(x, z) : alturaCantao(x, z)), dentro: () => true, ceu, base: 'data/cantao/' }).catch((e) => console.warn('árvores do cantão', e));
   // relevo fino e foto do cantão (script/terreno_cantao.py): índice dos quadrados de 1 km, baixados sob demanda (abaixo)
   pontesCantao().then((l) => { if (window.cidade) window.cidade.pontesCantao = l; }); // pontes fora do recorte: tabuleiro (ruas_cantao.js) e chão da e-bike (jogo.js)
-  const indiceT = await fetch('data/cantao/terreno.json').then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  const indiceT = await baixaJSON('data/cantao/terreno.json').catch(() => null);
   // mobiliário e vida do cantão (vidacantao.js, script/vida_cantao.py): por quadrado, junto com o relevo fino; ?mobcantao=0 desliga
   if (q.get('mobcantao') !== '0') VIDA_CANTAO = await import('./vidacantao.js').then((m) => m.criarVidaCantao({ THREE, cena, camera, origem: meta.origem_lv95, leve })).catch((e) => { console.warn('vida do cantão', e); return null; });
   INDICE_TERRENO = indiceT;
@@ -736,21 +732,28 @@ async function carregarCantao() {
 }
 // ---- quadrados de 1 km de relevo fino com foto aérea do cantão, sob demanda (como os blocos de prédios) ----
 const chaoGrosso = new Map(), matCaixaCantao = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-let INDICE_TERRENO = null; const quadrados = new Map(), quadFalhos = new Set(); let carregandoQ = null, tQ = 0; let VIDA_CANTAO = null;
+let INDICE_TERRENO = null; const quadrados = new Map(), quadFalhos = new Falhas(); let carregandoQ = null, tQ = 0; let VIDA_CANTAO = null;
+const abs = (u) => new URL(u, location.href).href;
 async function carregarQuadrado(qd, I) {
-  const [buf, tex] = await Promise.all([baixaBin(`data/cantao/t_${qd.k}.bin`), qd.foto ? new THREE.TextureLoader().loadAsync(`data/cantao/f_${qd.k}.webp`).catch(() => null) : null]);
-  const dv = new DataView(buf), passo = dv.getFloat32(12, true), nl = dv.getUint16(16, true);
-  const { cols: [col, lin, hh], idx } = decodifica(buf.slice(18), 3, 3);
-  const nv = col.length, pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
-  for (let v = 0; v < nv; v++) {
-    const c2 = col[v] & 0xffff, l2 = lin[v] & 0xffff;
-    pos[v * 3] = qd.x0 + c2 * passo; pos[v * 3 + 1] = (hh[v] & 0xffff) / 100 - I.off; pos[v * 3 + 2] = qd.z0 + l2 * passo;
-    uv[v * 2] = c2 / nl; uv[v * 2 + 1] = 1 - l2 / nl;
+  // relevo (posição, uv, normais) e foto (pixels crus) chegam prontos dos workers de carga (carga_tarefas.js): aqui só a
+  // geometria e a textura. Sem a foto o quadrado entra na cor do campo
+  const [R, foto] = await Promise.all([
+    tarefa('quadrado', { url: abs(`data/cantao/t_${qd.k}.bin`), gz: !!globalThis.BASEL_GZ, x0: qd.x0, z0: qd.z0, off: I.off }),
+    qd.foto ? tarefa('imagem', { url: abs(`data/cantao/f_${qd.k}.webp`), cru: true }).catch((e) => { console.warn('foto do quadrado', qd.k, e); return null; }) : null,
+  ]);
+  if (quadrados.has(qd.k)) return;
+  const { pos, uv, nor, idx } = R;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere();
+  let tex = null;
+  if (foto) { // linha 0 = norte = v 0 (o uv já vem assim): sem flipY, e mipmaps feitos pela GPU
+    tex = foto.px ? new THREE.DataTexture(foto.px, foto.w, foto.h) : new THREE.Texture(foto.bmp);
+    tex.flipY = false; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true;
+    if (foto.px) tex.onUpdate = () => { tex.image.data = null; }; // a GPU guarda; 16 MB a menos no JS
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals(); g.computeBoundingSphere();
-  if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; }
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial(tex ? { map: tex } : { color: 0x6e7350 })); m.name = 'cantão (relevo fino)'; m.receiveShadow = true; m.matrixAutoUpdate = false;
   await vestirQuadrado(m, qd, pos, idx, CH.alturaBorda).catch((e) => console.warn('ruas do quadrado', qd.k, e)); // asfalto, calçada, meio-fio e trilhos
+  if (quadrados.has(qd.k)) { m.userData.soltar?.(); g.dispose(); tex?.dispose(); m.material.dispose(); return; }
   cena.add(m); quadrados.set(qd.k, m); VIDA_CANTAO?.entra(qd);
   const cg = chaoGrosso.get(qd.k); if (cg) cg.visible = false;
   renderer.shadowMap.needsUpdate = true;
@@ -761,8 +764,8 @@ function quadradosSobDemanda(agora) {
   const p = camera.position, dist = (q) => Math.hypot(q.x0 + 500 - p.x, q.z0 + 500 - p.z) - 707;
   for (const [k, m] of quadrados) { const q = INDICE_TERRENO.quadrados.find((x) => x.k === k); if (dist(q) > 2600) { cena.remove(m); m.userData.soltar?.(); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); quadrados.delete(k); VIDA_CANTAO?.sai(k); const cg = chaoGrosso.get(k); if (cg) cg.visible = true; } }
   let melhor = null, dm = 1600;
-  for (const q of INDICE_TERRENO.quadrados) { if (quadrados.has(q.k) || quadFalhos.has(q.k)) continue; const d = dist(q); if (d < dm) { dm = d; melhor = q; } }
-  if (melhor) { carregandoQ = melhor.k; carregarQuadrado(melhor, INDICE_TERRENO).catch((e) => { console.warn('quadrado', melhor.k, e); quadFalhos.add(melhor.k); }).finally(() => { carregandoQ = null; }); }
+  for (const q of INDICE_TERRENO.quadrados) { if (quadrados.has(q.k) || !quadFalhos.pode(q.k, agora)) continue; const d = dist(q); if (d < dm) { dm = d; melhor = q; } }
+  if (melhor) { carregandoQ = melhor.k; carregarQuadrado(melhor, INDICE_TERRENO).then(() => quadFalhos.limpa(melhor.k), (e) => { console.warn('quadrado', melhor.k, e); quadFalhos.marca(melhor.k, e); }).finally(() => { carregandoQ = null; }); }
 }
 // troca por distância: no laço, quando a câmera anda (ou a cada 0,5 s)
 const vB = new THREE.Vector3(), camLOD = new THREE.Vector3(1e9, 0, 0); let tLOD = 0;
