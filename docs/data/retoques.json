@@ -2,7 +2,7 @@
  "440197": {"parede": "#d9b468", "telhado": "#4f5256", "fonte": "Hotel Les Trois Rois, foto do Commons"},
  "243003482": {"parede": "#eadfc8", "telhado": "#8c9aa6", "fonte": "Synagoge Basel"},
  "440599": {"parede": "#a8945e", "fonte": "Markgräflerhof"},
- "243011533": {"parede": "#ecebe6", "telhado": "#7a5040", "fonte": "Das Weisse Haus"},
+ "243011533": {"parede": "#e8eaec", "telhado": "#7a5040", "fonte": "foto: https://commons.wikimedia.org/wiki/File:Alte_Universit%C3%A4t,_Blaues_und_Weisses_Haus_n_Basel_(2023).jpg (JoachimKohler-HB, CC BY-SA 4.0); ala branca à direita do Blaues Haus, ~10 eixos com venezianas azul-acinzentadas", "mat": 0, "jan": 10, "ven": "#8e9db0", "frente": 330, "jw": 0.4, "jh": 0.5},
  "440812": {"parede": "#a5584a", "mat": 1, "fonte": "Haus zum Kirschgarten"},
  "2085021": {"parede": "#7d6046", "mat": 2, "fonte": "BIZ-Turm (bronze)"},
  "243056792": {"parede": "#a8acb0", "mat": 2, "fonte": "Meret Oppenheim Hochhaus"},
@@ -46,5 +46,8 @@
  "454063": {"parede": "#e5d8bd", "frente": 150, "fonte": "panorama do Münster: https://commons.wikimedia.org/wiki/File:Basel_-_M%C3%BCnsterpanorama_Juni_2019.jpg (Wladyslaw Sojka, FAL); Oberer Rheinweg 5, casa ocre-creme ao lado do Hotel Krafft"},
  "454083": {"parede": "#e9e8e4", "ven": "#8f94a0", "frente": 150, "fonte": "panorama do Münster: https://commons.wikimedia.org/wiki/File:Basel_-_M%C3%BCnsterpanorama_Juni_2019.jpg (Wladyslaw Sojka, FAL); Oberer Rheinweg 21, reboco branco, venezianas cinza-lilás"},
  "454084": {"parede": "#dcdcda", "ven": "#8dabaf", "frente": 135, "fonte": "panorama do Münster: https://commons.wikimedia.org/wiki/File:Basel_-_M%C3%BCnsterpanorama_Juni_2019.jpg (Wladyslaw Sojka, FAL); Oberer Rheinweg 23, reboco claro, venezianas verde-água"},
- "2083551": {"parede": "#d9b4a4", "ven": "#e6e1dc", "frente": 135, "fonte": "panorama do Münster: https://commons.wikimedia.org/wiki/File:Basel_-_M%C3%BCnsterpanorama_Juni_2019.jpg (Wladyslaw Sojka, FAL); Oberer Rheinweg 51, reboco rosa-salmão, venezianas brancas"}
+ "2083551": {"parede": "#d9b4a4", "ven": "#e6e1dc", "frente": 135, "fonte": "panorama do Münster: https://commons.wikimedia.org/wiki/File:Basel_-_M%C3%BCnsterpanorama_Juni_2019.jpg (Wladyslaw Sojka, FAL); Oberer Rheinweg 51, reboco rosa-salmão, venezianas brancas"},
+ "440064": {"parede": "#c9d4de", "telhado": "#5e4438", "mat": 0, "jan": 18, "frente": 330, "jw": 0.42, "jh": 0.5, "fonte": "foto: https://commons.wikimedia.org/wiki/File:Alte_Universit%C3%A4t,_Blaues_und_Weisses_Haus_n_Basel_(2023).jpg (JoachimKohler-HB, CC BY-SA 4.0); fachada para o Reno azul-acinzentada clara com pilastras brancas, 18 eixos em 3 andares, caixilhos de madeira escura, sem venezianas"},
+ "440006": {"parede": "#efe4bf", "telhado": "#6fa596", "mat": 0, "jan": 17, "frente": 45, "jw": 0.45, "jh": 0.5, "fonte": "foto: https://commons.wikimedia.org/wiki/File:Alte_Universit%C3%A4t,_Blaues_und_Weisses_Haus_n_Basel_(2023).jpg (JoachimKohler-HB, CC BY-SA 4.0); reboco creme-amarelo com molduras ocre, ~17 eixos de janelas de duas folhas, telhado de cobre verde"},
+ "454175": {"telhado": "#5b7f72", "mat": 1, "jan": 2, "frente": 240, "jw": 0.35, "jh": 0.5, "fonte": "foto: https://commons.wikimedia.org/wiki/File:Basel_Unterer_Rheinweg_(217731878).jpg (Antonio Zugaldia, CC BY 2.0); vizinha rio acima do Unterer Rheinweg 14 (casada pela geometria): tijolo alaranjado com molduras de pedra clara, 2 eixos na empena para o rio, mansarda de cobre verde"}
 }

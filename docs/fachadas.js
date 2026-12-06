@@ -624,7 +624,8 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           if (peit > 0.5 && tem < 0.5) { cJan = ${L('#cfc8bb')}; tem = 1.0; }
           float borda = temMold > 0.5 ? bm + 0.01 : 0.01;
           // venezianas de madeira (casas antigas de reboco): verde-acinzentadas, azuis e cinzas, não o verde saturado
-          float temVen = mat < 0.5 && (venFoto > 0.5 || (antigo > 0.5 && fh21(vec2(vPidF, 31.0)) > 0.42)) ? 1.0 : 0.0;
+          // fachada lida de foto sem cor de veneziana (ven) é fachada sem venezianas (Blaues Haus, Alte Universität…)
+          float temVen = mat < 0.5 && (venFoto > 0.5 || (janFoto < 0.5 && antigo > 0.5 && fh21(vec2(vPidF, 31.0)) > 0.42)) ? 1.0 : 0.0;
           float k = fh21(vec2(vPidF, 32.0));
           vec3 cs = venFoto > 0.5 ? venCor : k < 0.35 ? ${L('#7d9484')} : k < 0.6 ? ${L('#6f7d73')} : k < 0.75 ? ${L('#5a8a9a')} : k < 0.92 ? ${L('#8f9290')} : ${L('#6b5444')};
           cs *= 1.0 - 0.18 * smoothstep(0.35, 0.65, abs(fract(fv * fh / 0.07) - 0.5)) * fino;
