@@ -5,9 +5,13 @@
 >   `script/predios_cantao.py`), com os atributos do GWR em `data/cantao/predios.json`, chegados depois da abertura;
 > - relevo fino swissALTI3D 0,5 m e foto SWISSIMAGE 10 cm por quadrado de 1 km (63 quadrados, `script/terreno_cantao.py`),
 >   sob demanda e soltos de longe; o chão de 30 m do Copernicus (`cantao.bin`) fica por baixo, por quadrado;
-> - 21.139 árvores do cadastro (`script/arvores.py --cantao`).
+> - 21.139 árvores do cadastro (`script/arvores.py --cantao`), apoiadas no swissALTI3D 0,5 m (mediana 0,13 m do relevo fino
+>   desenhado; no chão de 30 m eram 1,1 m);
+> - a e-bike anda no cantão inteiro: ladrilhos de 1 km de ocupação e altura (`jogo.js`), montados perto da bici com os
+>   blocos já chegados e o relevo fino, soltos a 1,6 km; a fronteira de Basel-Stadt e a água barram.
 > - Fontes em `data/raw/cantao/` (`script/baixa_cantao.py`, ~10 GB). Aberto fora do recorte: ruas desenhadas, meio-fio,
->   bancos, postes, gente, carros e bondes (a foto aérea mostra as ruas); a e-bike só anda no recorte.
+>   bancos, postes, gente, carros e bondes (a foto aérea mostra as ruas); fora do recorte não há pontes no chão da e-bike
+>   (o relevo é o do terreno: sobre o Wiese ela desce ao leito, barrada pela água) nem boia no Reno.
 
 Hoje o modelo cobre um recorte de 6,6 km² (`recorte_lv95` 2609600–2613000 × 1266150–1268100). Basel-Stadt tem
 37 km². Esta nota reúne o que pesa hoje, o que pesaria o cantão inteiro (estimativa) e a memória medida no tour.
