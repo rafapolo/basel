@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Rua do centro a partir do Street View (tarefa 23, 2026-12-06): abrigos de bonde de vidro nas paradas, fileiras de motos
+e scooters, vagas pintadas na rua, canteiros redondos de concreto, lampiões de ferro junto ao Reno e a pele de alumínio
+trançado da Messe (Halle 1, Herzog & de Meuron). Gera docs/data/centro.json, lido por docs/centro.js.
+
+Fontes:
+  <dados>/raw/osm.json                  ruas e plataformas do OSM (public_transport=platform, shelter=yes). © OpenStreetMap, ODbL
+  <dados>/17-detalhes/osm_mobiliario.json  paradas em nó com shelter=yes (script/baixa_osm.py). © OpenStreetMap, ODbL
+  data/23-centro/osm_rua.json           OSM (Overpass, baixado aqui se faltar): amenity=motorcycle_parking,
+                                        amenity=parking + parking=street_side|lane, man_made=planter. © OpenStreetMap, ODbL
+Também lê docs/data/predios.json, predios.v2.bin (sólidos da Messe), ruas.json, reno.json, detalhes.json (postes que já
+existem) e ruas_a.webp (máscara de rua e calçada, 0,5 m/px).
+
+<dados> é a pasta data/ do repositório; numa worktree sem data/, BASEL_DADOS aponta para a do checkout principal.
+Coordenadas locais como no resto do projeto: x = leste, z = −norte. `a` é a rotação em Y que leva o +z local à direção
+dada: atan2(nx, nz) (como em script/detalhes.py).
+
+Uso: BASEL_DADOS=/caminho/data uv run --with numpy --with shapely --with pyproj --with pillow script/centro.py
+"""
+import json
+import math
+import os
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+import shapely
+from PIL import Image
+from pyproj import Transformer
+from shapely import STRtree
+from shapely.geometry import LineString, Point, Polygon
+
+import compacta
+import recorte as RC
+
+RAIZ = Path(__file__).resolve().parent.parent
+DADOS = Path(os.environ.get("BASEL_DADOS", RAIZ / "data"))
+DOCS = RAIZ / "docs/data"
+rng = np.random.default_rng(23)
+
+meta = json.loads((DOCS / "predios.json").read_text())
+P = meta["predios"]
+E0, N0 = meta["origem_lv95"]
+RE0, RN0, RE1, RN1 = meta["recorte_lv95"]
+XMIN, XMAX, ZMIN, ZMAX = RE0 - E0, RE1 - E0, -(RN1 - N0), -(RN0 - N0)
+tr = Transformer.from_crs(4326, 2056, always_xy=True)
+
+
+def local(lon, lat):
+    e, n = tr.transform(lon, lat)
+    return round(e - E0, 2), round(-(n - N0), 2)
+
+
+def dentro(x, z, folga=4):
+    return XMIN + folga < x < XMAX - folga and ZMIN + folga < z < ZMAX - folga
+
+
+def ang(nx, nz):
+    return round(math.atan2(nx, nz), 3)
+
+
+# ---------- OSM extra (motos, vagas, canteiros): baixa uma vez ----------
+OSM_RUA = RAIZ / "data/23-centro/osm_rua.json"
+if not OSM_RUA.exists() and (DADOS / "23-centro/osm_rua.json").exists():
+    OSM_RUA = DADOS / "23-centro/osm_rua.json"
+if not OSM_RUA.exists():
+    S, W, N, E = RC.bbox_wgs84(60)
+    B = f"({S},{W},{N},{E})"
+    q = (f'[out:json][timeout:180];(node["amenity"="motorcycle_parking"]{B};way["amenity"="motorcycle_parking"]{B};'
+         f'node["man_made"="planter"]{B};way["man_made"="planter"]{B};'
+         f'node["amenity"="parking"]["parking"~"street_side|lane"]{B};way["amenity"="parking"]["parking"~"street_side|lane"]{B};);out tags geom;')
+    for url in ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"] * 2:
+        try:
+            req = urllib.request.Request(url, data=urllib.parse.urlencode({"data": q}).encode(), headers={"User-Agent": "basel-3d-prototipo/0.1 (https://rafapolo.github.io/basel/)"})
+            corpo = urllib.request.urlopen(req, timeout=240).read()
+            if json.loads(corpo).get("elements"):
+                OSM_RUA.parent.mkdir(parents=True, exist_ok=True)
+                OSM_RUA.write_bytes(corpo)
+                break
+        except Exception as e:
+            print("overpass:", url.split("/")[2], str(e)[:80])
+            time.sleep(10)
+rua_osm = json.loads(OSM_RUA.read_text())["elements"]
+osm = json.loads((DADOS / "raw/osm.json").read_text())["elements"]
+mob_p = DADOS / "17-detalhes/osm_mobiliario.json"
+mob = json.loads(mob_p.read_text())["elements"] if mob_p.exists() else []
+
+
+def geom(e):
+    return [local(p["lon"], p["lat"]) for p in e.get("geometry", [])] if e["type"] == "way" else [local(e["lon"], e["lat"])]
+
+
+# ---------- máscara de rua/calçada (como em detalhes.py) ----------
+ma = np.asarray(Image.open(DOCS / "ruas_a.webp").convert("RGB")).astype(np.float32) / 255
+COB = np.clip(ma.sum(axis=2), 0, 1)
+
+
+def andavel(x, z, lim=0.35):
+    c, r = int((x - XMIN) / 0.5), int((z - ZMIN) / 0.5)
+    return 0 <= r < COB.shape[0] and 0 <= c < COB.shape[1] and COB[r, c] > lim
+
+
+# ---------- ruas e trilhos ----------
+ruas = json.loads((DOCS / "ruas.json").read_text())
+linhas = [(l, LineString(np.array(l["c"]).reshape(-1, 2))) for l in ruas["linhas"] if len(l["c"]) >= 4]
+trilhos = [g for l, g in linhas if l["t"] == "tram"]
+arv_tri = STRtree(trilhos)
+carro = [g for l, g in linhas if l["t"] in ("primary", "secondary", "tertiary", "residential", "unclassified", "living_street", "service", "secondary_link", "primary_link")]
+arv_carro = STRtree(carro)
+
+
+def dist_trilho(x, z):
+    pt = Point(x, z)
+    return trilhos[int(arv_tri.nearest(pt))].distance(pt)
+
+
+def mais_proxima(arv, gs, x, z):
+    pt = Point(x, z)
+    g = gs[int(arv.nearest(pt))]
+    return g, g.distance(pt)
+
+
+reno = [Polygon(np.array(a).reshape(-1, 2)).buffer(0) for a in json.loads((DOCS / "reno.json").read_text())["aneis"]]
+RENO = shapely.union_all(reno)
+
+
+def retangulo(pts):
+    """centro, direção unitária do lado comprido, comprimento e largura do retângulo mínimo em volta dos pontos."""
+    g = shapely.MultiPoint(pts).minimum_rotated_rectangle
+    if g.geom_type != "Polygon":
+        (ax, az), (bx, bz) = pts[0], pts[-1]
+        L = math.hypot(bx - ax, bz - az) or 1
+        return ((ax + bx) / 2, (az + bz) / 2), ((bx - ax) / L, (bz - az) / L), L, 0.0
+    c = list(g.exterior.coords)[:4]
+    e1 = (c[1][0] - c[0][0], c[1][1] - c[0][1]); e2 = (c[2][0] - c[1][0], c[2][1] - c[1][1])
+    l1, l2 = math.hypot(*e1), math.hypot(*e2)
+    u, L, W = (e1, l1, l2) if l1 >= l2 else (e2, l2, l1)
+    n = math.hypot(*u) or 1
+    return (g.centroid.x, g.centroid.y), (u[0] / n, u[1] / n), L, W
+
+
+# ---------- abrigos de bonde: plataformas com shelter=yes ----------
+abrigos = []
+for e in osm + mob:
+    t = e.get("tags", {})
+    if t.get("shelter") != "yes" or t.get("public_transport") != "platform":
+        continue
+    pts = geom(e)
+    (cx, cz), (ux, uz), L, W = retangulo(pts) if len(pts) > 1 else (pts[0], (1, 0), 0, 0)
+    if not dentro(cx, cz, 6):
+        continue
+    via, dv = mais_proxima(arv_tri, trilhos, cx, cz)
+    if dv > 14:  # parada de ônibus longe do bonde: alinha com a rua
+        via, dv = mais_proxima(arv_carro, carro, cx, cz)
+    if len(pts) == 1 or L < 1:  # nó: alinha com a via mais próxima
+        s = via.project(Point(cx, cz)); a, b = via.interpolate(max(0, s - 1)), via.interpolate(min(via.length, s + 1))
+        n = math.hypot(b.x - a.x, b.y - a.y) or 1; ux, uz = (b.x - a.x) / n, (b.y - a.y) / n; L = 12
+    # normal para a via (a frente aberta do abrigo olha para o trilho); o abrigo fica no fundo da plataforma
+    nx, nz = -uz, ux
+    p = via.interpolate(via.project(Point(cx, cz)))
+    if (p.x - cx) * nx + (p.y - cz) * nz < 0:
+        nx, nz = -nx, -nz
+    recua = max(0.0, W / 2 - 1.2) if W > 0 else 1.4
+    x, z = cx - nx * recua, cz - nz * recua
+    comp = round(float(np.clip(L * 0.4, 5.0, 11.0)), 1)
+    if any(math.hypot(x - a[0], z - a[1]) < 6 for a in abrigos):
+        continue
+    abrigos.append([round(x, 2), round(z, 2), ang(nx, nz), comp])
+print("abrigos de bonde:", len(abrigos))
+
+# ---------- motos e scooters: amenity=motorcycle_parking (fileiras ao longo do lado comprido) ----------
+motos = []
+for e in rua_osm:
+    t = e.get("tags", {})
+    if t.get("amenity") != "motorcycle_parking":
+        continue
+    pts = geom(e)
+    (cx, cz), (ux, uz), L, W = retangulo(pts) if len(pts) > 2 else (pts[0], (1, 0), 6, 2)
+    if len(pts) <= 2:
+        via, _ = mais_proxima(arv_carro, carro, cx, cz)
+        s = via.project(Point(cx, cz)); a, b = via.interpolate(max(0, s - 1)), via.interpolate(min(via.length, s + 1))
+        n = math.hypot(b.x - a.x, b.y - a.y) or 1; ux, uz = (b.x - a.x) / n, (b.y - a.y) / n
+        L = float(t.get("capacity", 6)) * 1.0 if str(t.get("capacity", "")).isdigit() else 6
+    if not dentro(cx, cz, 3):
+        continue
+    nx, nz = -uz, ux
+    cap = int(t["capacity"]) if str(t.get("capacity", "")).isdigit() else int(L / 1.0)
+    k = max(2, min(cap, int(L / 0.95), 40))
+    for i in range(k):
+        s = (i - (k - 1) / 2) * min(1.0, L / k)
+        if rng.random() < 0.18:  # vaga vazia
+            continue
+        x, z = cx + ux * s, cz + uz * s
+        # a moto fica perpendicular à fileira, de frente para a rua (com variação de poucos graus)
+        a = ang(nx, nz) + float(rng.normal(0, 0.08))
+        motos.append([round(x, 2), round(z, 2), round(a, 2), int(rng.random() < 0.45)])
+print("motos e scooters:", len(motos))
+
+# ---------- vagas pintadas: amenity=parking + parking=street_side|lane ----------
+# Basel: zona azul (Blaue Zone) nas ruas de moradia, branca (paga) no centro, amarela (entrega, táxi, deficientes) aqui e ali
+CENTRO = Point(0, 150)
+vagas = []
+for e in rua_osm:
+    t = e.get("tags", {})
+    if t.get("amenity") != "parking" or t.get("parking") not in ("street_side", "lane") or e["type"] != "way":
+        continue
+    pts = geom(e)
+    (cx, cz), (ux, uz), L, W = retangulo(pts)
+    if not dentro(cx, cz, 3) or L < 4:
+        continue
+    orient = t.get("orientation", "")
+    perp = orient in ("perpendicular", "diagonal") or (W > 3.6 and orient != "parallel")
+    passo = 2.6 if perp else 5.6
+    W = max(2.0, min(W, 5.2 if perp else 2.3))
+    cor = 1 if Point(cx, cz).distance(CENTRO) < 700 and rng.random() < 0.6 else 0
+    if rng.random() < 0.1:
+        cor = 2
+    vagas.append([round(cx, 2), round(cz, 2), ang(ux, uz), round(L, 1), round(W, 1), round(passo, 1), cor])
+print("faixas de vagas do OSM:", len(vagas), "(fora: muitas caem na calçada do chão desenhado; as vagas saem dos carros de vida.js)")
+vagas = []
+
+# ---------- canteiros redondos de concreto: OSM planter + zonas de pedestre (semente fixa) ----------
+canteiros = []
+for e in rua_osm:
+    if e.get("tags", {}).get("man_made") == "planter":
+        pts = geom(e)
+        cx, cz = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+        if dentro(cx, cz, 3):
+            canteiros.append([round(cx, 2), round(cz, 2), 0.9])
+ped = [g for l, g in linhas if l["t"] == "pedestrian" and g.length > 25]
+for g in ped:
+    for s in np.arange(9.0, g.length - 6, 34.0):
+        a, b = g.interpolate(s), g.interpolate(min(g.length, s + 1))
+        n = math.hypot(b.x - a.x, b.y - a.y) or 1
+        nx, nz = -(b.y - a.y) / n, (b.x - a.x) / n
+        lado = 1 if rng.random() < 0.5 else -1
+        for off in (2.6, 1.6):
+            x, z = a.x + nx * off * lado, a.y + nz * off * lado
+            if not dentro(x, z, 4) or dist_trilho(x, z) < 4.5 or RENO.contains(Point(x, z)):
+                continue
+            if not all(andavel(x + dx, z + dz, 0.5) for dx, dz in ((1.3, 0), (-1.3, 0), (0, 1.3), (0, -1.3), (0, 0))):
+                continue
+            if any(math.hypot(x - c[0], z - c[1]) < 12 for c in canteiros):
+                continue
+            canteiros.append([round(x, 2), round(z, 2), round(float(rng.choice([0.7, 0.85, 1.0])), 2)])
+            break
+print("canteiros redondos:", len(canteiros))
+
+# ---------- lampiões de ferro junto ao Reno: no lado do rio das ruas da margem, a cada ~24 m ----------
+D = json.loads((DOCS / "detalhes.json").read_text())
+postes = np.array([[l[0], l[1]] for l in D["lampadas"]])
+MARGEM = ("Oberer Rheinweg", "Unterer Rheinweg", "Schifflände", "St. Johanns-Rheinweg", "St. Alban-Rheinweg", "Rheinsprung", "Blumenrain")
+lampioes = []
+for l, g in linhas:
+    if l.get("n") not in MARGEM or l["t"] in ("platform", "steps", "tram"):
+        continue
+    if g.distance(RENO) > 30:
+        continue
+    for s in np.arange(6.0, g.length - 3, 24.0):
+        a, b = g.interpolate(s), g.interpolate(min(g.length, s + 1))
+        n = math.hypot(b.x - a.x, b.y - a.y) or 1
+        nx, nz = -(b.y - a.y) / n, (b.x - a.x) / n
+        if RENO.distance(Point(a.x + nx * 5, a.y + nz * 5)) > RENO.distance(Point(a.x - nx * 5, a.y - nz * 5)):
+            nx, nz = -nx, -nz  # normal para o rio
+        x = z = None
+        for off in (3.4, 2.8, 2.2, 4.2, 5.2):
+            px, pz = a.x + nx * off, a.y + nz * off
+            if RENO.distance(Point(px, pz)) < 0.8:
+                continue
+            x, z = px, pz
+            break
+        if x is None or not dentro(x, z, 3) or RENO.distance(Point(x, z)) > 14:
+            continue
+        if len(postes) and np.min(np.hypot(postes[:, 0] - x, postes[:, 1] - z)) < 8:
+            continue
+        if any(math.hypot(x - c[0], z - c[1]) < 15 for c in lampioes):
+            continue
+        lampioes.append([round(x, 2), round(z, 2)])
+print("lampiões do Reno:", len(lampioes))
+
+# ---------- Messe (Halle 1): paredes dos sólidos acima da City Lounge, para a pele de alumínio trançado ----------
+q, ids = compacta.le_predios(DOCS / "predios.v2.bin")
+pos = q.astype(np.float64) / meta["escala"]
+dz = np.array([P[i].get("dz", 0) for i in ids])
+pos[:, 1] -= dz
+tri = pos.reshape(-1, 3, 3)
+tid = ids[::3]
+cen = tri.mean(axis=1)
+caixa = (cen[:, 0] > 760) & (cen[:, 0] < 905) & (cen[:, 2] > -675) & (cen[:, 2] < -520)
+alvos = [int(i) for i in np.unique(tid[caixa]) if P[int(i)].get("egid") == 243053610]  # Messeplatz 1, o Halle 1 de 2013 (o 13 é a garagem de 1971)
+Y_PELE = 21.0  # a pele começa ~8 m acima da praça (~12,6 m): embaixo, a vitrine do térreo
+pele = []
+
+
+def corta(poli, yc):
+    """recorta o polígono (lista de pontos 3D) no semiespaço y >= yc."""
+    out = []
+    for i in range(len(poli)):
+        a, b = poli[i], poli[(i + 1) % len(poli)]
+        ia, ib = a[1] >= yc, b[1] >= yc
+        if ia:
+            out.append(a)
+        if ia != ib:
+            t = (yc - a[1]) / (b[1] - a[1])
+            out.append(a + (b - a) * t)
+    return out
+
+
+for t, i in zip(tri[np.isin(tid, alvos)], tid[np.isin(tid, alvos)]):
+    nrm = np.cross(t[1] - t[0], t[2] - t[0])
+    ln = np.linalg.norm(nrm)
+    if ln < 1e-6 or abs(nrm[1] / ln) > 0.2:
+        continue
+    nrm /= ln
+    c = corta([t[0], t[1], t[2]], Y_PELE)
+    if len(c) < 3:
+        continue
+    for k in range(1, len(c) - 1):
+        # a ordem dos vértices do swissBUILDINGS3D não diz de que lado é fora: uma cópia 15 cm para cada lado (a de dentro some
+        # na parede)
+        for lado in (1, -1):
+            for v in (c[0], c[k], c[k + 1]):
+                w = v + nrm * 0.15 * lado
+                pele += [round(float(w[0]), 2), round(float(w[1]), 2), round(float(w[2]), 2)]
+print("Messe: sólidos", alvos, "→", len(pele) // 9, "triângulos de pele")
+
+saida = {"abrigos": abrigos, "motos": motos, "vagas": vagas, "canteiros": canteiros, "lampioes": lampioes, "messe": pele}
+destino = DOCS / "centro.json"
+destino.write_text(json.dumps(saida, separators=(",", ":"), ensure_ascii=False))
+print("gravado", destino, round(destino.stat().st_size / 1024), "KB")
