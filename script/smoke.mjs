@@ -21,7 +21,7 @@ try {
     pg.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_FAILED/.test(m.text())) erros.push(`console: ${m.text()}`); }); // recursos de fora bloqueados acima
     pg.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(new URL(url).origin)) erros.push(`${r.status()} ${r.url()}`); });
     await pg.goto(url + q, { waitUntil: 'load', timeout: 60000 });
-    await pg.waitForSelector('#carregando.fora', { state: 'attached', timeout: 90000 });
+    await pg.waitForSelector('#carregando.fora', { state: 'attached', timeout: +(process.env.SMOKE_TEMPO || 90000) }); // SMOKE_TEMPO: máquina carregada
     const ok = await pg.evaluate(() => !!window.ceu && typeof window.ceu.estado === 'function');
     if (!ok) erros.push(`${q}: window.ceu ausente`);
     console.log(`ok ${q}`);

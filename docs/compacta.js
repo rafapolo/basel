@@ -1,4 +1,5 @@
 // Decodificador do formato compacto das malhas (tarefa 20; codificador e formato em script/compacta.py).
+import { baixaMalha, bufDe } from './rede.js';
 // decodifica(buf, ncol, nbIndice) -> { cols: [Int16Array x ncol] (vértices únicos), idx: Uint32Array }
 export function decodifica(buf, ncol, nbIndice) {
   const dv = new DataView(buf), nu = dv.getUint32(0, true), ni = dv.getUint32(4, true);
@@ -27,22 +28,11 @@ export function decodifica(buf, ncol, nbIndice) {
 }
 
 // baixa uma malha: no site publicado (script/build.js põe window.BASEL_GZ) vem a cópia .gz feita com zopfli, ~4% menor
-// que o gzip do GitHub Pages, aberta aqui; em desenvolvimento, o arquivo como está em docs/data
+// que o gzip do GitHub Pages, aberta aqui; em desenvolvimento, o arquivo como está em docs/data. Com nova tentativa e
+// tempo-limite por inatividade (rede.js): um tropeço da rede não derruba a abertura
 // conta os bytes que chegam (barra da abertura, window.carga em index.html); o total vem do Content-Length, quando há
-function contando(r, url) {
-  const total = +r.headers.get('content-length') || 0;
-  if (!globalThis.carga || !r.body) return r.body;
-  let n = 0;
-  globalThis.carga.bytes(url, 0, total);
-  return r.body.pipeThrough(new TransformStream({ transform(ch, c) { n += ch.byteLength; globalThis.carga.bytes(url, n, total); c.enqueue(ch); } }));
-}
 export async function baixaBin(url) {
-  if (globalThis.BASEL_GZ && typeof DecompressionStream === 'function') {
-    try {
-      const r = await fetch(url + '.gz');
-      if (r.ok) return await new Response(contando(r, url).pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-    } catch { /* cai no arquivo sem .gz */ }
-  }
-  const r = await fetch(url);
-  return new Response(contando(r, url)).arrayBuffer();
+  const c = globalThis.carga, progresso = c ? (n, total) => c.bytes(url, n, total) : null;
+  progresso?.(0, 0);
+  return bufDe(await baixaMalha(url, !!globalThis.BASEL_GZ, { progresso }));
 }

@@ -8,6 +8,7 @@
 // leve, 60% dela, e metade dos pedestres).
 
 import { injetarNeve } from './neve.js';
+import { baixaJSON } from './rede.js';
 
 export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, base = 'data/cantao/' }) {
   const DET = window.detalhes?.modelos, VID = window.vida?.modelos, VS = window.vida?.S;
@@ -74,7 +75,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
     if (quads.has(qd.k) || pedidos.has(qd.k)) return;
     baixaBondes();
     pedidos.add(qd.k);
-    const D = await fetch(`${base}v_${qd.k}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const D = await baixaJSON(`${base}v_${qd.k}.json`).catch(() => null); // com nova tentativa (rede.js)
     if (!pedidos.has(qd.k)) return; // saiu antes de chegar
     pedidos.delete(qd.k);
     const Q = { x0: qd.x0, z0: qd.z0, malhas: [], caminhos: [] };
@@ -230,7 +231,8 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
   const NB = 56;
   const mB = B ? [B.cab, B.meio, B.cabBLT, B.meioBLT].map((g, i) => { const m = new THREE.InstancedMesh(g, B.mat, i % 2 ? NB : NB * 2); m.frustumCulled = false; m.count = 0; m.name = 'cantão (bondes)'; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); grupo.add(m); return m; }) : null;
   let pediuBondes = false; // os trilhos de fora (368 kB) só quando o primeiro quadrado chega
-  const baixaBondes = () => { if (pediuBondes) return; pediuBondes = true; fetch(base + 'bondes.json').then((r) => (r.ok ? r.json() : null)).then((J) => {
+  // se falhar (depois das novas tentativas de rede.js), o próximo quadrado pede de novo
+  const baixaBondes = () => { if (pediuBondes) return; pediuBondes = true; baixaJSON(base + 'bondes.json').catch(() => { pediuBondes = false; return null; }).then((J) => {
     if (!J) return;
     const DS = J.passo, V = 6.5, PARA = 18; // velocidade média entre paradas e tempo parado
     trechos = J.trechos.map((t, ti) => {

@@ -13,10 +13,14 @@
 // vértices e triângulos dela, borda(x, z) = altura do relevo do recorte junto à borda dele (ou null), para os trilhos
 // que atravessam a fresta entre as duas malhas. m.userData.soltar() libera a máscara e as malhas (ao descartar o quadrado).
 import * as THREE from 'three';
+import { tarefa } from './carga.js'; // máscara e linhas baixadas e decodificadas nos workers de carga
+import { baixaJSON } from './rede.js';
 
 const BASE = 'data/cantao/';
 let indice = null;
-const ind = () => (indice ??= fetch(BASE + 'ruas.json').then((r) => (r.ok ? r.json() : null)).catch(() => null)
+// índices com nova tentativa (rede.js); se ainda assim falharem, o próximo quadrado pede de novo (antes ficava sem ruas
+// e sem pontes até recarregar a página)
+const ind = () => (indice ??= baixaJSON(BASE + 'ruas.json').catch(() => { indice = null; return null; })
   .then((j) => new Map((j?.quadrados ?? []).map((q) => [q.k, q]))));
 const matLinhas = new THREE.MeshLambertMaterial({ vertexColors: true });
 const C_MEIO_FIO = new THREE.Color(0x9a948a), C_TRILHO = new THREE.Color(0x8b8e92), C_POSTE = new THREE.Color(0x9a9a98);
@@ -29,7 +33,7 @@ const matFio = new THREE.LineBasicMaterial({ color: 0x2a2622 });
 const matPonte = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 // pontes do cantão (script/pontes_cantao.py): uma vez só, para os quadrados e para a e-bike (jogo.js)
 let pontesP = null;
-export const pontes = () => (pontesP ??= fetch(BASE + 'pontes.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => (j?.pontes ?? []).map((p) => {
+export const pontes = () => (pontesP ??= baixaJSON(BASE + 'pontes.json').catch(() => { pontesP = null; return null; }).then((j) => (j?.pontes ?? []).map((p) => {
   const n = p.c.length / 3, x = new Float32Array(n), y = new Float32Array(n), z = new Float32Array(n);
   for (let i = 0; i < n; i++) { x[i] = p.c[i * 3] / 10; y[i] = p.c[i * 3 + 1] / 10; z[i] = p.c[i * 3 + 2] / 10; }
   return { t: p.t, w: p.w, l: p.l, x, y, z, n, mx: x[n >> 1], mz: z[n >> 1] };
@@ -325,10 +329,14 @@ export async function vestirQuadrado(m, qd, pos, idx, borda = null) {
   let alt = null; const altQ = () => (alt ??= grade(pos, idx, qd.x0, qd.z0, borda));
   m.userData.alt = (x, z) => altQ()(x, z); // a altura desta malha (fachadas dos blocos do cantão, cidade.js)
   if (!item && !minhas.length) return;
-  const [tex, buf] = item ? await Promise.all([
-    new THREE.TextureLoader().loadAsync(`${BASE}r_${qd.k}.webp`).catch(() => null),
-    fetch(`${BASE}r_${qd.k}.bin`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
+  // máscara como ImageBitmap sem pré-multiplicar nem converter cor (o canal A é dado: o paralelepípedo), decodificada fora
+  const abs = (u) => new URL(u, location.href).href;
+  const [bmp, buf] = item ? await Promise.all([
+    tarefa('imagem', { url: abs(`${BASE}r_${qd.k}.webp`) }).then((x) => x.bmp).catch(() => null),
+    tarefa('bin', { url: abs(`${BASE}r_${qd.k}.bin`) }).catch(() => null),
   ]) : [null, null];
+  const tex = bmp ? new THREE.Texture(bmp) : null;
+  if (tex) tex.onUpdate = () => bmp.close?.(); // na GPU basta
   const soltos = [];
   // um LOD por malha: o que só vale de perto
   const lodDe = (g, mat, longe, nome, fios = null) => {
@@ -347,7 +355,7 @@ export async function vestirQuadrado(m, qd, pos, idx, borda = null) {
   };
   const geoFios = (F) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(F, 3)); return g; };
   if (tex) {
-    tex.flipY = false; tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 8; tex.generateMipmaps = true;
+    tex.flipY = false; tex.premultiplyAlpha = false; tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 8; tex.generateMipmaps = true; tex.needsUpdate = true;
     const mat = m.material, U = { uRuaMasc: { value: tex }, uRuaQ: { value: new THREE.Vector2(qd.x0, qd.z0) } };
     // encadeia o que já houver no material (sombra em cascata, neve), como ceu.js e cidade.js fazem
     const antes = mat.onBeforeCompile, chave = mat.customProgramCacheKey();
