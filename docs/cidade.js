@@ -642,12 +642,15 @@ async function carregarCantao() {
     return ((a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + e * u) * v) / 10; };
   criarArvores({ THREE, cena, camera, altura: (x, z) => (CH.dentro(x, z) ? altura(x, z) : alturaCantao(x, z)), dentro: () => true, ceu, base: 'data/cantao/' }).catch((e) => console.warn('árvores do cantão', e));
   // relevo fino e foto do cantão (script/terreno_cantao.py): índice dos quadrados de 1 km, baixados sob demanda (abaixo)
-  INDICE_TERRENO = await fetch('data/cantao/terreno.json').then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  const indiceT = await fetch('data/cantao/terreno.json').then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  // mobiliário e vida do cantão (vidacantao.js, script/vida_cantao.py): por quadrado, junto com o relevo fino; ?mobcantao=0 desliga
+  if (q.get('mobcantao') !== '0') VIDA_CANTAO = await import('./vidacantao.js').then((m) => m.criarVidaCantao({ THREE, cena, camera, origem: meta.origem_lv95 })).catch((e) => { console.warn('vida do cantão', e); return null; });
+  INDICE_TERRENO = indiceT;
   renderer.shadowMap.needsUpdate = true;
 }
 // ---- quadrados de 1 km de relevo fino com foto aérea do cantão, sob demanda (como os blocos de prédios) ----
 const chaoGrosso = new Map(), matCaixaCantao = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-let INDICE_TERRENO = null; const quadrados = new Map(), quadFalhos = new Set(); let carregandoQ = null, tQ = 0;
+let INDICE_TERRENO = null; const quadrados = new Map(), quadFalhos = new Set(); let carregandoQ = null, tQ = 0; let VIDA_CANTAO = null;
 async function carregarQuadrado(qd, I) {
   const [buf, tex] = await Promise.all([baixaBin(`data/cantao/t_${qd.k}.bin`), qd.foto ? new THREE.TextureLoader().loadAsync(`data/cantao/f_${qd.k}.webp`).catch(() => null) : null]);
   const dv = new DataView(buf), passo = dv.getFloat32(12, true), nl = dv.getUint16(16, true);
@@ -661,7 +664,7 @@ async function carregarQuadrado(qd, I) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals(); g.computeBoundingSphere();
   if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; }
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial(tex ? { map: tex } : { color: 0x6e7350 })); m.name = 'cantão (relevo fino)'; m.receiveShadow = true; m.matrixAutoUpdate = false;
-  cena.add(m); quadrados.set(qd.k, m);
+  cena.add(m); quadrados.set(qd.k, m); VIDA_CANTAO?.entra(qd);
   const cg = chaoGrosso.get(qd.k); if (cg) cg.visible = false;
   renderer.shadowMap.needsUpdate = true;
 }
@@ -669,7 +672,7 @@ function quadradosSobDemanda(agora) {
   if (!INDICE_TERRENO || carregandoQ || agora - tQ < 900) return;
   tQ = agora;
   const p = camera.position, dist = (q) => Math.hypot(q.x0 + 500 - p.x, q.z0 + 500 - p.z) - 707;
-  for (const [k, m] of quadrados) { const q = INDICE_TERRENO.quadrados.find((x) => x.k === k); if (dist(q) > 2600) { cena.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); quadrados.delete(k); const cg = chaoGrosso.get(k); if (cg) cg.visible = true; } }
+  for (const [k, m] of quadrados) { const q = INDICE_TERRENO.quadrados.find((x) => x.k === k); if (dist(q) > 2600) { cena.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); quadrados.delete(k); VIDA_CANTAO?.sai(k); const cg = chaoGrosso.get(k); if (cg) cg.visible = true; } }
   let melhor = null, dm = 1600;
   for (const q of INDICE_TERRENO.quadrados) { if (quadrados.has(q.k) || quadFalhos.has(q.k)) continue; const d = dist(q); if (d < dm) { dm = d; melhor = q; } }
   if (melhor) { carregandoQ = melhor.k; carregarQuadrado(melhor, INDICE_TERRENO).catch((e) => { console.warn('quadrado', melhor.k, e); quadFalhos.add(melhor.k); }).finally(() => { carregandoQ = null; }); }
@@ -993,7 +996,7 @@ function quadro(agora) {
   ant = { ...c, t: agora };
   Object.assign(camSom, { dist: c.dist, polar: c.polar, az: c.az });
   MARC.atualiza(U.uSel.value);
-  VIDA.atualizar(agora);
+  VIDA.atualizar(agora); VIDA_CANTAO?.atualizar(agora);
   U.uApagao.value += (apagaAlvo - U.uApagao.value) * 0.06; // apaga em ~1 s, como o comando às 4h em ponto
   FAS?.atualizar(agora, camera, U.uNoite.value, U.uApagao.value);
   atualizarNuvens(agora, ceu);

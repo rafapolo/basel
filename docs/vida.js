@@ -468,6 +468,7 @@ uniform float uVidaT; uniform float uAnima;`)
   // ---------- carros estacionados (Street View, 2026-12-05): fila no lado esquerdo das ruas residenciais e terciárias, com
   // intervalos, longe dos cruzamentos, fora da zona de pedestres e das pontes; a cor por carro, os vidros escuros ----------
   const estacionados = [];
+  let geoEstacionado = null; // também para o cantão (vidacantao.js)
   {
     const TIPOS = { residential: 6, tertiary: 7, unclassified: 6 };
     for (const l of ruas.linhas) {
@@ -496,6 +497,7 @@ uniform float uVidaT; uniform float uAnima;`)
       const P = [], C = [];
       for (const [pg, cc] of partes) { const ng = pg.toNonIndexed(); P.push(...ng.attributes.position.array); for (let k = 0; k < ng.attributes.position.count; k++) C.push(...cc); }
       g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals();
+      geoEstacionado = g;
       const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 }), estacionados.length);
       const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), um = new THREE.Vector3(1, 1, 1);
       estacionados.forEach(([x, z, ux, uz, h], i) => {
@@ -1202,7 +1204,15 @@ uniform float uVidaT; uniform float uAnima;`)
   }
   // a e-bike do jogo e quem anda na vista de rua derrubam gente: quem anda, os ciclistas e quem está parado (os sentados ficam)
   const atropela = (x, z, r, fx, fz) => (ligado ? ped.derruba(x, z, r, fx, fz) + bici.derruba(x, z, r + 0.3, fx, fz) + derrubaParados(x, z, r, fx, fz) : 0);
-  const api = { grupo, atualizar, ligar, info, S, bate, estacionados, linhasCores: (on) => { linhasCor.g.visible = on; }, coresLinhas: () => linhasCor.nums.map((l) => [l, COR_LINHA[l] ?? '#888']), fluxo: (x, z) => { const o = { x: 0, z: 0 }; fluxo(x, z, o); return o; }, forcarNado: (v) => { nadoForcado = v ? 1 : 0; }, bondePerto: () => (ligado ? bondeInfo.perto : 1e9), atropela, perfil: () => ({ ped: V.contagem.ped, velo: V.contagem.velo }), padroes: () => trilhos.map((t) => ({ l: t.p.l, e: t.p.e, cab: t.p.cab, total: t.total })), ehAgua, nadadores: () => nd.filter((s) => s.esc > 0.5).map((s) => [s.x, s.z]), gaivotas: () => ave.map((v) => { const b = bandoPos[v.bando]; return [b.x + Math.cos(v.ang) * v.raio, b.z + Math.sin(v.ang) * v.raio]; }) };
+  // modelos para o cantão fora do recorte (vidacantao.js): gente vestida como a daqui (fora do grupo), carro estacionado e bonde
+  function novaGente(n) {
+    const im = malhaInst(geoGente(false), matG, n, false); grupo.remove(im);
+    const A = im.geometry.attributes, tor = TORSO[S.estacao];
+    for (let i = 0; i < n; i++) { poe3(A.aTorso, i, sorteia(tor)); poe3(A.aCalca, i, sorteia(CALCA)); poe3(A.aPele, i, sorteia(PELE)); poe3(A.aCabelo, i, sorteia(CABELO)); A.aAnim.setXY(i, rnd() * TAU, 0); vestir(A, i, false, S.estacao); }
+    return im;
+  }
+  const modelos = { novaGente, CARRO, geoEstacionado, bonde: { cab: mBVB.geometry, meio: mBVBm.geometry, cabBLT: mBLT.geometry, meioBLT: mBLTm.geometry, mat: mBVB.material, LM, GAP } };
+  const api = { grupo, atualizar, ligar, info, S, bate, estacionados, modelos, linhasCores: (on) => { linhasCor.g.visible = on; }, coresLinhas: () => linhasCor.nums.map((l) => [l, COR_LINHA[l] ?? '#888']), fluxo: (x, z) => { const o = { x: 0, z: 0 }; fluxo(x, z, o); return o; }, forcarNado: (v) => { nadoForcado = v ? 1 : 0; }, bondePerto: () => (ligado ? bondeInfo.perto : 1e9), atropela, perfil: () => ({ ped: V.contagem.ped, velo: V.contagem.velo }), padroes: () => trilhos.map((t) => ({ l: t.p.l, e: t.p.e, cab: t.p.cab, total: t.total })), ehAgua, nadadores: () => nd.filter((s) => s.esc > 0.5).map((s) => [s.x, s.z]), gaivotas: () => ave.map((v) => { const b = bandoPos[v.bando]; return [b.x + Math.cos(v.ang) * v.raio, b.z + Math.sin(v.ang) * v.raio]; }) };
   window.vida = api;
   return api;
 }

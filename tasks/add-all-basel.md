@@ -6,8 +6,13 @@
 > - relevo fino swissALTI3D 0,5 m e foto SWISSIMAGE 10 cm por quadrado de 1 km (63 quadrados, `script/terreno_cantao.py`),
 >   sob demanda e soltos de longe; o chão de 30 m do Copernicus (`cantao.bin`) fica por baixo, por quadrado;
 > - 21.139 árvores do cadastro (`script/arvores.py --cantao`).
-> - Fontes em `data/raw/cantao/` (`script/baixa_cantao.py`, ~10 GB). Aberto fora do recorte: ruas desenhadas, meio-fio,
->   bancos, postes, gente, carros e bondes (a foto aérea mostra as ruas); a e-bike só anda no recorte.
+> - Fontes em `data/raw/cantao/` (`script/baixa_cantao.py`, ~10 GB). Aberto fora do recorte: ruas desenhadas, meio-fio
+>   (a foto aérea mostra as ruas); a e-bike só anda no recorte.
+> - Mobiliário e vida fora do recorte (`script/vida_cantao.py` → `data/cantao/v_*.json`, `bondes.json`; `docs/vidacantao.js`),
+>   por quadrado de 1 km junto com o relevo fino: 6.737 postes (272 do OSM, o resto sintético a cada ~30 m nas ruas),
+>   1.160 bancos, 299 lixeiras, 184 semáforos, paradas com abrigo, 16.160 carros estacionados, pedestres esparsos e os
+>   bondes de 13 linhas nos trilhos do OSM além do recorte (intervalo fixo pela hora, não o GTFS: na borda do recorte o
+>   bonde de fora não é o mesmo de dentro). 2 MB (0,7 MB com gzip); `?mobcantao=0` desliga.
 
 Hoje o modelo cobre um recorte de 6,6 km² (`recorte_lv95` 2609600–2613000 × 1266150–1268100). Basel-Stadt tem
 37 km². Esta nota reúne o que pesa hoje, o que pesaria o cantão inteiro (estimativa) e a memória medida no tour.
