@@ -33,9 +33,29 @@
 >   cantão da mesma linha; `vidacantao.js` casa padrão e trecho (até 18 m) e desenha cada viagem do horário no trecho, na
 >   hora e com a velocidade da ponta, cada lado só com os módulos do seu lado da borda. O intervalo fixo fica só para os
 >   trechos sem par. 2 MB (0,7 MB com gzip); `?mobcantao=0` desliga.
-> - Fontes em `data/raw/cantao/` (`script/baixa_cantao.py`, ~10 GB). Aberto fora do recorte: fio do bonde; pontes no
->   chão da e-bike (no Wiese ela desce ao leito); os padrões do GTFS que acabam numa parada dentro do recorte (sem trecho do
->   cantão na mesma linha) e os trechos sem par seguem como antes; a água de boia fora do recorte não tem os nadadores.
+> - Pontes fora do recorte (`script/pontes_cantao.py` → `data/cantao/pontes.json`, 152 kB): 320 trechos do OSM com
+>   bridge=* (Wiese, Birs, ferrovia, Schwarzwaldbrücke, viadutos da A2/A3), os pedaços de cada ponte juntados pela ponta e a
+>   cota das cabeceiras tirada da malha desenhada (a maior entre a ponta e 2–4 m para fora), reto entre elas e nunca abaixo
+>   do chão + 0,5 m (+5 m por camada a mais). `docs/ruas_cantao.js` desenha a laje com a pista, o eixo tracejado, a mureta,
+>   o guarda-corpo, os pilares e os trilhos e fio nas do bonde, com o quadrado do meio da ponte; `jogo.js` guarda a cota
+>   do tabuleiro nos ladrilhos (`T.hp`) e o guarda-corpo barra quem está no alto: a e-bike não desce mais ao leito, e quem
+>   passa por baixo de um viaduto segue no chão.
+> - Emenda com o recorte: `chao.js` corta na borda os trilhos que saem do recorte (antes descartava a via inteira) e a malha
+>   do recorte vai só 6 m além dele (ia até 30 m, brigando com o relevo fino do cantão e sem máscara de rua: a rua acabava
+>   na borda); `CH.alturaBorda` dá a altura do recorte na fresta, e os trilhos do cantão assentam nela até a borda.
+> - Postes e fio do bonde fora do recorte (`ruas_cantao.js`, como `chao.js`): postes a ±5,5 m a cada ~32 m, fio de contato
+>   em zigue-zague e cabo de suspensão, na malha dos trilhos do quadrado.
+> - Faixas pintadas e paralelepípedo (`r_*.bin` agora `RC2`, `r_*.webp` RGBA, +29 kB): linhas de faixa brancas
+>   tracejadas (lanes/eixo das principais, param nos cruzamentos e onde corre o bonde), ciclofaixas amarelas (cycleway=lane)
+>   e faixas de pedestres amarelas (footway=crossing marcadas), em decalques com polygonOffset que somem a 380 m; o
+>   paralelepípedo (surface=sett/cobblestone) no canal A da máscara, pintado no shader como no centro.
+> - Fachadas dos blocos do cantão: `carregarBloco` passa a `fachadas.js` as ruas do cantão em volta do bloco
+>   (`data/cantao/eixos.bin`, 155 kB, baixado no primeiro bloco `c_*`) e o chão do relevo fino (o térreo não fica mais
+>   enterrado no pé do sólido); vitrine e toldo só nos prédios com loja no térreo (`lj`, 139 no cantão) virados para uma
+>   rua (`soComercio`). Saem com o bloco (`extras` em `soltarBloco`).
+> - Fontes em `data/raw/cantao/` (`script/baixa_cantao.py`, ~10 GB). Aberto fora do recorte: as pontes que cruzam a borda
+>   do recorte continuam, dentro dele, com a cota de `cidade.js` (pode haver degrau); os padrões do GTFS sem trecho do
+>   cantão na mesma linha e os trechos sem par seguem como antes; a água de boia fora do recorte não tem os nadadores.
 
 Hoje o modelo cobre um recorte de 6,6 km² (`recorte_lv95` 2609600–2613000 × 1266150–1268100). Basel-Stadt tem
 37 km². Esta nota reúne o que pesa hoje, o que pesaria o cantão inteiro (estimativa) e a memória medida no tour.

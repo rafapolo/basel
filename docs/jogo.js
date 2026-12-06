@@ -302,6 +302,7 @@ function* construirLadrilho(T) {
   pintaCantao(T);
   // a água que caiu sob um prédio, fora do cantão ou sob um carro não é rio
   if (T.agua) for (let l = 0; l < LADO * LADO; l++) if (T.ocup[l]) T.agua[l] = 0;
+  pontesNoLadrilho(T);
   return T;
 }
 function aguaBaixa(T, j0, j1) {
@@ -343,6 +344,42 @@ function avancarLadrilho(M) {
 }
 // inteiro, agora (garantir: o ladrilho sob a bici, duplo clique, retomada)
 function montarLadrilho(k) { const M = montando.get(k) ?? iniciarLadrilho(k); while (!avancarLadrilho(M)); return M.T; }
+// pontes do cantão (pontes.json, script/pontes_cantao.py; desenhadas por ruas_cantao.js): a cota do tabuleiro em cm (T.hp)
+// nas células da faixa e o guarda-corpo (T.gc) na borda, onde o tabuleiro fica a mais de 1,5 m do chão. Quem está no
+// tabuleiro anda nele por cima da água e do vale (a bici não desce mais ao leito do Wiese); quem passa por baixo segue no
+// chão (sobreTabuleiro): sem isso a rua sob o viaduto da autoestrada jogava a bici lá em cima
+function pontesNoLadrilho(T) {
+  const lista = C.pontesCantao; if (!lista?.length) return;
+  const n = LADO * LADO; let hp = null, gc = null;
+  for (const passe of [0, 1]) for (const p of lista) { // 0: guarda-corpos; 1: tabuleiros (por cima dos guarda-corpos vizinhos)
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    for (let i = 0; i < p.n; i++) { x0 = Math.min(x0, p.x[i]); x1 = Math.max(x1, p.x[i]); z0 = Math.min(z0, p.z[i]); z1 = Math.max(z1, p.z[i]); }
+    const r = p.w / 2 + 2;
+    if (x1 + r < T.x0 || x0 - r > T.x0 + LADO || z1 + r < T.z0 || z0 - r > T.z0 + LADO) continue;
+    if (!hp) { hp = new Int16Array(n).fill(VAZIO); gc = new Uint8Array(n); }
+    const meia = p.w / 2 + 0.5;
+    for (let i = 0; i < p.n - 1; i++) {
+      const ax = p.x[i], az = p.z[i], bx = p.x[i + 1], bz = p.z[i + 1], L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L;
+      for (let k = 0; k <= L; k += 0.5) {
+        const x = ax + ux * k, z = az + uz * k, y = p.y[i] + ((p.y[i + 1] - p.y[i]) * k) / L;
+        for (let b = -(meia + 1); b <= meia + 1; b += 0.5) {
+          const cx = x - uz * b, cz = z + ux * b, ci = Math.floor(cx - T.x0), cj = Math.floor(cz - T.z0);
+          if (ci < 0 || cj < 0 || ci >= LADO || cj >= LADO) continue;
+          const q = cj * LADO + ci;
+          if (Math.abs(b) <= meia) { if (passe) { hp[q] = Math.max(hp[q], Math.round(y * 100)); gc[q] = 0; } }
+          else if (!passe && y - chao(cx, cz) > 1.5) gc[q] = 1;
+        }
+      }
+    }
+  }
+  T.hp = hp; T.gc = gc;
+}
+// no tabuleiro da célula q do ladrilho T? A rampa perto do chão sempre; no alto, só quem já vem na altura dele
+function sobreTabuleiro(T, q, x, z) {
+  const h = T.hp[q]; if (h === VAZIO) return null;
+  const y = h / 100;
+  return y - chao(x, z) < 2.5 || S.y > y - 2 ? y : null;
+}
 // o ladrilho sob (x, z), montado na hora se faltar (fora do recorte; duplo clique, retomada)
 function garantir(x, z) { if (cel(x, z) < 0) { const k = chaveDe(x, z); if (!ladrilhos.has(k)) montarLadrilho(k); } }
 // perto da bici: escolhe o que montar a 250 m (um por vez), remonta quando o relevo fino chega e solta o que ficou longe; a
@@ -414,7 +451,13 @@ const cel = (x, z) => { const i = Math.floor(x - G.x0), j = Math.floor(z - G.z0)
 // fora do recorte, o ladrilho de 1 km; sem ele (ainda não montado), barra
 const bloqueado = (x, z) => {
   const q = cel(x, z); if (q >= 0) return ocup[q] === 1;
-  const T = ladrilho(x, z); return !T || T.ocup[Math.floor(z - T.z0) * LADO + Math.floor(x - T.x0)] === 1;
+  const T = ladrilho(x, z); if (!T) return true;
+  const l = Math.floor(z - T.z0) * LADO + Math.floor(x - T.x0);
+  if (T.hp) {
+    if (sobreTabuleiro(T, l, x, z) != null) return false;
+    if (T.gc[l] && S.y > chao(x, z) + 1.5) return true; // o guarda-corpo, para quem está no tabuleiro
+  }
+  return T.ocup[l] === 1;
 };
 // altura do piso: Mittlere (marcos.js), outras pontes (grade), relevo
 function piso(x, z) {
@@ -422,6 +465,7 @@ function piso(x, z) {
   if (m != null) return { y: m, ponte: true };
   const q = cel(x, z), h = q >= 0 ? hPonte[q] : NaN;
   if (!Number.isNaN(h)) return { y: h, ponte: true };
+  if (q < 0) { const T = ladrilho(x, z); if (T?.hp) { const y = sobreTabuleiro(T, Math.floor(z - T.z0) * LADO + Math.floor(x - T.x0), x, z); if (y != null) return { y, ponte: true }; } }
   return { y: chao(x, z), ponte: false };
 }
 // água: no recorte, pelo relevo; fora dele, a do ladrilho (T.agua: o Reno a montante e a jusante, dentro de Basel-Stadt)
