@@ -43,7 +43,8 @@ const CLS_SEM_LOJA = new Set(['Gebäude mit einer Wohnung', 'Garagengebäude', '
 const EGID_MARCO = new Set([440080, 243009807, 243000946, 243008474, 243009202, 243010854, 243013263, 243013506, 243014187, 243016294, 243053964, 243058129, 2084811, 151515, 243040]);
 const CLS_COMERCIO = new Set(['Gross-und Einzelhandelsgebäude', 'Hotelgebäude', 'Bürogebäude']);
 
-export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) {
+// soComercio (os blocos do cantão, cidade.js): vitrine e toldo só nos prédios com loja no térreo (lj) virados para uma rua
+export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura, soComercio = false }) {
   toldosLoja.length = 0;
   const P = meta.predios, nTris = meta.n_tris, nVert = nTris * 3;
   let fa = new Float32Array(nVert * 4), fb = new Float32Array(nVert * 4); // soltos depois de virar atributo (83 MB)
@@ -213,7 +214,7 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) 
       const comercio = (p.lj ?? 0) > 0 || CLS_COMERCIO.has(p.cls);
       const cl = ruaAFrente(mx, mz, g.nhx, g.nhz, 13);
       const sorte = hash(g.id * 7 + 3);
-      if (cl && (comercio && (cl < 3 || p.cls !== 'Bürogebäude')) || (cl === 1 && nF >= 2) || (cl === 2 && nF >= 3 && sorte < 0.4 && (p.ano ?? 2000) < 1995)) g.loja = 3;
+      if (soComercio ? cl && (p.lj ?? 0) > 0 : cl && (comercio && (cl < 3 || p.cls !== 'Bürogebäude')) || (cl === 1 && nF >= 2) || (cl === 2 && nF >= 3 && sorte < 0.4 && (p.ano ?? 2000) < 1995)) g.loja = 3;
     }
     // toldo retrátil sobre cada baia em ~1/3 das paredes de loja (cor única por parede): petróleo, creme, verde-escuro, listrado
     if (g.loja && !(p.frente != null && p.jan) && hash(g.id * 13 + Math.round(g.umin)) < 0.24) {

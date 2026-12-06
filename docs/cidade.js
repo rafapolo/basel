@@ -19,7 +19,7 @@ import { criarBarras } from './barras.js';
 import { criarLocais } from './locais.js';
 import { criarFronteira } from './fronteira.js';
 import { decodifica, baixaBin } from './compacta.js';
-import { vestirQuadrado } from './ruas_cantao.js'; // ruas desenhadas no cantão (script/ruas_cantao.py)
+import { vestirQuadrado, pontes as pontesCantao } from './ruas_cantao.js'; // ruas desenhadas no cantão (script/ruas_cantao.py)
 import { atualizarNuvens, TEMPO } from './nuvens.js';
 import { injetarNeve, atualizarNeve, NEVE } from './neve.js';
 import { criarRoche } from './roche.js';
@@ -529,7 +529,10 @@ async function carregarBloco(b) {
   for (let t = 0; t < nV / 3; t++) { corTri(ids[t * 3], ehTelhadoTri(pos, t, va, vb, vc), c); for (let k = 0; k < 3; k++) { c.toArray(cor, (t * 3 + k) * 3); pid[t * 3 + k] = ids[t * 3]; } }
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('pid', new THREE.BufferAttribute(pid, 1)); g.setAttribute('color', new THREE.BufferAttribute(cor, 3));
   const antes = new Set(cena.children);
-  const F = criarFachadas({ cena, meta: { ...meta, n_tris: nV / 3 }, posicoes: pos, ids16: ids, U, ruas, altura });
+  // no cantão (c_*): as ruas do cantão à volta do bloco (eixos.bin) e o chão do relevo fino, não os do recorte, que lá
+  // não valem (sem rua à frente não saía vitrine, e com o chão 0 o térreo ficava enterrado no pé do sólido)
+  const doCantao = b.k.startsWith('c_');
+  const F = criarFachadas({ cena, meta: { ...meta, n_tris: nV / 3 }, posicoes: pos, ids16: ids, U, ruas: doCantao ? await ruasPerto(pos) : ruas, altura: doCantao ? alturaNoCantao : altura, soComercio: doCantao });
   const extras = cena.children.filter((o) => !antes.has(o));
   g.setAttribute('fa', F.atributos.fa); g.setAttribute('fb', F.atributos.fb); g.computeBoundingSphere();
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
@@ -541,6 +544,31 @@ async function carregarBloco(b) {
   lotes.set(b.k, { m, extras });
   window.jogo?.gradeBloco?.(pos, nV / 3, caixasDoBlocoK.get(b.k) ?? []); // a e-bike passa a ver a malha fina (vãos e passarelas)
   renderer.shadowMap.needsUpdate = true;
+}
+// eixos das ruas do cantão (script/ruas_cantao.py → eixos.bin), no formato de ruas.linhas, baixados no primeiro bloco c_*
+let eixosP = null;
+const eixosCantao = () => (eixosP ??= fetch('data/cantao/eixos.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null).then((buf) => {
+  const out = []; if (!buf) return out;
+  const dv = new DataView(buf), n = dv.getUint32(4, true), T = ['', 'pedestrian', 'primary', 'residential']; let o = 8;
+  for (let i = 0; i < n; i++) {
+    const cl = dv.getUint8(o), np = dv.getUint16(o + 2, true); o += 4;
+    const c = new Float32Array(np * 2); for (let k = 0; k < np * 2; k++, o += 2) c[k] = dv.getInt16(o, true) / 4;
+    out.push({ t: T[cl], c });
+  }
+  return out;
+}));
+const caixaLinha = (l) => { if (!l.bb) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < l.c.length; i += 2) { x0 = Math.min(x0, l.c[i]); x1 = Math.max(x1, l.c[i]); z0 = Math.min(z0, l.c[i + 1]); z1 = Math.max(z1, l.c[i + 1]); } l.bb = [x0, x1, z0, z1]; } return l.bb; };
+// as ruas (do recorte e do cantão) que passam a menos de 20 m do retângulo dos vértices do bloco
+async function ruasPerto(pos) {
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (let v = 0; v < pos.length; v += 3) { x0 = Math.min(x0, pos[v]); x1 = Math.max(x1, pos[v]); z0 = Math.min(z0, pos[v + 2]); z1 = Math.max(z1, pos[v + 2]); }
+  const perto = (l) => { const [a, b, c, d] = caixaLinha(l); return b > x0 - 20 && a < x1 + 20 && d > z0 - 20 && c < z1 + 20; };
+  return { linhas: [...ruas.linhas.filter(perto), ...(await eixosCantao()).filter(perto)] };
+}
+// o chão no cantão: a malha do quadrado de relevo fino (ruas_cantao.js), o recorte junto à borda, senão o chão de 30 m
+function alturaNoCantao(x, z) {
+  const [OE, ON] = meta.origem_lv95, m = quadrados.get(`${Math.floor((x + OE) / 1000)}-${Math.floor((ON - z) / 1000)}`);
+  return m?.userData.alt?.(x, z) ?? CH.alturaBorda(x, z) ?? window.cidade?.alturaCantao?.(x, z) ?? NaN;
 }
 function soltarBloco(k) {
   const L = lotes.get(k); if (!L) return;
@@ -644,6 +672,7 @@ async function carregarCantao() {
   if (window.cidade) window.cidade.alturaCantao = alturaCantao; // a e-bike, onde o relevo fino ainda não chegou
   criarArvores({ THREE, cena, camera, altura: (x, z) => (CH.dentro(x, z) ? altura(x, z) : alturaCantao(x, z)), dentro: () => true, ceu, base: 'data/cantao/' }).catch((e) => console.warn('árvores do cantão', e));
   // relevo fino e foto do cantão (script/terreno_cantao.py): índice dos quadrados de 1 km, baixados sob demanda (abaixo)
+  pontesCantao().then((l) => { if (window.cidade) window.cidade.pontesCantao = l; }); // pontes fora do recorte: tabuleiro (ruas_cantao.js) e chão da e-bike (jogo.js)
   const indiceT = await fetch('data/cantao/terreno.json').then((x) => (x.ok ? x.json() : null)).catch(() => null);
   // mobiliário e vida do cantão (vidacantao.js, script/vida_cantao.py): por quadrado, junto com o relevo fino; ?mobcantao=0 desliga
   if (q.get('mobcantao') !== '0') VIDA_CANTAO = await import('./vidacantao.js').then((m) => m.criarVidaCantao({ THREE, cena, camera, origem: meta.origem_lv95, leve })).catch((e) => { console.warn('vida do cantão', e); return null; });
@@ -666,7 +695,7 @@ async function carregarQuadrado(qd, I) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals(); g.computeBoundingSphere();
   if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; }
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial(tex ? { map: tex } : { color: 0x6e7350 })); m.name = 'cantão (relevo fino)'; m.receiveShadow = true; m.matrixAutoUpdate = false;
-  await vestirQuadrado(m, qd, pos, idx).catch((e) => console.warn('ruas do quadrado', qd.k, e)); // asfalto, calçada, meio-fio e trilhos
+  await vestirQuadrado(m, qd, pos, idx, CH.alturaBorda).catch((e) => console.warn('ruas do quadrado', qd.k, e)); // asfalto, calçada, meio-fio e trilhos
   cena.add(m); quadrados.set(qd.k, m); VIDA_CANTAO?.entra(qd);
   const cg = chaoGrosso.get(qd.k); if (cg) cg.visible = false;
   renderer.shadowMap.needsUpdate = true;

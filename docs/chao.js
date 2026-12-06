@@ -48,6 +48,18 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
     }
     idx = idx.slice(0, k); nt = k / 3;
   }
+  // além do recorte a malha vai até ~30 m (o quadrado do DEM), por baixo do relevo fino do cantão (ruas_cantao.js pinta a
+  // rua nele): as duas brigavam pelo pixel e a faixa de fora, sem máscara de rua aqui, cortava as ruas na borda. Fica só
+  // uma folga de 6 m (a malha do cantão perde os triângulos com o centro no recorte, e a fresta precisa de cobertura)
+  {
+    const F = 6; let k = 0;
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t] * 3, b = idx[t + 1] * 3, d = idx[t + 2] * 3, x = (pos[a] + pos[b] + pos[d]) / 3, z = (pos[a + 2] + pos[b + 2] + pos[d + 2]) / 3;
+      if (x < REC.x0 - F || x > REC.x1 + F || z < REC.z0 - F || z > REC.z1 + F) continue;
+      idx[k++] = idx[t]; idx[k++] = idx[t + 1]; idx[k++] = idx[t + 2];
+    }
+    if (k < idx.length) { idx = idx.slice(0, k); nt = k / 3; }
+  }
   // triângulos por bloco de 300 m (blocos.js): cada bloco é descartado fora da vista e de cada cascata de sombra
   const { ordem, faixas } = ordenarPorBloco(nt, (t, s) => { const a = idx[t * 3] * 3, b = idx[t * 3 + 1] * 3, d = idx[t * 3 + 2] * 3; s[0] = pos[a] + pos[b] + pos[d]; s[1] = pos[a + 2] + pos[b + 2] + pos[d + 2]; }, 900);
   permutar(idx, ordem, 3);
@@ -61,7 +73,9 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
 
   // altura(x, z): o triângulo da malha sob o ponto, rasterizado numa grade de 1 m (consulta em O(1)). Só no recorte e em
   // centímetros (Int16): o quadrado inteiro do DEM em Float32 eram 97 MB de memória, agora ~13 MB
-  const P1 = 1, X0 = Math.floor(REC.x0), Z0 = Math.floor(REC.z0), GX = Math.ceil(REC.x1 - X0) + 1, GZ = Math.ceil(REC.z1 - Z0) + 1, VAZIO = -32768;
+  // (2026-12-06) com 30 m de folga além do recorte, onde a malha do relevo também vai: os trilhos e as ruas do cantão que
+  // chegam à borda (ruas_cantao.js) assentam nela na fresta até a malha do quadrado; dentro() continua só no recorte
+  const BORDA = 30, P1 = 1, X0 = Math.floor(REC.x0) - BORDA, Z0 = Math.floor(REC.z0) - BORDA, GX = Math.ceil(REC.x1 - X0) + BORDA + 1, GZ = Math.ceil(REC.z1 - Z0) + BORDA + 1, VAZIO = -32768;
   const grade = new Int16Array(GX * GZ).fill(VAZIO);
   for (let t = 0; t < idx.length; t += 3) {
     const a = idx[t] * 3, b = idx[t + 1] * 3, d = idx[t + 2] * 3;
@@ -271,15 +285,25 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
   // bonde: dois trilhos a 1 m (bitola métrica, eixo a eixo), fio a 5,6 m e postes a cada ~32 m
   {
     const trilhos = [], fios = [], postes = [], visto = new Set();
+    // a via que sai do recorte é cortada na borda (antes era descartada inteira, e o trilho tinha um vão de dezenas de metros
+    // até o do cantão, ruas_cantao.js, que começa na borda); a ponte que sai continua inteira de fora (cotas das pontas)
+    const noRec = (x, z) => x >= REC.x0 - 0.5 && x <= REC.x1 + 0.5 && z >= REC.z0 - 0.5 && z <= REC.z1 + 0.5;
+    const vias = [];
     for (const l of ruas.linhas) {
       if (l.t !== 'tram') continue;
       const c = l.c, pts = [];
-      if (c.some((v, i) => (i % 2 ? v < REC.z0 + 5 || v > REC.z1 - 5 : v < REC.x0 + 5 || v > REC.x1 - 5))) continue; // fora da malha do relevo
       for (let i = 0; i < c.length - 2; i += 2) {
         const n = Math.max(1, Math.ceil(Math.hypot(c[i + 2] - c[i], c[i + 3] - c[i + 1]) / 2));
         for (let k = 0; k < n; k++) pts.push([c[i] + ((c[i + 2] - c[i]) * k) / n, c[i + 1] + ((c[i + 3] - c[i + 1]) * k) / n]);
       }
       pts.push([c[c.length - 2], c[c.length - 1]]);
+      if (pts.every(([x, z]) => noRec(x, z))) { vias.push([l, pts]); continue; }
+      if (l.ponte) continue;
+      let cur = [];
+      for (const p of pts) { if (noRec(...p)) cur.push(p); else { if (cur.length > 1) vias.push([l, cur]); cur = []; } }
+      if (cur.length > 1) vias.push([l, cur]);
+    }
+    for (const [l, pts] of vias) {
       const hA = cotaPonta(altura, ...pts[0], ...pts[1]), hB = cotaPonta(altura, ...pts.at(-1), ...pts.at(-2));
       const y = (i) => (l.ponte ? hA + (hB - hA) * (i / (pts.length - 1)) + 0.6 : // ponte: trilho rente à faixa da pista (0,6 m), não enterrado nela
         altura(pts[i][0], pts[i][1]) + 0.02); // embutido: só a cabeça do trilho aparece (Street View, 2026-12-05)
@@ -344,6 +368,13 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     }
   }
   // dentro(x, z): o relevo cobre o ponto? (fora do recorte a grade fica vazia e altura() devolve 0)
-  const dentro = (x, z) => { const i = Math.round((x - X0) / P1), j = Math.round((z - Z0) / P1); return i >= 0 && j >= 0 && i < GX && j < GZ && grade[j * GX + i] !== VAZIO; };
-  return { malha, altura, dentro, grupo, ruas: (on) => { U.uRuasOn.value = on ? 1 : 0; grupo.visible = on; }, estat: { nv, nt } };
+  const dentro = (x, z) => { if (x < REC.x0 - 0.5 || x > REC.x1 + 0.5 || z < REC.z0 - 0.5 || z > REC.z1 + 0.5) return false; const i = Math.round((x - X0) / P1), j = Math.round((z - Z0) / P1); return i >= 0 && j >= 0 && i < GX && j < GZ && grade[j * GX + i] !== VAZIO; };
+  // alturaBorda(x, z): a malha do recorte, também na folga além dele; null onde ela não cobre (os quatro nós da célula)
+  const alturaBorda = (x, z) => {
+    const i = Math.floor((x - X0) / P1), j = Math.floor((z - Z0) / P1);
+    if (i < 0 || j < 0 || i >= GX - 1 || j >= GZ - 1) return null;
+    for (const q of [j * GX + i, j * GX + i + 1, (j + 1) * GX + i, (j + 1) * GX + i + 1]) if (grade[q] === VAZIO) return null;
+    return altura(x, z);
+  };
+  return { malha, altura, alturaBorda, dentro, grupo, ruas: (on) => { U.uRuasOn.value = on ? 1 : 0; grupo.visible = on; }, estat: { nv, nt } };
 }
