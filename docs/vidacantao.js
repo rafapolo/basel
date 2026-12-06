@@ -304,7 +304,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
         const a = sai ? tt - pd.p.T - gap / v - T - 30 : tt - 30, b = sai ? tt - pd.p.T + 30 : tt + T + gap / v + 30;
         for (let k = lboundV(ini, a); k < ini.length && ini[k] <= b; k++) {
           let s;
-          if (sai) { const tA = ini[k] + pd.p.T + gap / v; if (tt < ini[k] + pd.p.T - (LM + GAP + L.mf) / v - 0.5 || tt > tA + T) continue; // a cabine da frente passa a borda antes do centro s = tt < tA ? v * (tt - tA) : sDe(L.kf, tt - tA); }
+          if (sai) { const tA = ini[k] + pd.p.T + gap / v; if (tt < ini[k] + pd.p.T - (LM + GAP + L.mf) / v - 0.5 || tt > tA + T) continue; s = tt < tA ? v * (tt - tA) : sDe(L.kf, tt - tA); } // a cabine da frente passa a borda antes do centro
           else { const tb = ini[k] - gap / v; if (tt < tb - T || tt > ini[k] + 30) continue; s = tt > tb ? tr.total + v * (tt - tb) : sDe(L.kf, tt - (tb - T)); }
           pos(tr, s, pA);
           if (Math.hypot(pA.x - p.x, pA.z - p.z) > 2200 || !quads.has(chave(pA.x, pA.z))) continue;
