@@ -71,7 +71,7 @@ function rasterizar(g, p, nt) { const R = rastIni(g, p, nt); if (!R) return; ras
 function* rasterizarG(g, p, nt) {
   const R = rastIni(g, p, nt); if (!R) return;
   for (let passe = 0; passe < 2; passe++) for (let t = 0; t < nt; t += 4000) { yield; rastPasse(R, passe, t, Math.min(nt, t + 4000)); }
-  yield; rastFim(R);
+  for (let l = 0; l < R.W * R.H; l += 250000) { yield; rastFim(R, l, Math.min(R.W * R.H, l + 250000)); }
 }
 function rastIni(g, p, nt) {
   // só o retângulo dos triângulos que caem na grade (a grade inteira a cada bloco que chegava eram ~20 MB)
@@ -105,10 +105,10 @@ function rastPasse(R, passe, t0, t1) {
     }
   }
 }
-function rastFim(R) {
-  const { g, i0, j0, W, H, baixo, cima } = R, oc = g.ocup;
+function rastFim(R, l0 = 0, l1 = R.W * R.H) {
+  const { g, i0, j0, W, baixo, cima } = R, oc = g.ocup;
   // ladrilho ainda sem o relevo fino (g.fino === false): o chão de 30 m erra metros, e o vão sairia falso; sem vãos até ele chegar
-  if (g.fino !== false) for (let l = 0; l < W * H; l++) {
+  if (g.fino !== false) for (let l = l0; l < l1; l++) {
     if (!cima[l]) continue;
     const i = i0 + (l % W), j = j0 + Math.floor(l / W);
     if (baixo[l] / 10 - 200 > chao(g.x0 + i + 0.5, g.z0 + j + 0.5) + 2.4) oc[j * g.nx + i] = 0;
@@ -135,6 +135,8 @@ function gradeBloco(pos, nt, caixas) {
   for (let k = 0; k < nt * 9; k += 3) { const x = pos[k], z = pos[k + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
   for (const M of montando.values()) M.fila.push([pos, nt, caixas]); // em montagem: no fim dela
   for (const g of [G, ...ladrilhos.values()]) {
+    // grade do recorte ainda em fatias: o bloco entra no fim dela, por cima da cidade (como quando ela era montada de uma vez)
+    if (g === G && !ocup) { if (montandoG) filaG.push([pos, nt, caixas]); continue; }
     if (!g.ocup || x1 < g.x0 || z1 < g.z0 || x0 > g.x0 + g.nx || z0 > g.z0 + g.nz) continue;
     for (const cx of caixas) pintaPoligono(g, cx, 0);
     rasterizar(g, pos, nt);
@@ -257,17 +259,23 @@ function passeVazios(h, vaz) {
 }
 // triângulos da cidade inicial que passam da grade do recorte (prédios da borda sul vão até ~55 m além dela): entram nos
 // ladrilhos que tocam, senão o pedaço de fora não barrava
+// (a varredura do 1,1 milhão de triângulos vai em fatias junto com a grade, nas folgas; senão, inteira no primeiro ladrilho)
 let trisFora = null;
-function trisForaDaGrade() {
-  if (trisFora) return trisFora;
-  const p = C.posicoes, n = C.nTris, x1 = G.x0 + G.nx, z1 = G.z0 + G.nz, sel = [];
-  for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) {
+function trisForaDaGrade() { if (!trisFora) { const it = trisForaG(); while (!it.next().done); } return trisFora; }
+function* trisForaG() {
+  if (trisFora) return;
+  const p = C.posicoes, n = C.nTris, sel = [];
+  for (let t = 0; t < n; t += 100000) { yield; trisForaFaixa(p, t, Math.min(n, t + 100000), sel); }
+  const tf = new Float32Array(sel.length * 9);
+  sel.forEach((t, i) => tf.set(p.subarray(t * 9, t * 9 + 9), i * 9));
+  trisFora = tf;
+}
+function trisForaFaixa(p, t0, t1, sel) {
+  const x1 = G.x0 + G.nx, z1 = G.z0 + G.nz;
+  for (let t = t0; t < t1; t++) for (let k = 0; k < 3; k++) {
     const x = p[t * 9 + k * 3], z = p[t * 9 + k * 3 + 2];
     if (x < G.x0 || z < G.z0 || x >= x1 || z >= z1) { sel.push(t); break; }
   }
-  trisFora = new Float32Array(sel.length * 9);
-  sel.forEach((t, i) => trisFora.set(p.subarray(t * 9, t * 9 + 9), i * 9));
-  return trisFora;
 }
 // monta (ou remonta, quando o relevo fino chega) o ladrilho de chave k, em fatias (gerador). O ladrilho só entra em
 // `ladrilhos` (e só passa a valer para bloqueado()) pronto; enquanto isso, se for remontagem, vale o antigo. A altura já
@@ -387,45 +395,55 @@ function garantir(x, z) { if (cel(x, z) < 0) { const k = chaveDe(x, z); if (!lad
 let tLad = 0;
 const ORCAMENTO = 4;
 const medeLad = { fatiaMax: 0, fatias: 0, ms: 0 }; // para medir (window.jogo.medeLad)
-function ladrilhosSobDemanda(agora) {
+const EM_VOLTA = [[0, 0], [250, 0], [-250, 0], [0, 250], [0, -250], [250, 250], [-250, 250], [250, -250], [-250, -250]], SO_AQUI = [[0, 0]];
+function ladrilhosSobDemanda(agora, cx = S.x, cz = S.z, perto = EM_VOLTA, orcamento = ORCAMENTO) {
   if (montando.size) {
     const t0 = performance.now();
-    for (const M of montando.values()) { while (!avancarLadrilho(M) && performance.now() - t0 < ORCAMENTO); break; }
+    for (const M of montando.values()) { while (!avancarLadrilho(M) && performance.now() - t0 < orcamento); break; }
     const d = performance.now() - t0; medeLad.fatias++; medeLad.ms += d; if (d > medeLad.fatiaMax) medeLad.fatiaMax = d;
   }
   if (agora - tLad < 400) return;
   tLad = agora;
-  for (const [k, T] of ladrilhos) if (Math.hypot(T.x0 + LADO / 2 - S.x, T.z0 + LADO / 2 - S.z) > 1600) ladrilhos.delete(k);
-  for (const [k, M] of montando) if (Math.hypot(M.T.x0 + LADO / 2 - S.x, M.T.z0 + LADO / 2 - S.z) > 1600) montando.delete(k);
+  for (const [k, T] of ladrilhos) if (Math.hypot(T.x0 + LADO / 2 - cx, T.z0 + LADO / 2 - cz) > 1600) ladrilhos.delete(k);
+  for (const [k, M] of montando) if (Math.hypot(M.T.x0 + LADO / 2 - cx, M.T.z0 + LADO / 2 - cz) > 1600) montando.delete(k);
   if (montando.size) return;
   for (const T of ladrilhos.values()) if (!T.fino && C.quadrados?.has(T.k)) { iniciarLadrilho(T.k); return; }
-  for (const [dx, dz] of [[0, 0], [250, 0], [-250, 0], [0, 250], [0, -250], [250, 250], [-250, 250], [250, -250], [-250, -250]]) {
-    const x = S.x + dx, z = S.z + dz;
+  for (const [dx, dz] of perto) {
+    const x = cx + dx, z = cz + dz;
     if (cel(x, z) >= 0) continue;
     const k = chaveDe(x, z); if (!ladrilhos.has(k)) { iniciarLadrilho(k); return; }
   }
 }
-function montarGrade() {
-  ocup = G.ocup = new Uint8Array(G.nx * G.nz);
-  hPonte = new Float32Array(G.nx * G.nz).fill(NaN);
-  rasterizar(G, C.posicoes, C.nTris);
+// a grade do recorte, em fatias (gerador): inteira de uma vez eram ~0,45 s presos no primeiro duplo clique. Ela vai sendo
+// montada nas folgas depois da abertura (gradeNasFolgas, abaixo); se o jogo ou o duplo clique chegam antes, o resto sai na
+// hora. ocup e hPonte só passam a valer prontos (bloqueado e piso dependem deles inteiros)
+let montandoG = null; const filaG = []; // filaG: blocos que chegaram durante a montagem
+function* construirGrade() {
+  // hp: altura das pontes só nas células delas (um Map; a grade inteira em Float32 eram 35 MB, agora montada para todo visitante)
+  const oc = G.ocup = new Uint8Array(G.nx * G.nz), hp = new Map();
+  yield* rasterizarG(G, C.posicoes, C.nTris);
   // prédios ainda sem malha fina (cidade.js, blocos): a planta da caixa barra inteira, menos a que flutua (passarela sobre a
-  // rua); os blocos que já chegaram com malha fina entram pelos triângulos
+  // rua); os blocos que já chegaram com malha fina entram pelos triângulos (um bloco que chega no meio entra por gradeBloco,
+  // que já vê G.ocup)
   const lotes = C.lotes?.() ?? new Map();
   for (const [kb, caixas] of C.caixasDoBloco ?? []) {
     const L = lotes.get(kb);
-    if (L) { const a = L.m.geometry.attributes.position; rasterizar(G, a.array, a.count / 3); } else for (const cx of caixas) pintaPoligono(G, cx, 1);
+    yield;
+    if (L) { const a = L.m.geometry.attributes.position; yield* rasterizarG(G, a.array, a.count / 3); } else for (const cx of caixas) pintaPoligono(G, cx, 1);
   }
+  yield;
   // carros estacionados (vida.js): barram como parede (4,3 x 1,9 m); bater num deles não acaba a corrida
   for (const [x, z, ux, uz] of window.vida?.estacionados ?? []) {
     for (let a = -2.15; a <= 2.15; a += 0.5) for (let b = -0.95; b <= 0.95; b += 0.5) {
-      const q = cel(x + ux * a - uz * b, z + uz * a + ux * b); if (q >= 0) ocup[q] = 1;
+      const q = cel(x + ux * a - uz * b, z + uz * a + ux * b); if (q >= 0) oc[q] = 1;
     }
   }
   pintaCentro(G);
+  yield;
   // pontes: cada faixa do OSM com ponte vira uma tira de altura (reta entre as cabeceiras, como em cidade.js)
   for (const l of C.ruas.linhas) {
     if (!l.ponte || l.c.length < 4) continue;
+    yield;
     const c0 = l.c, larg = (l.t === 'footway' || l.t === 'cycleway' || l.t === 'path' ? 3 : 8) / 2 + 1;
     const hA = C.cotaPonta(altura, c0[0], c0[1], c0[2], c0[3]), hB = C.cotaPonta(altura, c0.at(-2), c0.at(-1), c0.at(-4), c0.at(-3));
     let total = 0; for (let i = 0; i < c0.length - 2; i += 2) total += Math.hypot(c0[i + 2] - c0[i], c0[i + 3] - c0[i + 1]);
@@ -439,13 +457,35 @@ function montarGrade() {
           const ci = Math.floor(x + di - G.x0), cj = Math.floor(z + dj - G.z0);
           if (ci < 0 || cj < 0 || ci >= G.nx || cj >= G.nz) continue;
           const q = cj * G.nx + ci;
-          hPonte[q] = Number.isNaN(hPonte[q]) ? h : Math.max(hPonte[q], h);
-          ocup[q] = 0; // o tabuleiro passa por cima de qualquer coisa
+          const h0 = hp.get(q); hp.set(q, h0 === undefined ? h : Math.max(h0, h));
+          oc[q] = 0; // o tabuleiro passa por cima de qualquer coisa
         }
       }
       s += L;
     }
   }
+  for (const [pos, nt, caixas] of filaG) { for (const cx of caixas) pintaPoligono(G, cx, 0); rasterizar(G, pos, nt); }
+  filaG.length = 0;
+  ocup = oc; hPonte = hp; FOLGAS.grade = performance.now();
+  yield* trisForaG(); // para os ladrilhos do cantão
+}
+function montarGrade() { montandoG ??= construirGrade(); while (!ocup && !montandoG.next().done); } // sem a varredura do fim
+let gradeFeita = false;
+// nas folgas do navegador, depois da abertura: fatias de até 6 ms. Começa depois que as caixas dos prédios do cantão chegam
+// (window.cantao, cidade.js): duas delas cruzam a grade do recorte e só são pintadas no laço das caixas (ou 20 s depois
+// da abertura, se o cantão não vier)
+const ocioso = (f, ms = 500) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: ms }) : setTimeout(() => f({ timeRemaining: () => 6 }), 50));
+function gradeNasFolgas() {
+  const t00 = performance.now();
+  const fatia = (prazo) => {
+    if (gradeFeita) return;
+    if (!montandoG && !window.cantao && performance.now() - t00 < 20000) { setTimeout(() => ocioso(fatia), 300); return; }
+    montandoG ??= construirGrade();
+    const t0 = performance.now(), lim = Math.min(6, Math.max(2, prazo.timeRemaining()));
+    while (performance.now() - t0 < lim) if (montandoG.next().done) { gradeFeita = true; return; }
+    ocioso(fatia);
+  };
+  ocioso(fatia);
 }
 const cel = (x, z) => { const i = Math.floor(x - G.x0), j = Math.floor(z - G.z0); return i < 0 || j < 0 || i >= G.nx || j >= G.nz ? -1 : j * G.nx + i; };
 // fora do recorte, o ladrilho de 1 km; sem ele (ainda não montado), barra
@@ -463,7 +503,7 @@ const bloqueado = (x, z) => {
 function piso(x, z) {
   const m = C.cotaPonte(x, z);
   if (m != null) return { y: m, ponte: true };
-  const q = cel(x, z), h = q >= 0 ? hPonte[q] : NaN;
+  const q = cel(x, z), h = q >= 0 ? hPonte.get(q) ?? NaN : NaN;
   if (!Number.isNaN(h)) return { y: h, ponte: true };
   if (q < 0) { const T = ladrilho(x, z); if (T?.hp) { const y = sobreTabuleiro(T, Math.floor(z - T.z0) * LADO + Math.floor(x - T.x0), x, z); if (y != null) return { y, ponte: true }; } }
   return { y: chao(x, z), ponte: false };
@@ -545,12 +585,16 @@ function criarBici() {
   const farolM = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.07, 12).rotateX(Math.PI / 2), lenteF); farolM.position.set(0, 0.93, 0.46);
   const rack = tubo([0, 0.74, -0.2], [0, 0.74, -0.68], 0.012, preto);
   const lanternaM = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.025), lenteT); lanternaM.position.set(0, 0.72, -0.7);
-  const farol = new THREE.SpotLight(0xfff1d0, 0, 38, 0.42, 0.55, 1.4);
-  farol.position.set(0, 0.95, 0.5); farol.target.position.set(0, -0.6, 7); // farol baixo: ilumina o chão à frente, não a parede farol.castShadow = false;
-  const lanterna = new THREE.PointLight(0xff2010, 0, 5, 2); lanterna.position.set(0, 0.72, -0.78);
-  g.add(farolM, rack, lanternaM, farol, farol.target, lanterna);
+  // As luzes moram na cena desde a abertura (cidade.js, C.luzesBici), fora do grupo: dentro dele, esconder a bici (fora do
+  // jogo, de boia no Reno) tirava as luzes da conta, e o three recompilava todo material iluminado da cidade (~70 programas,
+  // segundos antes de a bici aparecer no primeiro duplo clique). Aqui ficam só âncoras, e a luz segue a âncora (luzesBici)
+  const LB = C.luzesBici, farol = LB?.farol ?? new THREE.SpotLight(0xfff1d0, 0, 38, 0.42, 0.55, 1.4), lanterna = LB?.lanterna ?? new THREE.PointLight(0xff2010, 0, 5, 2);
+  const aF = LB ? new THREE.Object3D() : farol, aT = LB ? new THREE.Object3D() : farol.target, aL = LB ? new THREE.Object3D() : lanterna;
+  aF.position.set(0, 0.95, 0.5); aT.position.set(0, -0.6, 7); // farol baixo: ilumina o chão à frente, não a parede
+  aL.position.set(0, 0.72, -0.78);
+  g.add(farolM, rack, lanternaM, aF, aT, aL);
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  g.userData = { rodas, pedivela, pernas, R0, pedal, selim, luzes: { farol, lanterna, lenteF, lenteT } };
+  g.userData = { rodas, pedivela, pernas, R0, pedal, selim, luzes: { farol, lanterna, lenteF, lenteT, ancoras: LB ? [aF, aT, aL] : null } };
   return g;
 }
 const vA = new THREE.Vector3(), vB = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
@@ -680,7 +724,7 @@ function iniciar() {
     C.sairRua(false);
   }
   if (!ocup) montarGrade();
-  if (!bici) { bici = criarBici(); farol = criarFarol(); C.cena.add(bici, farol); }
+  criarBiciSeFalta();
   bici.visible = farol.visible = true;
   ativo = true;
   salvo = C.lerCamera();
@@ -692,7 +736,8 @@ function iniciar() {
   if (retoma) { S.t0 += performance.now() - pausa; S.v = 0; proximoAlvo(); farol.visible = S.alvo < ALVOS.length; }
   else largada();
   pausa = null;
-  garantir(S.x, S.z); // retomada fora do recorte: os ladrilhos foram soltos ao sair
+  // retomada fora do recorte: o ladrilho da bici sai no primeiro quadro (passo, garantir); aqui não, porque o duplo clique
+  // costuma levar a bici para outro lugar logo em seguida
   if (aqui) garantir(aqui.x, aqui.z);
   if (aqui && !bloqueado(aqui.x, aqui.z)) { Object.assign(S, aqui, { v: 0 }); S.y = piso(S.x, S.z).y; }
   const melhor = lerMelhor();
@@ -704,6 +749,7 @@ function iniciar() {
   else if (retoma) mensagem(t('De volta à e-bike', 'Back on the e-bike', 'Zurück auf dem E-Bike'), `${S.alvo}/${ALVOS.length} · ${mmss(performance.now() - S.t0)}`, 1800);
   else mensagem(t('E-bike vermelha na Mittlere Brücke', 'Red e-bike on the Mittlere Brücke', 'Rotes E-Bike auf der Mittleren Brücke'),
     t(`Passe pelos ${ALVOS.length} lugares; siga a seta e a luz dourada.`, `Ride through all ${ALVOS.length} places; follow the arrow and the golden light.`, `Fahren Sie alle ${ALVOS.length} Orte an; folgen Sie dem Pfeil und dem goldenen Licht.`), 3800);
+  saltoCamera(S.x, S.y, S.z);
   tAnt = performance.now();
   raf = requestAnimationFrame(passo);
 }
@@ -740,7 +786,7 @@ function parar() {
   cancelAnimationFrame(raf);
   hud.hidden = true;
   document.body.classList.remove('jogando');
-  bici.visible = farol.visible = false;
+  bici.visible = farol.visible = false; luzesBici(0);
   if (boia) boia.visible = false;
   $('jogo-rio').hidden = true; S.pergunta = 0; OLHO.yaw = OLHO.pitch = 0; OLHO.arrasta = null;
   // a câmera fica por perto da bicicleta, em órbita
@@ -748,7 +794,8 @@ function parar() {
   controls.enabled = true;
   controls.update();
   for (const k of Object.keys(tecla)) tecla[k] = false;
-  ladrilhos.clear(); montando.clear(); // ~3 MB cada: o duplo clique remonta o que precisar
+  // os ladrilhos ficam: fora do jogo, ladrilhosNasFolgas solta os que ficam a mais de 1,6 km do alvo da câmera e monta o
+  // de baixo dele (antes eles eram soltos aqui, e o duplo clique seguinte remontava tudo na hora)
 }
 
 // ---------- Reno: pegar a boia (Wickelfisch) e descer com a corrente, ou voltar para a margem ----------
@@ -820,6 +867,16 @@ function desencalhar() {
 
 let vista = 0; // 0 = atrás, 1 = primeira pessoa
 const camAlvo = new THREE.Vector3(), olhar = new THREE.Vector3(), olharS = new THREE.Vector3();
+// voo da câmera até a bici depois de um salto (duplo clique): de onde ela estava até atrás da bici em SALTO.ms, freando no
+// fim. Antes ela vinha pelo lerp exponencial do quadro (5/s), ~0,7 s de 500 m a 60 qps e bem mais em quadros lentos
+const SALTO = { t0: 0, ms: 450, de: new THREE.Vector3(), olharDe: new THREE.Vector3() };
+function saltoCamera(x, y, z) {
+  const d = Math.hypot(camera.position.x - x, camera.position.y - y, camera.position.z - z);
+  if (vista || d < 25) return; // perto: o lerp de sempre basta
+  // o olhar parte de onde a câmera olha agora, à distância da bici
+  const f = new THREE.Vector3(); camera.getWorldDirection(f);
+  SALTO.t0 = performance.now(); SALTO.de.copy(camera.position); SALTO.olharDe.copy(camera.position).addScaledVector(f, d);
+}
 function passo(agora) {
   if (!ativo) return;
   raf = requestAnimationFrame(passo);
@@ -902,7 +959,7 @@ function passo(agora) {
   animarPernas(bici, pedalada);
   // ---- luzes: acendem sozinhas ao anoitecer (uNoite vai de 0 a 1 devagar) ----
   { const n = THREE.MathUtils.smoothstep(C.U.uNoite.value, 0.25, 0.6), L = bici.userData.luzes;
-    L.farol.intensity = 26 * n; L.lanterna.intensity = 2.5 * n;
+    luzesBici(bici.visible ? n : 0);
     L.lenteF.emissiveIntensity = 2.2 * n; L.lenteT.emissiveIntensity = (1.4 + 0.6 * (tecla.tras ? 1 : 0)) * n; } // freio: a lanterna brilha mais
   // ---- alvo ----
   const a = ALVOS[S.alvo];
@@ -948,9 +1005,15 @@ function passo(agora) {
     // olhando de baixo (arrastar para baixo) a câmera ia para dentro do chão; cidade.js a empurrava de volta a 1,5 m depois
     // do lookAt, e as duas brigavam a cada quadro: presa e tremendo. O mesmo piso aqui, antes de mirar
     { const h = chao(camAlvo.x, camAlvo.z); camAlvo.y = Math.max(camAlvo.y, (Number.isFinite(h) ? Math.max(h, C.nivelReno) : C.nivelReno) + 1.55, piso(camAlvo.x, camAlvo.z).y + 1.55); }
-    camera.position.lerp(camAlvo, 1 - Math.exp(-dt * (OLHO.arrasta ? 14 : S.nado ? 1.8 : 5))); // de boia, a câmera vem macia (a correnteza sacudia)
     olhar.set(S.x + gx * 3, yH + 1.2, S.z + gz * 3);
-    olharS.lerp(olhar, 1 - Math.exp(-dt * (OLHO.arrasta ? 16 : S.nado ? 2.5 : 8)));
+    if (SALTO.t0) { // salto do duplo clique: um voo curto, pelo relógio (com dt preso a 50 ms, quadros lentos atrasavam a chegada)
+      const ks = Math.min(1, (performance.now() - SALTO.t0) / SALTO.ms), e = 1 - (1 - ks) ** 3;
+      camera.position.lerpVectors(SALTO.de, camAlvo, e); olharS.lerpVectors(SALTO.olharDe, olhar, e);
+      if (ks === 1) SALTO.t0 = 0;
+    } else {
+      camera.position.lerp(camAlvo, 1 - Math.exp(-dt * (OLHO.arrasta ? 14 : S.nado ? 1.8 : 5))); // de boia, a câmera vem macia (a correnteza sacudia)
+      olharS.lerp(olhar, 1 - Math.exp(-dt * (OLHO.arrasta ? 16 : S.nado ? 2.5 : 8)));
+    }
     camera.lookAt(olharS);
   }
   if (S.tremor > 0) { S.tremor -= dt; camera.position.x += (Math.random() - 0.5) * S.tremor * 0.4; camera.position.y += (Math.random() - 0.5) * S.tremor * 0.4; }
@@ -979,6 +1042,32 @@ $('jogo-sair').addEventListener('click', parar);
 $('jogo-abrir').addEventListener('click', iniciar);
 // para a vista de rua (cidade.js): o ponto está fora de qualquer prédio, com folga de f metros? (monta a grade se preciso)
 const livreRua = (x, z, f = 1.5) => { if (!ocup) montarGrade(); garantir(x, z); for (const [dx, dz] of [[0, 0], [f, 0], [-f, 0], [0, f], [0, -f]]) if (bloqueado(x + dx, z + dz)) return false; return true; };
+// farol e lanterna na intensidade n (0 a 1), no lugar das âncoras da bici
+function luzesBici(n) {
+  const L = bici.userData.luzes;
+  L.farol.intensity = 26 * n; L.lanterna.intensity = 2.5 * n;
+  if (!L.ancoras || !n) return;
+  const [aF, aT, aL] = L.ancoras;
+  bici.updateMatrixWorld();
+  aF.getWorldPosition(L.farol.position); aT.getWorldPosition(L.farol.target.position); aL.getWorldPosition(L.lanterna.position);
+}
+// a bici e o farol do alvo, criados escondidos
+function criarBiciSeFalta() {
+  if (bici) return;
+  bici = criarBici(); farol = criarFarol(); bici.visible = farol.visible = false; C.cena.add(bici, farol);
+}
+// para medir (window.jogo.folgas): quando a grade do recorte ficou pronta nas folgas
+const FOLGAS = { grade: 0, gradePronta: () => !!ocup };
+// fora do jogo, o ladrilho sob o alvo da câmera (no cantão, perto o bastante para um duplo clique) vai sendo montado nas
+// folgas: o duplo clique ali não para mais para montá-lo inteiro (~25–60 ms de uma vez, mais com o relevo fino)
+function ladrilhosNasFolgas() {
+  ocioso((prazo) => {
+    const t = controls.target;
+    // longe demais (a cidade inteira na tela), só solta os que ficaram a mais de 1,6 km
+    if (!ativo) ladrilhosSobDemanda(performance.now(), t.x, t.z, camera.position.distanceTo(t) < 1800 ? SO_AQUI : [], Math.min(6, Math.max(2, prazo.timeRemaining())));
+    if (montando.size && !ativo) ladrilhosNasFolgas(); else setTimeout(ladrilhosNasFolgas, 400);
+  });
+}
 // duplo clique no mapa durante a corrida: a bici salta para lá, virada no sentido do salto, e o relógio segue
 function levar(x, z, rumoPedido = null) {
   garantir(x, z);
@@ -987,7 +1076,10 @@ function levar(x, z, rumoPedido = null) {
   Object.assign(S, { x, z, rumo, v: 0, h: 0, vh: 0, nado: 0, pergunta: 0 });
   S.y = piso(x, z).y; $('jogo-rio').hidden = true; if (boia) boia.visible = false;
   OLHO.yaw = OLHO.pitch = 0;
+  saltoCamera(x, S.y, z);
   return true;
 }
-window.jogo = { iniciar, parar, levar, gradeBloco, obstaculosCantao, medeLad, montando, montarLadrilho, naAgua, rioEm, correnteFora, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua, noCantao, ladrilhos };
+window.jogo = { iniciar, parar, levar, gradeBloco, obstaculosCantao, medeLad, montando, montarLadrilho, naAgua, rioEm, correnteFora, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua, noCantao, ladrilhos, folgas: FOLGAS };
 if (new URLSearchParams(location.search).get('jogo') === '1') iniciar();
+else gradeNasFolgas(); // o primeiro duplo clique já encontra a grade pronta
+setTimeout(ladrilhosNasFolgas, 1500);

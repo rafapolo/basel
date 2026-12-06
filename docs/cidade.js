@@ -156,6 +156,12 @@ Object.assign(sol.shadow.camera, { left: -600, right: 600, top: 600, bottom: -60
 sol.shadow.bias = -0.0004;
 sol.shadow.normalBias = 0.6;
 cena.add(sol, sol.target);
+// farol e lanterna da e-bike (jogo.js): sempre na cena desde antes da compilação da abertura, com intensidade 0 fora do jogo
+// e de dia. Luz que entra ou sai da cena muda o programa de todo material iluminado: dentro do grupo da bici, escondido
+// até o primeiro duplo clique, elas faziam o three recompilar a cidade inteira (~70 programas) antes de a bici aparecer
+const luzesBici = { farol: new THREE.SpotLight(0xfff1d0, 0, 38, 0.42, 0.55, 1.4), lanterna: new THREE.PointLight(0xff2010, 0, 5, 2) };
+luzesBici.farol.position.set(0, -500, 0); luzesBici.lanterna.position.set(0, -500, 0);
+cena.add(luzesBici.farol, luzesBici.farol.target, luzesBici.lanterna);
 
 // ---------- relevo e Reno ----------
 const R = meta.relevo;
@@ -1263,6 +1269,7 @@ window.cidade = {
   posicoes, nTris: meta.n_tris, ruas, cotaPonta, cotaPonte: MARC.cotaPonte, nivelReno: AGUA.nivel, corrente: AGUA.corrente, locais: LOCAIS, caixasSemMalha, relevo: R, ponte: MITTLERE,
   // e no cantão: relevo do recorte, origem LV95 dos ladrilhos, caixas e malhas dos blocos, quadrados de relevo fino, fronteira
   dentro: CH.dentro, origem: meta.origem_lv95, caixasDoBloco: caixasDoBlocoK, lotes: () => lotes, quadrados, fronteira: FRONTEIRA, alturaCantao: null,
+  luzesBici,
 };
 await import('./tour.js');
 await import('./jogo.js');
