@@ -640,6 +640,7 @@ async function carregarCantao() {
   const alturaCantao = (x, z) => { const fi = (x - x0) / PASSO, fj = (z0 - z) / PASSO, i = Math.max(0, Math.min(nx - 2, Math.floor(fi))), j = Math.max(0, Math.min(nz - 2, Math.floor(fj))), u = fi - i, v = fj - j;
     const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1); if (a === -32768 || b === -32768 || d === -32768 || e === -32768) return -100;
     return ((a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + e * u) * v) / 10; };
+  if (window.cidade) window.cidade.alturaCantao = alturaCantao; // a e-bike, onde o relevo fino ainda não chegou
   criarArvores({ THREE, cena, camera, altura: (x, z) => (CH.dentro(x, z) ? altura(x, z) : alturaCantao(x, z)), dentro: () => true, ceu, base: 'data/cantao/' }).catch((e) => console.warn('árvores do cantão', e));
   // relevo fino e foto do cantão (script/terreno_cantao.py): índice dos quadrados de 1 km, baixados sob demanda (abaixo)
   INDICE_TERRENO = await fetch('data/cantao/terreno.json').then((x) => (x.ok ? x.json() : null)).catch(() => null);
@@ -842,11 +843,15 @@ canvas.addEventListener('dblclick', (e) => {
   const naBici = !!window.jogo?.ativo();
   const r = canvas.getBoundingClientRect();
   raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-  const chao = raio.intersectObject(CH.malha, true)[0], pr = raio.intersectObjects([predios, tardios], true).sort((a, b) => a.distance - b.distance).find((h) => !OCULTOS.has((h.object.userData.ids16 ?? ids16)[h.face.a]));
+  // chão: o relevo do recorte e, no cantão, os quadrados de relevo fino (ou o chão de 30 m onde eles ainda não chegaram)
+  const chao = raio.intersectObjects([CH.malha, ...[...quadrados.values(), ...chaoGrosso.values()].filter((m) => m.visible)], true).sort((a, b) => a.distance - b.distance)[0];
+  let pr = raio.intersectObjects([predios, tardios], true).sort((a, b) => a.distance - b.distance).find((h) => !OCULTOS.has((h.object.userData.ids16 ?? ids16)[h.face.a]));
+  const cx = raio.intersectObjects([...caixaDoBloco.values()].filter((m) => m.visible), false).sort((a, b) => a.distance - b.distance)[0]; // prédios do cantão ainda em caixa
+  if (cx && (!pr || cx.distance < pr.distance)) pr = cx;
   let p = chao?.point;
   // prédio na frente do chão: desce na rua diante da fachada clicada
   if (pr && (!chao || pr.distance < chao.distance)) p = pr.point.clone();
-  if (!p || foraREC(p.x, p.z, 2)) return;
+  if (!p || (foraREC(p.x, p.z, 2) && !window.jogo?.noCantao?.(p.x, p.z))) return; // fora do recorte, só dentro de Basel-Stadt
   // fora de qualquer prédio: recua na horizontal, para o lado de quem olha, até achar a rua (grade de jogo.js, 1 m)
   const livre = window.jogo?.livreRua;
   if (livre && !livre(p.x, p.z)) {
@@ -870,7 +875,7 @@ const anelRua = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.15, 48).rotateX(-M
 anelRua.renderOrder = 10; anelRua.visible = false; anelRua.material.userData.semNeve = true; cena.add(anelRua);
 let anelT = 0;
 function marcarPouso(x, z) {
-  anelRua.position.set(x, altura(x, z) + 0.06, z); anelRua.visible = true; anelT = performance.now();
+  anelRua.position.set(x, (window.jogo?.piso?.(x, z).y ?? altura(x, z)) + 0.06, z); anelRua.visible = true; anelT = performance.now();
   const passo = (agora) => {
     const t = (agora - anelT) / 1000; // ~1,1 s de voo, mais 0,5 s sumindo
     if (t > 1.6) { anelRua.visible = false; return; }
@@ -1132,6 +1137,8 @@ window.cidade = {
   noite: () => ceu.estado().noite > 0.5, estat, VISTA_PFALZ, altura, ceu, cena, sairRua, rua: () => RUA.on, fasnacht: () => FAS, fasnachtSegunda: (a) => FAS_SEG(a),
   // para o modo jogo (jogo.js): plantas dos prédios, pontes e o Reno
   posicoes, nTris: meta.n_tris, ruas, cotaPonta, cotaPonte: MARC.cotaPonte, nivelReno: AGUA.nivel, corrente: AGUA.corrente, locais: LOCAIS, caixasSemMalha, relevo: R, ponte: MITTLERE,
+  // e no cantão: relevo do recorte, origem LV95 dos ladrilhos, caixas e malhas dos blocos, quadrados de relevo fino, fronteira
+  dentro: CH.dentro, origem: meta.origem_lv95, caixasDoBloco: caixasDoBlocoK, lotes: () => lotes, quadrados, fronteira: FRONTEIRA, alturaCantao: null,
 };
 await import('./tour.js');
 await import('./jogo.js');

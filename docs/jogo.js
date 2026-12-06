@@ -4,7 +4,8 @@
 // (atrás / primeira pessoa), Esc sai. Bater num bonde ou num carro, ou cair no Reno, acaba a corrida: volta à largada.
 // Sair e entrar de novo pelo botão retoma de onde parou (posição, lugares feitos e relógio).
 // Em tela de toque, quatro botões. Os prédios são sólidos: uma grade de 1 m com a projeção dos telhados do LOD2
-// (montada só na primeira volta); as pontes, pela altura das faixas do OSM.
+// (montada só na primeira volta); as pontes, pela altura das faixas do OSM. Fora do recorte (2026-12-06), o cantão inteiro
+// em ladrilhos de 1 km sob demanda, com o relevo fino e a fronteira de Basel-Stadt como limite.
 const C = window.cidade;
 const { THREE, camera, controls, altura } = C;
 const $ = (id) => document.getElementById(id);
@@ -23,24 +24,51 @@ const ALVOS = [
 const RAIO_ALVO = 9;
 
 // ---------- grade de ocupação (prédios) e de altura das pontes ----------
-const R = C.relevo, G = { x0: R.x0, z0: R.z0, nx: Math.floor((R.nx - 1) * R.passo), nz: Math.floor((R.ny - 1) * R.passo) };
+// No recorte, uma grade só (G, montada na primeira volta). Fora dele (2026-12-06: o cantão inteiro), ladrilhos de 1 km com
+// a mesma chave dos quadrados de relevo fino (E-N em km, script/terreno_cantao.py): ocupação de 1 m (prédios dos blocos
+// c_*.bin já chegados, ou a caixa enquanto não chegam; fronteira do cantão e água barram) e a altura do relevo fino em nós
+// de 1 m, tirada da malha do quadrado quando ele chega (antes, o chão de 30 m). Montados perto da bici, soltos de longe
+const R = C.relevo, G = { x0: R.x0, z0: R.z0, nx: Math.floor((R.nx - 1) * R.passo), nz: Math.floor((R.ny - 1) * R.passo), ocup: null };
 let ocup = null, hPonte = null;
-// grade de um conjunto de triângulos (os da cidade inicial, ou os de um bloco que chegou depois): telhados, pisos e tetos
-// barram; onde a superfície mais baixa fica a mais de 2,4 m do chão e há outra por cima, é vão (passagem, passarela)
-function rasterizar(p, nt) {
+const LADO = 1000, VAZIO = -32768, ladrilhos = new Map();
+const [OE, ON] = C.origem;
+const chaveDe = (x, z) => `${Math.floor((x + OE) / LADO)}-${Math.floor((ON - z) / LADO)}`;
+const ladrilho = (x, z) => ladrilhos.get(chaveDe(x, z));
+// altura do chão: o relevo do recorte; fora dele, o relevo fino do ladrilho; sem ele, o chão de 30 m do cantão
+function chao(x, z) {
+  if (C.dentro(x, z)) return altura(x, z);
+  const T = ladrilho(x, z);
+  if (T?.h) {
+    const fx = x - T.x0, fz = z - T.z0, i = Math.min(LADO - 1, Math.floor(fx)), j = Math.min(LADO - 1, Math.floor(fz)), u = fx - i, v = fz - j, n = LADO + 1, h = T.h;
+    const a = h[j * n + i], b = h[j * n + i + 1], c = h[(j + 1) * n + i], d = h[(j + 1) * n + i + 1];
+    if (a !== VAZIO && b !== VAZIO && c !== VAZIO && d !== VAZIO) return ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) / 100;
+  }
+  const g = C.alturaCantao?.(x, z);
+  return g != null && g > -50 ? g : altura(x, z);
+}
+// grade de um conjunto de triângulos (os da cidade inicial, ou os de um bloco que chegou depois) numa grade g (G ou um
+// ladrilho): telhados, pisos e tetos barram; onde a superfície mais baixa fica a mais de 2,4 m do chão e há outra por cima,
+// é vão (passagem, passarela)
+function rasterizar(g, p, nt) {
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  // só o retângulo dos triângulos que caem na grade (a grade inteira a cada bloco que chegava eram ~20 MB)
+  let i0 = 1e9, i1 = -1e9, j0 = 1e9, j1 = -1e9;
+  for (let k = 0; k < nt * 9; k += 3) { const i = Math.floor(p[k] - g.x0), j = Math.floor(p[k + 2] - g.z0); if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }
+  i0 = Math.max(0, i0); j0 = Math.max(0, j0); i1 = Math.min(g.nx - 1, i1 + 1); j1 = Math.min(g.nz - 1, j1 + 1);
+  if (i0 > i1 || j0 > j1) return;
+  const W = i1 - i0 + 1, H = j1 - j0 + 1, oc = g.ocup;
   // passagens (túneis sob prédios, o Messeplatz): por célula, a superfície horizontal mais baixa do prédio (piso, ou o teto
   // do vão) em decímetros; onde ela fica a mais de 2,4 m do chão e há outra por cima (o telhado), passa-se por baixo.
   // O sentido da normal não serve: no LOD2 muitos telhados vêm com os vértices na ordem trocada
-  const baixo = new Uint16Array(G.nx * G.nz).fill(65535), cima = new Uint8Array(G.nx * G.nz);
+  const baixo = new Uint16Array(W * H).fill(65535), cima = new Uint8Array(W * H);
   const dm = (y) => Math.max(0, Math.min(65534, Math.round((y + 200) * 10)));
   const varre = (d, fn) => {
-    const x0 = Math.floor(Math.min(a.x, b.x, c.x) - G.x0), x1 = Math.ceil(Math.max(a.x, b.x, c.x) - G.x0);
-    const z0 = Math.floor(Math.min(a.z, b.z, c.z) - G.z0), z1 = Math.ceil(Math.max(a.z, b.z, c.z) - G.z0);
-    for (let j = Math.max(0, z0); j <= Math.min(G.nz - 1, z1); j++) for (let i = Math.max(0, x0); i <= Math.min(G.nx - 1, x1); i++) {
-      const px = G.x0 + i + 0.5, pz = G.z0 + j + 0.5;
+    const x0 = Math.floor(Math.min(a.x, b.x, c.x) - g.x0), x1 = Math.ceil(Math.max(a.x, b.x, c.x) - g.x0);
+    const z0 = Math.floor(Math.min(a.z, b.z, c.z) - g.z0), z1 = Math.ceil(Math.max(a.z, b.z, c.z) - g.z0);
+    for (let j = Math.max(j0, z0); j <= Math.min(j1, z1); j++) for (let i = Math.max(i0, x0); i <= Math.min(i1, x1); i++) {
+      const px = g.x0 + i + 0.5, pz = g.z0 + j + 0.5;
       const u = ((b.x - px) * (c.z - pz) - (c.x - px) * (b.z - pz)) / d, v = ((c.x - px) * (a.z - pz) - (a.x - px) * (c.z - pz)) / d;
-      if (u >= -0.02 && v >= -0.02 && u + v <= 1.04) fn(j * G.nx + i, a.y * u + b.y * v + c.y * (1 - u - v));
+      if (u >= -0.02 && v >= -0.02 && u + v <= 1.04) fn(j * g.nx + i, (j - j0) * W + i - i0, a.y * u + b.y * v + c.y * (1 - u - v));
     }
   };
   for (let passe = 0; passe < 2; passe++) for (let t = 0; t < nt; t++) {
@@ -49,38 +77,132 @@ function rasterizar(p, nt) {
     if (Math.abs(n.y) < 0.35 * n.length()) continue; // só telhados, pisos e tetos: a projeção deles é a planta do prédio
     const d = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
     if (Math.abs(d) < 1e-6) continue;
-    if (passe === 0) varre(d, (q, y) => { ocup[q] = 1; const h = dm(y); if (h < baixo[q]) baixo[q] = h; });
-    else varre(d, (q, y) => { if (dm(y) > baixo[q] + 15) cima[q] = 1; });
+    if (passe === 0) varre(d, (q, l, y) => { oc[q] = 1; const h = dm(y); if (h < baixo[l]) baixo[l] = h; });
+    else varre(d, (q, l, y) => { if (dm(y) > baixo[l] + 15) cima[l] = 1; });
   }
-  for (let q = 0; q < ocup.length; q++) {
-    if (!cima[q]) continue;
-    const x = G.x0 + (q % G.nx) + 0.5, z = G.z0 + Math.floor(q / G.nx) + 0.5;
-    if (baixo[q] / 10 - 200 > altura(x, z) + 2.4) ocup[q] = 0;
+  for (let l = 0; l < W * H; l++) {
+    if (!cima[l]) continue;
+    const i = i0 + (l % W), j = j0 + Math.floor(l / W);
+    if (baixo[l] / 10 - 200 > chao(g.x0 + i + 0.5, g.z0 + j + 0.5) + 2.4) oc[j * g.nx + i] = 0;
   }
 }
-// planta de uma caixa (prédio ainda sem malha fina, { pts, y0 }): v = 1 barra, 0 libera; a que começa a mais de 2,4 m do chão
-// (uma passarela entre dois prédios) não barra
-function pintaPoligono({ pts: pol, y0 }, v) {
-  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of pol) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  if (v && y0 != null && y0 > altura((x0 + x1) / 2, (z0 + z1) / 2) + 2.4) return;
+// planta de uma caixa (prédio ainda sem malha fina, { pts, y0 }) na grade g: v = 1 barra, 0 libera; a que começa a mais de
+// 2,4 m do chão (uma passarela entre dois prédios) não barra
+const caixaBB = (cx) => { if (!cx.bb) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const [x, z] of cx.pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } cx.bb = [x0, x1, z0, z1]; } return cx.bb; };
+function pintaPoligono(g, cx, v) {
+  const pol = cx.pts, [x0, x1, z0, z1] = caixaBB(cx);
+  if (x1 < g.x0 || z1 < g.z0 || x0 > g.x0 + g.nx || z0 > g.z0 + g.nz) return;
+  if (v && cx.y0 != null && cx.y0 > chao((x0 + x1) / 2, (z0 + z1) / 2) + 2.4) return;
   for (let z = Math.floor(z0); z <= z1; z++) for (let x = Math.floor(x0); x <= x1; x++) {
+    const i = x - g.x0, j = z - g.z0; if (i < 0 || j < 0 || i >= g.nx || j >= g.nz) continue;
     const px = x + 0.5, pz = z + 0.5; let d = false;
-    for (let i = 0, j = pol.length - 1; i < pol.length; j = i++) if ((pol[i][1] > pz) !== (pol[j][1] > pz) && px < ((pol[j][0] - pol[i][0]) * (pz - pol[i][1])) / (pol[j][1] - pol[i][1]) + pol[i][0]) d = !d;
-    if (d) { const q = cel(px, pz); if (q >= 0) ocup[q] = v; }
+    for (let a = 0, b = pol.length - 1; a < pol.length; b = a++) if ((pol[a][1] > pz) !== (pol[b][1] > pz) && px < ((pol[b][0] - pol[a][0]) * (pz - pol[a][1])) / (pol[b][1] - pol[a][1]) + pol[a][0]) d = !d;
+    if (d) g.ocup[j * g.nx + i] = v;
   }
 }
-// um bloco chegou com malha fina (cidade.js): as caixas dele saem da grade e entram os triângulos, com os vãos
+// um bloco chegou com malha fina (cidade.js): as caixas dele saem da grade e entram os triângulos, com os vãos (no recorte e
+// nos ladrilhos já montados que ele toca)
 function gradeBloco(pos, nt, caixas) {
-  if (!ocup) return;
-  for (const cx of caixas) pintaPoligono(cx, 0);
-  rasterizar(pos, nt);
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (let k = 0; k < nt * 9; k += 3) { const x = pos[k], z = pos[k + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  for (const g of [G, ...ladrilhos.values()]) {
+    if (!g.ocup || x1 < g.x0 || z1 < g.z0 || x0 > g.x0 + g.nx || z0 > g.z0 + g.nz) continue;
+    for (const cx of caixas) pintaPoligono(g, cx, 0);
+    rasterizar(g, pos, nt);
+  }
+}
+// contorno do cantão (fronteira.json): por linha de células, os pares de cruzamentos com o anel delimitam o que fica dentro
+const ANEIS = (C.fronteira?.cantao ?? []).map((l) => { const a = []; for (let i = 0; i < l.length; i += 3) a.push(l[i], l[i + 1]); return a; });
+const noCantao = (x, z) => { let d = false; for (const a of ANEIS) for (let i = 0, k = a.length - 2; i < a.length; k = i, i += 2) if ((a[i + 1] > z) !== (a[k + 1] > z) && x < ((a[k] - a[i]) * (z - a[i + 1])) / (a[k + 1] - a[i + 1]) + a[i]) d = !d; return d; };
+function mascaraFronteira(T) {
+  if (!ANEIS.length) return;
+  const xs = [];
+  for (let j = 0; j < LADO; j++) {
+    const pz = T.z0 + j + 0.5; xs.length = 0;
+    for (const a of ANEIS) for (let i = 0, k = a.length - 2; i < a.length; k = i, i += 2) {
+      const za = a[i + 1], zb = a[k + 1]; if ((za > pz) === (zb > pz)) continue;
+      xs.push(a[i] + ((a[k] - a[i]) * (pz - za)) / (zb - za));
+    }
+    xs.sort((p, q) => p - q);
+    let dentro = 0, s = 0; const lin = j * LADO;
+    for (let i = 0; i < LADO; i++) {
+      const px = T.x0 + i + 0.5;
+      while (s < xs.length && xs[s] < px) { dentro ^= 1; s++; }
+      if (!dentro) T.ocup[lin + i] = 1;
+    }
+  }
+}
+// altura em nós de 1 m tirada da malha do quadrado de relevo fino (cidade.js, carregarQuadrado), como em chao.js
+function alturaDoQuadrado(T, m) {
+  const n = LADO + 1, h = new Int16Array(n * n).fill(VAZIO), pos = m.geometry.attributes.position.array, idx = m.geometry.index.array;
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, d = idx[t + 2] * 3;
+    const ax = pos[a] - T.x0, az = pos[a + 2] - T.z0, bx = pos[b] - T.x0, bz = pos[b + 2] - T.z0, dx = pos[d] - T.x0, dz = pos[d + 2] - T.z0;
+    const den = (bz - dz) * (ax - dx) + (dx - bx) * (az - dz); if (Math.abs(den) < 1e-9) continue;
+    const i0 = Math.max(0, Math.ceil(Math.min(ax, bx, dx) - 1e-6)), i1 = Math.min(LADO, Math.floor(Math.max(ax, bx, dx) + 1e-6));
+    const j0 = Math.max(0, Math.ceil(Math.min(az, bz, dz) - 1e-6)), j1 = Math.min(LADO, Math.floor(Math.max(az, bz, dz) + 1e-6));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const l1 = ((bz - dz) * (i - dx) + (dx - bx) * (j - dz)) / den, l2 = ((dz - az) * (i - dx) + (ax - dx) * (j - dz)) / den, l3 = 1 - l1 - l2;
+      if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+      h[j * n + i] = Math.round((l1 * pos[a + 1] + l2 * pos[b + 1] + l3 * pos[d + 1]) * 100);
+    }
+  }
+  return h;
+}
+// monta (ou remonta, quando o relevo fino chega) o ladrilho de chave k
+function montarLadrilho(k) {
+  const [E, N] = k.split('-').map(Number);
+  const T = { k, x0: E * LADO - OE, z0: ON - (N + 1) * LADO, nx: LADO, nz: LADO, ocup: new Uint8Array(LADO * LADO), h: null, fino: false };
+  const q = C.quadrados?.get(k);
+  if (q) { T.h = alturaDoQuadrado(T, q); T.fino = true; }
+  ladrilhos.set(k, T); // já vale para chao() nas caixas e nos vãos abaixo
+  mascaraFronteira(T);
+  // água (o Reno em Kleinhüningen e Birsfelden, o Wiese) barra: fora do recorte não há boia nem corrente
+  if (T.fino) {
+    const h = T.h, n = LADO + 1, lim = (C.nivelReno - 0.25) * 400; // soma dos 4 nós em cm
+    for (let j = 0; j < LADO; j++) for (let i = 0; i < LADO; i++) {
+      const a = h[j * n + i], b = h[j * n + i + 1], c = h[(j + 1) * n + i], d = h[(j + 1) * n + i + 1];
+      if (a === VAZIO || b === VAZIO || c === VAZIO || d === VAZIO || a + b + c + d >= lim) continue;
+      if (!C.dentro(T.x0 + i + 0.5, T.z0 + j + 0.5)) T.ocup[j * LADO + i] = 1;
+    }
+  }
+  // prédios: os blocos com malha fina já chegados entram pelos triângulos (com os vãos); os outros, pela caixa
+  const lotes = C.lotes?.() ?? new Map(), cx0 = T.x0 + LADO / 2, cz0 = T.z0 + LADO / 2;
+  for (const [kb, caixas] of C.caixasDoBloco ?? []) {
+    const L = lotes.get(kb);
+    if (!L) { for (const cx of caixas) pintaPoligono(T, cx, 1); continue; }
+    const g = L.m.geometry, s = g.boundingSphere;
+    if (Math.abs(s.center.x - cx0) > LADO / 2 + s.radius || Math.abs(s.center.z - cz0) > LADO / 2 + s.radius) continue;
+    rasterizar(T, g.attributes.position.array, g.attributes.position.count / 3);
+  }
+  return T;
+}
+// o ladrilho sob (x, z), montado na hora se faltar (fora do recorte; duplo clique, retomada)
+function garantir(x, z) { if (cel(x, z) < 0) { const k = chaveDe(x, z); if (!ladrilhos.has(k)) montarLadrilho(k); } }
+// perto da bici: monta o que falta a 250 m (um por vez), remonta quando o relevo fino chega e solta o que ficou longe
+let tLad = 0;
+function ladrilhosSobDemanda(agora) {
+  if (agora - tLad < 400) return;
+  tLad = agora;
+  for (const [k, T] of ladrilhos) if (Math.hypot(T.x0 + LADO / 2 - S.x, T.z0 + LADO / 2 - S.z) > 1600) ladrilhos.delete(k);
+  for (const T of ladrilhos.values()) if (!T.fino && C.quadrados?.has(T.k)) { montarLadrilho(T.k); return; }
+  for (const [dx, dz] of [[0, 0], [250, 0], [-250, 0], [0, 250], [0, -250], [250, 250], [-250, 250], [250, -250], [-250, -250]]) {
+    const x = S.x + dx, z = S.z + dz;
+    if (cel(x, z) >= 0) continue;
+    const k = chaveDe(x, z); if (!ladrilhos.has(k)) { montarLadrilho(k); return; }
+  }
 }
 function montarGrade() {
-  ocup = new Uint8Array(G.nx * G.nz);
+  ocup = G.ocup = new Uint8Array(G.nx * G.nz);
   hPonte = new Float32Array(G.nx * G.nz).fill(NaN);
-  rasterizar(C.posicoes, C.nTris);
-  // prédios ainda sem malha fina (cidade.js, blocos): a planta da caixa barra inteira, menos a que flutua (passarela sobre a rua)
-  for (const cx of C.caixasSemMalha ?? []) pintaPoligono(cx, 1);
+  rasterizar(G, C.posicoes, C.nTris);
+  // prédios ainda sem malha fina (cidade.js, blocos): a planta da caixa barra inteira, menos a que flutua (passarela sobre a
+  // rua); os blocos que já chegaram com malha fina entram pelos triângulos
+  const lotes = C.lotes?.() ?? new Map();
+  for (const [kb, caixas] of C.caixasDoBloco ?? []) {
+    const L = lotes.get(kb);
+    if (L) { const a = L.m.geometry.attributes.position; rasterizar(G, a.array, a.count / 3); } else for (const cx of caixas) pintaPoligono(G, cx, 1);
+  }
   // carros estacionados (vida.js): barram como parede (4,3 x 1,9 m); bater num deles não acaba a corrida
   for (const [x, z, ux, uz] of window.vida?.estacionados ?? []) {
     for (let a = -2.15; a <= 2.15; a += 0.5) for (let b = -0.95; b <= 0.95; b += 0.5) {
@@ -112,16 +234,21 @@ function montarGrade() {
   }
 }
 const cel = (x, z) => { const i = Math.floor(x - G.x0), j = Math.floor(z - G.z0); return i < 0 || j < 0 || i >= G.nx || j >= G.nz ? -1 : j * G.nx + i; };
-const bloqueado = (x, z) => { const q = cel(x, z); return q < 0 || ocup[q] === 1; };
+// fora do recorte, o ladrilho de 1 km; sem ele (ainda não montado), barra
+const bloqueado = (x, z) => {
+  const q = cel(x, z); if (q >= 0) return ocup[q] === 1;
+  const T = ladrilho(x, z); return !T || T.ocup[Math.floor(z - T.z0) * LADO + Math.floor(x - T.x0)] === 1;
+};
 // altura do piso: Mittlere (marcos.js), outras pontes (grade), relevo
 function piso(x, z) {
   const m = C.cotaPonte(x, z);
   if (m != null) return { y: m, ponte: true };
   const q = cel(x, z), h = q >= 0 ? hPonte[q] : NaN;
   if (!Number.isNaN(h)) return { y: h, ponte: true };
-  return { y: altura(x, z), ponte: false };
+  return { y: chao(x, z), ponte: false };
 }
-const naAgua = (x, z) => { const p = piso(x, z); return !p.ponte && p.y < C.nivelReno - 0.25; };
+// fora do recorte a água barra (ladrilhos): o Reno de boia só no recorte
+const naAgua = (x, z) => { if (cel(x, z) < 0) return false; const p = piso(x, z); return !p.ponte && p.y < C.nivelReno - 0.25; };
 
 // ---------- bicicleta vermelha com ciclista ----------
 function criarBici() {
@@ -318,6 +445,8 @@ function iniciar() {
   if (retoma) { S.t0 += performance.now() - pausa; S.v = 0; proximoAlvo(); farol.visible = S.alvo < ALVOS.length; }
   else largada();
   pausa = null;
+  garantir(S.x, S.z); // retomada fora do recorte: os ladrilhos foram soltos ao sair
+  if (aqui) garantir(aqui.x, aqui.z);
   if (aqui && !bloqueado(aqui.x, aqui.z)) { Object.assign(S, aqui, { v: 0 }); S.y = piso(S.x, S.z).y; }
   const melhor = lerMelhor();
   $('jogo-ajuda').innerHTML = t('W/S ou ↑/↓ pedala e freia · A/D ou ←/→ vira · espaço pula · arrastar olha em volta · B campainha · V câmera · Esc sai (o botão retoma) · cuidado com bondes e carros',
@@ -372,6 +501,7 @@ function parar() {
   controls.enabled = true;
   controls.update();
   for (const k of Object.keys(tecla)) tecla[k] = false;
+  ladrilhos.clear(); // ~3 MB cada: o duplo clique remonta o que precisar
 }
 
 // ---------- Reno: pegar a boia (Wickelfisch) e descer com a corrente, ou voltar para a margem ----------
@@ -439,6 +569,7 @@ function passo(agora) {
   if (!ativo) return;
   raf = requestAnimationFrame(passo);
   let dt = Math.min(0.05, (agora - tAnt) / 1000); tAnt = agora;
+  ladrilhosSobDemanda(agora);
   if (S.pergunta) dt = 0; // esperando a escolha no Reno: tudo parado
   // ---- física ----
   if (S.morto) { // tombada: só a queda e a espera até recomeçar
@@ -553,7 +684,7 @@ function passo(agora) {
     camAlvo.set(S.x - gx * dist, yH + 2.4 + (6.5 - dist) * 0.25 + OLHO.pitch * 5, S.z - gz * dist);
     // olhando de baixo (arrastar para baixo) a câmera ia para dentro do chão; cidade.js a empurrava de volta a 1,5 m depois
     // do lookAt, e as duas brigavam a cada quadro: presa e tremendo. O mesmo piso aqui, antes de mirar
-    { const h = altura(camAlvo.x, camAlvo.z); camAlvo.y = Math.max(camAlvo.y, (Number.isFinite(h) ? Math.max(h, C.nivelReno) : C.nivelReno) + 1.55, piso(camAlvo.x, camAlvo.z).y + 1.55); }
+    { const h = chao(camAlvo.x, camAlvo.z); camAlvo.y = Math.max(camAlvo.y, (Number.isFinite(h) ? Math.max(h, C.nivelReno) : C.nivelReno) + 1.55, piso(camAlvo.x, camAlvo.z).y + 1.55); }
     camera.position.lerp(camAlvo, 1 - Math.exp(-dt * (OLHO.arrasta ? 14 : S.nado ? 1.8 : 5))); // de boia, a câmera vem macia (a correnteza sacudia)
     olhar.set(S.x + gx * 3, yH + 1.2, S.z + gz * 3);
     olharS.lerp(olhar, 1 - Math.exp(-dt * (OLHO.arrasta ? 16 : S.nado ? 2.5 : 8)));
@@ -584,9 +715,10 @@ for (const b of hud.querySelectorAll('.toque button')) {
 $('jogo-sair').addEventListener('click', parar);
 $('jogo-abrir').addEventListener('click', iniciar);
 // para a vista de rua (cidade.js): o ponto está fora de qualquer prédio, com folga de f metros? (monta a grade se preciso)
-const livreRua = (x, z, f = 1.5) => { if (!ocup) montarGrade(); for (const [dx, dz] of [[0, 0], [f, 0], [-f, 0], [0, f], [0, -f]]) if (bloqueado(x + dx, z + dz)) return false; return true; };
+const livreRua = (x, z, f = 1.5) => { if (!ocup) montarGrade(); garantir(x, z); for (const [dx, dz] of [[0, 0], [f, 0], [-f, 0], [0, f], [0, -f]]) if (bloqueado(x + dx, z + dz)) return false; return true; };
 // duplo clique no mapa durante a corrida: a bici salta para lá, virada no sentido do salto, e o relógio segue
 function levar(x, z, rumoPedido = null) {
+  garantir(x, z);
   if (!ativo || S.morto || bloqueado(x, z) || naAgua(x, z)) return false;
   const rumo = rumoPedido ?? (Math.hypot(x - S.x, z - S.z) > 1 ? Math.atan2(x - S.x, z - S.z) : S.rumo);
   Object.assign(S, { x, z, rumo, v: 0, h: 0, vh: 0, nado: 0, pergunta: 0 });
@@ -594,5 +726,5 @@ function levar(x, z, rumoPedido = null) {
   OLHO.yaw = OLHO.pitch = 0;
   return true;
 }
-window.jogo = { iniciar, parar, levar, gradeBloco, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua };
+window.jogo = { iniciar, parar, levar, gradeBloco, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua, noCantao, ladrilhos };
 if (new URLSearchParams(location.search).get('jogo') === '1') iniciar();
