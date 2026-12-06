@@ -551,7 +551,7 @@ canvas.addEventListener('pointerup', (e) => {
   const r = canvas.getBoundingClientRect();
   raio.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
   const pidDe = (h) => h.object.geometry.attributes.pid.getX(h.face.a); // vale para o recorte e para os blocos do cantão
-  const hit = raio.intersectObject(predios, true).find((h) => ANOS_P[pidDe(h)] <= anoAtual);
+  const hit = raio.intersectObject(predios, true).find((h) => h.object.visible && ANOS_P[pidDe(h)] <= anoAtual); // a caixa escondida não pega o clique
   if (hit) abrirFicha(pidDe(hit)); else fecharFicha();
 });
 { const eg = +q.get('predio'); if (eg) { const i = P.findIndex((p) => p.egid === eg); if (i >= 0) abrirFicha(i); } }
@@ -563,13 +563,14 @@ canvas.addEventListener('pointerup', (e) => {
 // compacta com x e z relativos à origem do bloco). Os prédios usam o mesmo material do recorte: cor por classe, isolar
 // uma classe e a linha do tempo valem para eles sem nada a mais
 const MAT_CHAO_CANTAO = new THREE.MeshLambertMaterial({ vertexColors: true });
-const ESTADO_CANTAO = { chao: false, predios: 0, blocos: 0, carregados: 0 };
+const ESTADO_CANTAO = { chao: false, predios: 0, blocos: 0, carregados: 0, caixas: 0, trisCaixas: 0, trisDetalhe: 0, soltos: 0 };
 let BLOCOS_C = null; const blocosC = new Map(); let baixandoC = 0, tBlocosC = 0;
 async function carregarCantao() {
-  const [rc, attr, idxC] = await Promise.all([
+  const [rc, attr, idxC, cxBuf] = await Promise.all([
     fetch('data/cantao.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
     fetch('data/cantao/predios.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
     fetch('data/cantao/blocos.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch('data/cantao/caixas.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
   ]);
   if (rc) { // chão: uma malha por faixa de 1 km (o frustum descarta o que fica fora), sem as células que o relevo fino cobre
     const dv = new DataView(rc), x0 = dv.getFloat32(4, true), z0 = dv.getFloat32(8, true), PASSO = dv.getFloat32(12, true), nx = dv.getUint16(16, true), nz = dv.getUint16(18, true);
@@ -601,6 +602,7 @@ async function carregarCantao() {
   indexar(); pintar(); porAno(anoAtual, { slider: false }); // legenda, contagem e cores com o cantão
   BLOCOS_C = idxC.blocos.map((b) => ({ ...b, cx: (b.x0 + b.x1) / 2, cz: (b.z0 + b.z1) / 2, r: Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2 }));
   Object.assign(ESTADO_CANTAO, { predios: attr.predios.length, blocos: BLOCOS_C.length });
+  if (cxBuf) caixasCantao(cxBuf);
   // ?predio=<EGID> de um prédio do cantão: a ficha abre já (a malha vem com o bloco) e, sem câmera no link, vai até o bloco
   const eg = +q.get('predio');
   if (eg && selecionado < 0) {
@@ -610,9 +612,52 @@ async function carregarCantao() {
   }
   pedirQuadro();
 }
+// ---- de longe, caixas: a planta de cada prédio (cantao/caixas.bin, script/predios_cantao.py: u32 n; por prédio i16 base e
+// i16 topo em 1/16 m, u16 id, u16 np, np × (i16 x, i16 z) em 0,5 m) extrudada até o telhado (o percentil 85 da malha).
+// Uma malha por bloco de 300 m, com o mesmo material e o mesmo pid: cor por classe, isolar e linha do tempo valem igual.
+// ~1/4 dos triângulos da malha com telhado, que só chega (e fica) nos blocos perto do alvo da câmera
+let CAIXAS_OK = false;
+function caixasCantao(buf) {
+  const blocoDe = new Map(); for (const b of BLOCOS_C) for (const id of b.ids) blocoDe.set(id, b);
+  const dv = new DataView(buf), n = dv.getUint32(0, true), lotes = new Map(), base = texAno.image.data, v2 = [];
+  let o = 4, nc = 0;
+  for (let a = 0; a < n; a++) {
+    const y0 = dv.getInt16(o, true) / 16, y1 = dv.getInt16(o + 2, true) / 16, id = dv.getUint16(o + 4, true), np = dv.getUint16(o + 6, true); o += 8;
+    v2.length = 0; for (let k = 0; k < np; k++, o += 4) v2.push(new THREE.Vector2(dv.getInt16(o, true) / 2, dv.getInt16(o + 2, true) / 2));
+    const b = blocoDe.get(id); if (!b || np < 3) continue;
+    if (!lotes.has(b)) lotes.set(b, { pos: [], pid: [], idx: [] });
+    const L = lotes.get(b);
+    let area = 0; for (let k = 0; k < np; k++) { const A = v2[k], C = v2[(k + 1) % np]; area += A.x * C.y - C.x * A.y; }
+    if (area > 0) v2.reverse(); // z = −norte: com a área negativa as paredes abaixo olham para fora
+    for (let k = 0; k < np; k++) {
+      const A = v2[k], C = v2[(k + 1) % np], i0 = L.pos.length / 3;
+      L.pos.push(A.x, y0, A.y, C.x, y0, C.y, C.x, y1, C.y, A.x, y1, A.y); L.pid.push(id, id, id, id);
+      L.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+    }
+    const i0 = L.pos.length / 3;
+    for (const q of v2) { L.pos.push(q.x, y1, q.y); L.pid.push(id); }
+    for (const [t0, t1, t2] of THREE.ShapeUtils.triangulateShape(v2, [])) {
+      const A = v2[t0], B = v2[t1], C = v2[t2], ny = (B.y - A.y) * (C.x - A.x) - (B.x - A.x) * (C.y - A.y); // telhado para cima
+      L.idx.push(i0 + t0, ...(ny >= 0 ? [i0 + t1, i0 + t2] : [i0 + t2, i0 + t1]));
+    }
+    if (base[id * 4 + 3] < 0.5 || y0 < base[id * 4 + 1]) { base[id * 4 + 1] = y0; base[id * 4 + 3] = 1; } // a base, para a linha do tempo
+    nc++;
+  }
+  texAno.needsUpdate = true;
+  for (const [b, L] of lotes) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(L.pos, 3)); g.setAttribute('pid', new THREE.Float32BufferAttribute(L.pid, 1));
+    g.setIndex(L.idx); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, material); m.name = 'prédios do cantão (caixas)'; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = matSombra; m.matrixAutoUpdate = false;
+    m.visible = !blocosC.has(b.k); predios.add(m); b.caixa = m; ESTADO_CANTAO.trisCaixas += L.idx.length / 3;
+  }
+  ESTADO_CANTAO.caixas = nc; CAIXAS_OK = true;
+  renderer.shadowMap.needsUpdate = true; pedirQuadro();
+}
 async function carregarBlocoC(b) {
   const buf = await baixaBin(`data/predios/${b.k}.bin`);
   if (String.fromCharCode(...new Uint8Array(buf, 0, 3)) !== 'PB1') throw new Error('não é um bloco de prédios');
+  if (!b.pedido) return; // a câmera já foi embora enquanto baixava
   const dv = new DataView(buf), ox = dv.getInt32(4, true), oz = dv.getInt32(8, true);
   const { q16: qq, ids16: ids } = sopaDe(decodifica(buf.slice(12), 4, 2), P.length), nV = ids.length;
   const pos = new Float32Array(nV * 3), pid = new Float32Array(nV), base = texAno.image.data;
@@ -625,20 +670,34 @@ async function carregarBlocoC(b) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('pid', new THREE.BufferAttribute(pid, 1)); g.computeBoundingSphere();
   const m = new THREE.Mesh(g, material); m.name = 'prédios do cantão'; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = matSombra; m.matrixAutoUpdate = false;
-  predios.add(m); blocosC.set(b.k, m); ESTADO_CANTAO.carregados = blocosC.size;
+  predios.add(m); blocosC.set(b.k, m); if (b.caixa) b.caixa.visible = false; // a caixa sai só quando o detalhe já está na cena
+  ESTADO_CANTAO.carregados = blocosC.size; ESTADO_CANTAO.trisDetalhe += nV / 3;
   renderer.shadowMap.needsUpdate = true; pedirQuadro();
 }
-// a cada 0,3 s: os blocos que a vista alcança (até 1,3 × a distância da câmera ao alvo, 1,8 km no mínimo), do mais perto
-// do alvo para o mais longe, três downloads de cada vez. Ficam carregados: a maquete é para ver o cantão de longe
+function soltarBlocoC(b) { // volta à caixa e devolve a malha detalhada (GPU e JS); se a câmera voltar, baixa de novo (do cache)
+  const m = blocosC.get(b.k); b.pedido = false;
+  if (!m) return;
+  if (b.caixa) b.caixa.visible = true;
+  predios.remove(m); m.geometry.dispose(); blocosC.delete(b.k);
+  ESTADO_CANTAO.carregados = blocosC.size; ESTADO_CANTAO.trisDetalhe -= m.geometry.attributes.position.count / 3; ESTADO_CANTAO.soltos++;
+  renderer.shadowMap.needsUpdate = true; pedirQuadro();
+}
+// a cada 0,3 s: com as caixas, os blocos com telhado são os que estão a menos de RAIO_DET do alvo (até a borda do bloco), que
+// cresce com a distância da câmera (de perto pouco chão aparece; a mais de 6 km nada pede detalhe: só caixas), do mais perto
+// para o mais longe, três downloads de cada vez; os que ficam a mais de 1,4 × RAIO_DET + 200 m voltam a ser caixa. Sem as
+// caixas (arquivo ausente), o de antes: tudo o que a vista alcança, e fica
+const raioDet = (d) => (d > 6000 ? 0 : THREE.MathUtils.clamp(d * 0.55, 700, 2000));
 function blocosSobDemanda(agora) {
-  if (!BLOCOS_C || baixandoC >= 3 || agora - tBlocosC < 300) return;
+  if (!BLOCOS_C || agora - tBlocosC < 300) return;
   tBlocosC = agora;
-  const tg = controls.target, R = Math.max(1800, camera.position.distanceTo(tg) * 1.3);
-  const fila = BLOCOS_C.filter((b) => !b.pedido && Math.hypot(b.cx - tg.x, b.cz - tg.z) - b.r < R)
-    .sort((a, b) => Math.hypot(a.cx - tg.x, a.cz - tg.z) - Math.hypot(b.cx - tg.x, b.cz - tg.z));
+  const tg = controls.target, d = camera.position.distanceTo(tg), dist = (b) => Math.hypot(b.cx - tg.x, b.cz - tg.z) - b.r;
+  const R = CAIXAS_OK ? raioDet(d) : Math.max(1800, d * 1.3);
+  if (CAIXAS_OK) for (const b of BLOCOS_C) if (b.pedido && dist(b) > R * 1.4 + 200) soltarBlocoC(b);
+  if (baixandoC >= 3) return;
+  const fila = BLOCOS_C.filter((b) => !b.pedido && dist(b) < R).sort((a, b) => dist(a) - dist(b));
   for (const b of fila.slice(0, 3 - baixandoC)) {
     b.pedido = true; baixandoC++;
-    carregarBlocoC(b).catch((e) => console.warn('bloco do cantão', b.k, e)).finally(() => { baixandoC--; });
+    carregarBlocoC(b).catch((e) => { b.pedido = false; console.warn('bloco do cantão', b.k, e); }).finally(() => { baixandoC--; });
   }
 }
 
