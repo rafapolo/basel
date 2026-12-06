@@ -35,7 +35,18 @@ try {
       R.render = (...a) => { const t0 = performance.now(); const x = orig(...a); const t1 = performance.now(), d = t1 - t0; const o = (window.__render[window.__fase] ??= { n: 0, s: 0, max: 0 }); o.n++; o.s += d; if (d > o.max) o.max = d; if (d > 5) window.__ri.push([t0, t1]); return x; };
     });
     const fase = (n) => pg.evaluate((n) => { window.__fase = n; }, n);
+    // PROF=cantao: perfil só da fase logo depois da abertura (pilhas nativas mais quentes, com quem as chamou)
+    const cdp0 = process.env.PROF === 'cantao' ? await ctx.newCDPSession(pg) : null;
+    if (cdp0) { await cdp0.send('Profiler.enable'); await cdp0.send('Profiler.start'); }
     await fase('cantao'); await pg.waitForTimeout(15000); // o cantão em caixa chega 1,5 s depois da abertura
+    if (cdp0) {
+      const { profile: pr } = await cdp0.send('Profiler.stop'), dt = new Map(), pai = new Map(), por = new Map();
+      for (let i = 0; i < pr.samples.length; i++) dt.set(pr.samples[i], (dt.get(pr.samples[i]) || 0) + (pr.timeDeltas[i] || 0));
+      for (const n of pr.nodes) { por.set(n.id, n); for (const c of n.children || []) pai.set(c, n.id); }
+      const pilha = (id) => { const l = []; for (let x = id; x != null && l.length < 6; x = pai.get(x)) { const cf = por.get(x).callFrame; l.push(`${cf.functionName || '(anon)'}@${cf.url.split('/').pop().replace(/\?.*/, '')}:${cf.columnNumber}`); } return l.join(' < '); };
+      console.log([...dt].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id, v]) => `${Math.round(v / 1000)} ms  ${pilha(id)}`).join('\n'));
+      await ctx.close(); continue;
+    }
     // voo: o alvo vai da Pfalz a Riehen (Baselstrasse, ~2616300/1269300) em 40 passos de 0,4 s, a 700 m de distância
     // (por passos e não por relógio: no swiftshader um quadro pode levar segundos, e o voo pularia o caminho)
     const voo = (de, ate, n) => pg.evaluate(([de, ate, n]) => new Promise((ok) => {

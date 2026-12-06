@@ -106,7 +106,10 @@ export const previa = {
     if (fechada) return;
     fechada = true; cancelAnimationFrame(raf);
     cv.style.opacity = '0';
-    setTimeout(() => { renderer?.dispose(); renderer?.forceContextLoss(); cv.remove(); }, 700);
+    // sem forceContextLoss (2026-12-06): ele espera a GPU terminar tudo o que está na fila, inclusive o da cidade, que
+    // nessa hora sobe as malhas do cantão; no swiftshader era a maior long task (49 s). O canvas vai a 1 × 1 px (a memória
+    // do quadro volta já) e o contexto sai com o lixo
+    setTimeout(() => { renderer?.dispose(); renderer?.setSize(1, 1, false); cv.remove(); renderer = null; }, 700);
   },
 };
 window.previa = previa;

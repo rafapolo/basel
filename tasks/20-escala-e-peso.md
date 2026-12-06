@@ -82,3 +82,26 @@ Pendente: Basel-Stadt inteiro em tiles, KTX2 (a ortofoto num canvas de 4096 px c
   download; exige que `fachadas.js`, `marcos.js` e `jogo.js` trabalhem com prédios parciais (hoje leem todos os
   triângulos de uma vez). Também: relevo fino de longe trocado pelo de 5 m, e meio-fio, trilhos e gramados (malhas da
   cidade inteira) divididos por bloco.
+
+## Carga sem travar nem quebrar (2026-12-06)
+
+Pedido: "muitas vezes as coisas quebram/travam; use mais service workers".
+
+- **Workers de carga** (`docs/carga.js` pool de 2–3 workers de módulo, `docs/carga.worker.js`, tarefas em
+  `docs/carga_tarefas.js`): baixar, conferir ('PB1'), decodificar, desvirar (sopa) e pôr em metros os blocos de prédios
+  (`b_*`, `c_*`, também os 61 da abertura, em paralelo), o relevo fino do cantão (`t_*`, com uv e normais) e as fotos
+  (`f_*`, pixels crus) e máscaras (`r_*`, ImageBitmap sem pré-multiplicar) saem do thread principal, com Transferables. O
+  thread principal só faz as BufferGeometry, as cores e as fachadas (`criarFachadas`, síncrona, segue o maior custo de
+  cada bloco). Sem worker de módulo, as mesmas tarefas rodam no thread principal.
+- **Rede** (`docs/rede.js`): nova tentativa com espera crescente (rede caída, 408/429/5xx, HTML no lugar do dado),
+  tempo-limite por inatividade (não pelo download inteiro), no máximo 6 downloads por thread. A abertura (predios.json,
+  ruas.json, relevo.bin, blocos.json, malhas via `baixaBin`) passa por ela; um bloco inicial que falha fica em caixa e volta
+  sob demanda. Os conjuntos de falhos que nunca tentavam de novo viraram `Falhas` (5 s, 20 s, 60 s; até 4 vezes; 404 não
+  volta). Os índices de ruas e pontes do cantão e o `bondes.json` não ficam mais presos a uma falha.
+- `carregarCantao` montado em fatias de ~8 ms; os blocos `c_*` só entram na carga sob demanda com as caixas prontas.
+- **Service worker** (`script/sw.js`): o que vem da rede só entra no cache se o sha256 bater com o HASH do deploy; a página
+  é lida antes de responder e diz o commit (`window.BASEL_V`): com uma página de outro deploy, os dados vêm só da rede e o
+  service worker se atualiza; páginas velhas recarregam ao sair de vista. Tiles do cantão (`data/cantao/[tfrv]_*`,
+  `data/predios/c_*`) num cache à parte com LRU (80 MB, expurgo até 60 MB). Precache só do que a cidade abre; depois da
+  abertura a página manda a lista do que baixou (inclusive pelos workers) e a segunda visita abre sem rede.
+- Medida: `script/travadas.mjs` (voo Pfalz → Riehen → Pfalz, Long Tasks por fase, perfil com `PROF=1`).
