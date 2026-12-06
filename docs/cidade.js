@@ -1058,6 +1058,8 @@ const VIDA = await (await import('./vida.js')).criarVida({ THREE, cena, ceu, alt
 // Fasnacht (fasnacht.js): Cliques pelas ruas do centro nos três dias reais, ou quando o tour chega em fevereiro
 const MOD_FAS = await import('./fasnacht.js'), FAS = MOD_FAS.criarFasnacht({ cena, altura, ruas, ceu }), FAS_SEG = MOD_FAS.segundaFasnacht;
 { const ap = (e) => { apagaAlvo = MOD_FAS.ehMorgestraich(e.data, e.hora) ? 1 : 0; }; ap(ceu.estado()); ceu.aoMudar(ap); }
+// rua do centro pelo Street View (centro.js): abrigos de bonde, motos, vagas pintadas, canteiros, lampiões do Reno, cais, Messe
+const CENTRO = q.get('detalhes') !== '0' && q.get('centro') !== '0' ? await import('./centro.js').then((m) => m.criarCentro({ cena, altura, ceu, U, leve, cotaPonte: MARC.cotaPonte, estacionados: VIDA.estacionados, nivelReno: AGUA.nivel })).catch((e) => { console.warn('centro', e); return null; }) : null;
 if (q.get('vida') === '0') VIDA.ligar(false);
 // fora do G-buffer do GTAO: tudo o que entrou na cena desde os detalhes (postes, bancos, gente, bondes, Cliques, o Reno de
 // fora), menos as torres da Roche, que fazem sombra de contato de verdade

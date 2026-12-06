@@ -1,0 +1,287 @@
+// Rua do centro pelo Street View (tarefa 23, 2026-12-06): o que as voltas de 360° mostraram e a cidade não tinha.
+// - abrigos de bonde de vidro nas paradas (OSM: plataformas com shelter=yes), teto de metal, banco, painel de cartaz aceso
+// - fileiras de motos e scooters (OSM amenity=motorcycle_parking)
+// - vagas pintadas na rua: azuis (Blaue Zone), brancas (pagas) e amarelas (entrega); sob os carros parados de vida.js
+//   (com as vagas vazias entre eles) e nas faixas de estacionamento do OSM (parking=street_side|lane)
+// - canteiros redondos de concreto nas zonas de pedestre (OSM man_made=planter e, no resto, com semente fixa)
+// - lampiões de ferro fundido com lanterna nas ruas da margem do Reno (Oberer e Unterer Rheinweg, Schifflände…)
+// - Messe: pele de alumínio trançado (faixas onduladas) nas paredes do Halle 1 acima da City Lounge, também no óculo
+// - muro de cais de granito na Schifflände; parapeito de arenito vermelho nos terraços da Pfalz e do Rheinsprung
+// Posições: docs/data/centro.json (script/centro.py). Tudo em InstancedMesh fatiada por distância (blocos.js).
+// criarCentro({ cena, altura, ceu, U, leve, cotaPonte, estacionados, nivelReno }) -> { grupo, estat }
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { fatiarInstancias } from './blocos.js';
+
+const T = (x, y, z, ry = 0, rx = 0, rz = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1));
+const caixa = (a, b, c) => new THREE.BoxGeometry(a, b, c);
+const cil = (r0, r1, h, seg = 8) => new THREE.CylinderGeometry(r1, r0, h, seg);
+const hash = (i) => { let x = Math.imul(i + 1, 0x9e3779b1); x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b); return ((x ^ (x >>> 13)) >>> 0) / 4294967296; };
+
+// junta peças { g, c (cor), luz (0/1: acende de noite), m (matriz) } numa geometria com cor e luz por vértice
+function juntar(partes) {
+  return mergeGeometries(partes.map(({ g, c, luz = 0, m }) => {
+    const x = g.index ? g.toNonIndexed() : g.clone();
+    if (m) x.applyMatrix4(m);
+    x.deleteAttribute('uv');
+    const n = x.attributes.position.count, cor = new Float32Array(n * 3), lz = new Float32Array(n).fill(luz), cc = new THREE.Color(c);
+    for (let i = 0; i < n; i++) cc.toArray(cor, i * 3);
+    x.setAttribute('color', new THREE.BufferAttribute(cor, 3)); x.setAttribute('luz', new THREE.BufferAttribute(lz, 1));
+    return x;
+  }));
+}
+
+export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPonte = () => null, estacionados = [], nivelReno = 0.8, base = 'data/' }) {
+  const D = await fetch(base + 'centro.json').then((r) => r.json()), t0 = performance.now();
+  const grupo = new THREE.Group(); grupo.name = 'centro'; cena.add(grupo);
+  const estat = {}, marca = (k) => { estat['ms_' + k] = Math.round(performance.now() - t0); }; // ms acumulados até o fim de cada parte
+  const noChao = (x, z) => cotaPonte(x, z) ?? altura(x, z);
+
+  // material com cor por vértice e luz própria de noite (mesma curva dos postes de detalhes.js, sem precisar do laço)
+  const UL = { uNoite: U.uNoite, uApagao: U.uApagao ?? { value: 0 } };
+  function material(nome, extra = {}) {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2, ...extra });
+    m.onBeforeCompile = (s) => {
+      Object.assign(s.uniforms, UL);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float luz; varying float vLuz;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLuz = luz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLuz; uniform float uNoite; uniform float uApagao;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.78, 0.5) * vLuz * clamp((uNoite - 0.15) / 0.45, 0.0, 1.0) * (1.0 - uApagao) * 3.5;');
+    };
+    m.customProgramCacheKey = () => `centro-${nome}`;
+    return m;
+  }
+  const q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), m4 = new THREE.Matrix4(), v = new THREE.Vector3(), s3 = new THREE.Vector3();
+  // itens: [{ x, y, z, r, sx?, sy?, sz?, cor? }]
+  function instanciar(nome, geo, mat, itens, { sombra = true, dist = 350, cores = false } = {}) {
+    if (!itens.length) return null;
+    const im = new THREE.InstancedMesh(geo, mat, itens.length);
+    itens.forEach((it, i) => {
+      q.setFromAxisAngle(UP, it.r ?? 0);
+      im.setMatrixAt(i, m4.compose(v.set(it.x, it.y, it.z), q, s3.set(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1)));
+      if (cores) im.setColorAt(i, it.cor);
+    });
+    im.castShadow = sombra && !leve; im.receiveShadow = !leve; im.name = nome;
+    estat[nome] = itens.length;
+    const g = fatiarInstancias(THREE, im, 150, dist); grupo.add(g); return g;
+  }
+
+  // ---------- abrigos de bonde: vidro com caixilho fino, teto de metal cinza-escuro, banco e painel de cartaz aceso ----------
+  // geometria para 8 m de comprimento (eixo x), frente aberta para +z (o trilho); escala em x pelo comprimento da plataforma
+  {
+    const MET = 0x41474a, CLARO = 0xc9ccc8, MAD = 0x8a6440;
+    const partes = [
+      { g: caixa(8.3, 0.14, 2.2), c: MET, m: T(0, 2.62, 0.05) },
+      { g: caixa(8.3, 0.06, 0.06), c: 0xf2efe6, luz: 1, m: T(0, 2.53, 1.08) }, // luz sob a borda do teto
+      ...[-4, 0, 4].map((x) => ({ g: caixa(0.09, 2.55, 0.09), c: MET, m: T(x, 1.28, -0.82) })),
+      ...[-4, 4].map((x) => ({ g: caixa(0.07, 2.55, 0.07), c: MET, m: T(x, 1.28, 0.55) })),
+      { g: caixa(8.0, 0.06, 0.05), c: MET, m: T(0, 0.12, -0.82) }, { g: caixa(8.0, 0.05, 0.05), c: MET, m: T(0, 2.45, -0.82) },
+      { g: caixa(2.6, 0.06, 0.42), c: MAD, m: T(-1.6, 0.47, -0.55) },
+      ...[-2.7, -0.5].map((x) => ({ g: caixa(0.05, 0.45, 0.35), c: MET, m: T(x, 0.23, -0.6) })),
+      { g: caixa(1.25, 1.85, 0.14), c: MET, m: T(3.2, 1.15, -0.74) },
+      { g: caixa(1.1, 1.65, 0.16), c: CLARO, luz: 1, m: T(3.2, 1.17, -0.74) }, // cartaz iluminado por trás
+      { g: caixa(0.5, 0.32, 0.08), c: 0x1b1d1f, m: T(-3.4, 2.2, 0.85) }, // painel de partidas
+      { g: caixa(0.44, 0.06, 0.09), c: 0xffb43a, luz: 1, m: T(-3.4, 2.26, 0.85) },
+    ];
+    const vidro = mergeGeometries([caixa(7.9, 2.25, 0.025).translate(0, 1.3, -0.82), caixa(0.025, 2.25, 1.3).translate(-4, 1.3, -0.12), caixa(0.025, 2.25, 1.3).translate(4, 1.3, -0.12)]
+      .map((g) => { g.deleteAttribute('uv'); return g; }));
+    const itens = D.abrigos.map(([x, z, a, comp]) => ({ x, z, y: noChao(x, z), r: a, sx: comp / 8 }));
+    instanciar('abrigos', juntar(partes), material('abrigo', { metalness: 0.5, roughness: 0.45 }), itens, { dist: 450 });
+    const mv = new THREE.MeshStandardMaterial({ color: 0x9fb4b8, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.28, depthWrite: false });
+    const gv = instanciar('abrigos-vidro', vidro, mv, itens, { sombra: false, dist: 450 });
+    if (gv) gv.renderOrder = 2;
+  }
+
+  marca('abrigos');
+  // ---------- motos e scooters ----------
+  {
+    const PRETO = 0x161718, CROMO = 0x8d9294;
+    const roda = (r, z) => ({ g: new THREE.TorusGeometry(r, r * 0.32, 6, 12).rotateY(Math.PI / 2), c: PRETO, m: T(0, r * 1.1, z) });
+    // a cor da carenagem vem da instância (setColorAt multiplica a cor do vértice: peças pretas ficam pretas)
+    const moto = juntar([roda(0.3, 0.72), roda(0.3, -0.7),
+      { g: caixa(0.34, 0.36, 1.0), c: 0xffffff, m: T(0, 0.72, 0.05) }, { g: caixa(0.3, 0.12, 0.62), c: PRETO, m: T(0, 0.95, -0.28) },
+      { g: caixa(0.26, 0.3, 0.42), c: CROMO, m: T(0, 0.45, 0.05) }, { g: cil(0.03, 0.03, 0.75), c: CROMO, m: T(0, 0.95, 0.62, 0, 0.4) },
+      { g: caixa(0.7, 0.04, 0.04), c: PRETO, m: T(0, 1.12, 0.48) }, { g: cil(0.07, 0.04, 0.5, 6), c: CROMO, m: T(0.2, 0.4, -0.55, 0, Math.PI / 2 - 0.2) }]);
+    const scooter = juntar([roda(0.21, 0.6), roda(0.21, -0.58),
+      { g: caixa(0.36, 0.1, 0.8), c: 0x2a2b2c, m: T(0, 0.3, 0.0) }, { g: caixa(0.38, 0.42, 0.62), c: 0xffffff, m: T(0, 0.55, -0.42) },
+      { g: caixa(0.28, 0.1, 0.6), c: PRETO, m: T(0, 0.82, -0.36) }, { g: caixa(0.42, 0.75, 0.12), c: 0xffffff, m: T(0, 0.65, 0.48, 0, -0.25) },
+      { g: cil(0.035, 0.035, 0.45), c: CROMO, m: T(0, 1.05, 0.58, 0, -0.25) }, { g: caixa(0.62, 0.05, 0.05), c: PRETO, m: T(0, 1.24, 0.62) },
+      { g: caixa(0.3, 0.32, 0.03), c: 0x9fb0b5, m: T(0, 1.4, 0.6, 0, -0.35) }]);
+    const CORES = ['#1d1d1f', '#2a2c30', '#8a1c1c', '#d9d6cf', '#1f3a5f', '#6f7275', '#b8b2a2', '#2e4a33', '#c46a1c', '#f0eee8'].map((c) => new THREE.Color(c));
+    const mat = material('moto', { metalness: 0.45, roughness: 0.4 });
+    for (const [tipo, geo, nome] of [[0, moto, 'motos'], [1, scooter, 'scooters']]) {
+      const itens = D.motos.filter((m) => m[3] === tipo).map(([x, z, a], i) => ({ x, z, y: noChao(x, z), r: a, cor: CORES[Math.floor(hash(i * 7 + tipo) * CORES.length)] }));
+      instanciar(nome, geo, mat, itens, { cores: true, dist: 250 });
+    }
+  }
+
+  marca('motos');
+  // ---------- canteiros redondos de concreto ----------
+  {
+    const CONC = 0xa8a399;
+    const geo = juntar([
+      { g: cil(1.0, 1.04, 0.55, 20), c: CONC, m: T(0, 0.275, 0) },
+      { g: new THREE.TorusGeometry(0.98, 0.07, 4, 20).rotateX(Math.PI / 2), c: 0xb5b0a5, m: T(0, 0.55, 0) },
+      { g: cil(0.9, 0.9, 0.04, 16), c: 0x3b3026, m: T(0, 0.52, 0) },
+      { g: new THREE.IcosahedronGeometry(0.62, 1), c: 0x4f6e33, m: new THREE.Matrix4().makeScale(1.05, 0.62, 1.05).premultiply(T(0, 0.82, 0)) },
+      { g: new THREE.IcosahedronGeometry(0.34, 0), c: 0x6b8a3c, m: T(0.3, 1.05, -0.2) },
+    ]);
+    const itens = D.canteiros.map(([x, z, r], i) => ({ x, z, y: noChao(x, z), r: hash(i) * 6.28, sx: r, sy: 0.85 + 0.25 * hash(i + 9), sz: r }));
+    instanciar('canteiros', geo, material('canteiro', { metalness: 0, roughness: 0.9 }), itens, { dist: 300 });
+  }
+
+  marca('canteiros');
+  // ---------- lampiões de ferro fundido na margem do Reno (~4,6 m): base canelada, fuste fino, lanterna de seis lados ----------
+  {
+    const FERRO = 0x1e2421, VIDRO = 0xf6e7c2;
+    const geo = juntar([
+      { g: cil(0.26, 0.2, 0.22, 8), c: FERRO, m: T(0, 0.11, 0) },
+      { g: cil(0.18, 0.11, 0.9, 8), c: FERRO, m: T(0, 0.67, 0) },
+      { g: new THREE.TorusGeometry(0.12, 0.035, 4, 8).rotateX(Math.PI / 2), c: FERRO, m: T(0, 1.14, 0) },
+      { g: cil(0.075, 0.055, 2.75, 6), c: FERRO, m: T(0, 2.52, 0) },
+      { g: new THREE.TorusGeometry(0.09, 0.03, 4, 8).rotateX(Math.PI / 2), c: FERRO, m: T(0, 3.88, 0) },
+      ...[0, 1, 2, 3].map((k) => ({ g: caixa(0.03, 0.03, 0.34), c: FERRO, m: T(0, 3.82, 0, (k * Math.PI) / 2).multiply(T(0, 0, 0.17, 0, -0.5)) })),
+      { g: cil(0.12, 0.2, 0.08, 6), c: FERRO, m: T(0, 3.97, 0) },
+      { g: cil(0.17, 0.24, 0.55, 6), c: VIDRO, luz: 1, m: T(0, 4.28, 0) },
+      { g: new THREE.ConeGeometry(0.31, 0.26, 6), c: FERRO, m: T(0, 4.68, 0) },
+      { g: cil(0.04, 0.02, 0.22, 5), c: FERRO, m: T(0, 4.9, 0) },
+      { g: new THREE.SphereGeometry(0.045, 6, 4), c: FERRO, m: T(0, 5.03, 0) },
+    ]);
+    const itens = D.lampioes.map(([x, z], i) => ({ x, z, y: noChao(x, z), r: hash(i) * 6.28 }));
+    instanciar('lampioes', geo, material('lampiao', { metalness: 0.55, roughness: 0.5 }), itens, { dist: 600 });
+  }
+
+  marca('lampioes');
+  // ---------- vagas pintadas na rua: decalque no relevo, sem sombra ----------
+  {
+    const COR = [new THREE.Color(0x2f6fd0), new THREE.Color(0xf2f2ec), new THREE.Color(0xf2c21b)]; // azul, branca, amarela
+    // por célula de 200 m (o frustum descarta o que está fora da tela); números soltos, sem arrays intermediários
+    const cel = new Map();
+    let pos = null, cor = null;
+    // altura: só nas duas pontas de cada vaga (hA, hB), interpolada ao longo dela (10 mil vagas: 2 consultas cada, não 36)
+    const faixa = (cx, cz, ux, uz, a0, a1, b0, b1, c, L, hA, hB) => {
+      const nx = uz, nz = -ux, h = (a) => hA + (hB - hA) * (a / L + 0.5) + 0.035;
+      const P = [[a0, b0], [a1, b0], [a1, b1], [a0, b1]];
+      for (const k of [0, 1, 2, 0, 2, 3]) { const [a, b] = P[k]; pos.push(cx + ux * a + nx * b, h(a), cz + uz * a + nz * b); cor.push(c.r, c.g, c.b); } // anti-horário visto de cima
+    };
+    // uma vaga: linha do lado do trânsito e as duas pontas (W de largura, L de comprimento, centrada em cx, cz)
+    const vaga = (cx, cz, ux, uz, L, W, c, lado = -1) => {
+      const k = `${Math.floor(cx / 200)},${Math.floor(cz / 200)}`;
+      if (!cel.has(k)) cel.set(k, { p: [], c: [] });
+      ({ p: pos, c: cor } = cel.get(k));
+      const e = 0.11, bt = lado * W / 2, hA = altura(cx - ux * L / 2, cz - uz * L / 2), hB = altura(cx + ux * L / 2, cz + uz * L / 2);
+      faixa(cx, cz, ux, uz, -L / 2, L / 2, bt - e / 2, bt + e / 2, c, L, hA, hB);
+      for (const a of [-L / 2, L / 2]) faixa(cx, cz, ux, uz, a - e / 2, a + e / 2, Math.min(bt, -bt), Math.max(bt, -bt), c, L, hA, hB);
+    };
+    const corRua = (x, z) => { const h = hash((Math.round(x / 60) * 7919) ^ (Math.round(z / 60) * 104729)); return h < 0.68 ? 0 : h < 0.92 ? 1 : 2; };
+    // sob os carros parados (vida.js põe um a cada 5,3 m e pula ~38%): pinta a vaga de cada um e as vazias entre vizinhos
+    let n = 0;
+    for (let i = 0; i < estacionados.length; i++) {
+      const [x, z, ux, uz] = estacionados[i], c = COR[corRua(x, z)];
+      vaga(x, z, ux, uz, 5.3, 2.0, c); n++;
+      const p = estacionados[i + 1];
+      if (!p || Math.abs(p[2] - ux) > 1e-6 || Math.abs(p[3] - uz) > 1e-6) continue;
+      const dx = p[0] - x, dz = p[1] - z, along = dx * ux + dz * uz, lat = Math.abs(dx * uz - dz * ux), k = Math.round(along / 5.3);
+      if (lat > 0.05 || k < 2 || k > 4 || Math.abs(along - k * 5.3) > 0.05) continue;
+      for (let j = 1; j < k; j++) { vaga(x + ux * 5.3 * j, z + uz * 5.3 * j, ux, uz, 5.3, 2.0, c); n++; }
+    }
+    // faixas do OSM: [cx, cz, ângulo do lado comprido, comprimento, largura, passo, cor]
+    for (const [cx, cz, a, L, W, passo, c] of D.vagas) {
+      const ux = Math.sin(a), uz = Math.cos(a), k = Math.max(1, Math.floor(L / passo));
+      for (let j = 0; j < k; j++) { const s = (j - (k - 1) / 2) * passo; vaga(cx + ux * s, cz + uz * s, ux, uz, passo, W, COR[c]); n++; }
+    }
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    for (const { p, c } of cel.values()) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+      g.computeVertexNormals(); g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, mat); m.name = 'vagas'; m.receiveShadow = !leve; m.matrixAutoUpdate = false; grupo.add(m);
+    }
+    estat.vagas = n;
+  }
+
+  marca('vagas');
+  // ---------- Messe: pele de alumínio trançado ----------
+  if (D.messe?.length) {
+    // faixas horizontais onduladas que se cruzam (como na foto do Commons «Basel - Messe Basel-City Lounge»): canvas
+    // repetido, u ao longo da parede e v na altura, em metros
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256; const c = cv.getContext('2d');
+    c.fillStyle = '#34383c'; c.fillRect(0, 0, 256, 256);
+    for (let f = 0; f < 4; f++) for (const fase of [0, Math.PI]) {
+      const y0 = f * 64 + 32;
+      const g = c.createLinearGradient(0, y0 - 30, 0, y0 + 30); g.addColorStop(0, '#a7aeb3'); g.addColorStop(0.5, '#e6e9eb'); g.addColorStop(1, '#949a9f');
+      c.fillStyle = g; c.beginPath();
+      for (let x = 0; x <= 256; x += 4) c.lineTo(x, y0 - 17 + 12 * Math.sin((x / 256) * Math.PI * 4 + fase));
+      for (let x = 256; x >= 0; x -= 4) c.lineTo(x, y0 + 17 + 12 * Math.sin((x / 256) * Math.PI * 4 + fase));
+      c.closePath(); c.fill();
+    }
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
+    const p = new Float32Array(D.messe), uv = new Float32Array((p.length / 3) * 2), a = new THREE.Vector3(), b = new THREE.Vector3(), cc = new THREE.Vector3();
+    for (let t = 0; t < p.length / 9; t++) {
+      a.fromArray(p, t * 9); b.fromArray(p, t * 9 + 3); cc.fromArray(p, t * 9 + 6);
+      const nrm = b.clone().sub(a).cross(cc.clone().sub(a)); const tx = -nrm.z, tz = nrm.x, L = Math.hypot(tx, tz) || 1; // tangente horizontal
+      for (let k = 0; k < 3; k++) { const x = p[t * 9 + k * 3], y = p[t * 9 + k * 3 + 1], z = p[t * 9 + k * 3 + 2]; uv[(t * 3 + k) * 2] = ((x * tx + z * tz) / L) / 3.2; uv[(t * 3 + k) * 2 + 1] = y / 3.0; }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.38, metalness: 0.7, side: THREE.DoubleSide }));
+    m.name = 'messe-pele'; m.castShadow = false; m.receiveShadow = !leve; grupo.add(m);
+    estat.messe = p.length / 9;
+  }
+
+  marca('messe');
+  // ---------- muro de cais de granito na Schifflände ----------
+  // a borda é a do Reno (reno.json) da cabeceira da Mittlere Brücke até a curva do Blumenrain; o relevo de 0,6 m faz do cais
+  // uma rampa verde (a foto aérea esticada): aqui vira parede vertical de blocos de granito cinza da água ao nível do cais,
+  // com uma faixa de lajes por cima até 2,6 m para dentro (cobre a rampa), meio-fio de granito e guarda-corpo de ferro
+  {
+    const BORDA = [[-58.7, -157.8], [-60.5, -157.1], [-68.7, -166.1], [-68.5, -169.2], [-84.8, -187.0], [-107.1, -220.9], [-118.6, -243.2]];
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d');
+    // blocos de 1,1 × 0,5 m (a textura cobre 4,4 × 2 m): cinza-granito com grão, juntas claras de argamassa
+    c.fillStyle = '#b9b6b0'; c.fillRect(0, 0, 256, 256);
+    for (let r = 0; r < 4; r++) for (let k = -1; k < 5; k++) {
+      const x0 = k * 64 + (r % 2) * 32, h = hash(r * 31 + k + 7);
+      c.fillStyle = `rgb(${118 + h * 30 | 0},${116 + h * 28 | 0},${112 + h * 26 | 0})`; c.fillRect(x0 + 2, r * 64 + 2, 60, 60);
+    }
+    // grão do granito em pintas (sem getImageData: ler o canvas trava esperando a GPU, ~20 s no swiftshader)
+    for (let i = 0; i < 2500; i++) { const h = hash(i * 3 + 1); c.fillStyle = h < 0.5 ? 'rgba(40,40,40,0.25)' : 'rgba(235,232,225,0.22)'; c.fillRect(hash(i * 3 + 2) * 256, hash(i * 3 + 3) * 256, 1 + (h * 4 | 0) % 2, 1 + (h * 7 | 0) % 2); }
+    c.fillStyle = 'rgba(40,48,40,0.35)'; c.fillRect(0, 200, 256, 56); // marca d'água e limo embaixo
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
+    const pos = [], uv = [], lajes = [], ferro = [];
+    const quad = (a, b, cc, d, ua, ub, va, vb) => { pos.push(...a, ...b, ...cc, ...a, ...cc, ...d); uv.push(ua, va, ub, va, ub, vb, ua, va, ub, vb, ua, vb); };
+    let acc = 0;
+    for (let i = 0; i < BORDA.length - 1; i++) {
+      const [ax, az] = BORDA[i], [bx, bz] = BORDA[i + 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+      let nx = -uz, nz = ux; // normal para a terra: o lado onde o relevo sobe
+      const cx = (ax + bx) / 2, cz = (az + bz) / 2; if (altura(cx + nx * 4, cz + nz * 4) < altura(cx - nx * 4, cz - nz * 4)) { nx = -nx; nz = -nz; }
+      const k = Math.max(1, Math.ceil(L / 1.5));
+      for (let j = 0; j < k; j++) {
+        const s0 = (j / k) * L, s1 = ((j + 1) / k) * L;
+        const p0 = [ax + ux * s0, az + uz * s0], p1 = [ax + ux * s1, az + uz * s1];
+        const topo = (p) => Math.max(altura(p[0] + nx * 2.6, p[1] + nz * 2.6), altura(p[0] + nx * 3.4, p[1] + nz * 3.4));
+        const h0 = topo(p0), h1 = topo(p1), y0 = nivelReno - 1.2;
+        const x = (p, d) => p[0] - nx * d, z = (p, d) => p[1] - nz * d;
+        // face para o rio, 5 cm para fora da borda
+        quad([x(p0, 0.05), y0, z(p0, 0.05)], [x(p1, 0.05), y0, z(p1, 0.05)], [x(p1, 0.05), h1 + 0.12, z(p1, 0.05)], [x(p0, 0.05), h0 + 0.12, z(p0, 0.05)], (acc + s0) / 4.4, (acc + s1) / 4.4, (y0 - h0) / 2, 0.06);
+        // lajes do cais, da borda até 2,8 m para dentro
+        lajes.push([x(p0, 0.05), h0 + 0.12, z(p0, 0.05)], [x(p1, 0.05), h1 + 0.12, z(p1, 0.05)], [x(p1, -2.8), h1 + 0.04, z(p1, -2.8)], [x(p0, -2.8), h0 + 0.04, z(p0, -2.8)]);
+        // guarda-corpo: montante a cada 1,5 m e corrimão
+        ferro.push(new THREE.BoxGeometry(0.05, 1.0, 0.05).translate(x(p0, -0.25), h0 + 0.62, z(p0, -0.25)));
+        const mx = (x(p0, -0.25) + x(p1, -0.25)) / 2, mz = (z(p0, -0.25) + z(p1, -0.25)) / 2;
+        ferro.push(new THREE.BoxGeometry(0.05, 0.05, Math.hypot(s1 - s0, h1 - h0)).rotateX(Math.atan2(h0 - h1, s1 - s0)).rotateY(Math.atan2(ux, uz)).translate(mx, (h0 + h1) / 2 + 1.1, mz));
+        ferro.push(new THREE.BoxGeometry(0.025, 0.025, s1 - s0).rotateY(Math.atan2(ux, uz)).translate(mx, (h0 + h1) / 2 + 0.6, mz));
+      }
+      acc += L;
+    }
+    const gm = new THREE.BufferGeometry(); gm.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gm.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); gm.computeVertexNormals();
+    const muro = new THREE.Mesh(gm, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide }));
+    const lp = []; for (let i = 0; i < lajes.length; i += 4) { const [a, b, cc, d] = lajes.slice(i, i + 4); lp.push(...a, ...b, ...cc, ...a, ...cc, ...d); }
+    const gl = new THREE.BufferGeometry(); gl.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); gl.computeVertexNormals();
+    const laje = new THREE.Mesh(gl, new THREE.MeshStandardMaterial({ color: 0x8e8b85, roughness: 0.8, side: THREE.DoubleSide }));
+    const gr = new THREE.Mesh(mergeGeometries(ferro.map((g) => { g.deleteAttribute('uv'); return g; })), new THREE.MeshStandardMaterial({ color: 0x23282a, roughness: 0.5, metalness: 0.6 }));
+    for (const o of [muro, laje, gr]) { o.castShadow = !leve; o.receiveShadow = true; o.name = 'cais-schifflaende'; grupo.add(o); }
+  }
+
+  marca('cais');
+  estat.ms = Math.round(performance.now() - t0);
+  window.centroEstat = estat; // para medir (contagens e ms de montagem)
+  return { grupo, estat };
+}
