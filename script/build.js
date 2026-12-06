@@ -73,7 +73,9 @@ const estaticos = [];
 // (de novo 45 s depois: os ladrilhos da ortofoto seguem chegando depois da abertura).
 // Se um service worker de outro deploy assumir a página, ela recarrega na próxima vez que sair de vista (sem misturar
 // código de um commit com dados de outro)
-const REGISTRO = `if('serviceWorker'in navigator){
+// (o buffer do Resource Timing cresce de 250 para 3000 entradas: com os ladrilhos da ortofoto e os blocos, as 250 de
+// fábrica acabavam antes do cantão, e o cantao.bin ficava fora do cache)
+const REGISTRO = `if('serviceWorker'in navigator){performance.setResourceTimingBufferSize&&performance.setResourceTimingBufferSize(3000);
   navigator.serviceWorker.addEventListener('message',(e)=>{const d=e.data||{};if(d.tipo==='versao'&&d.v&&d.v!==window.BASEL_V&&!window.baselVelha){window.baselVelha=1;document.addEventListener('visibilitychange',()=>{if(document.hidden)location.reload()})}});
   addEventListener('load',()=>navigator.serviceWorker.register('sw.js').then(()=>{
     const manda=()=>navigator.serviceWorker.ready.then((s)=>s.active&&s.active.postMessage({tipo:'guardar',v:window.BASEL_V,urls:[...performance.getEntriesByType('resource').map((x)=>x.name),...(window.cargaBaixados||[])].filter((u)=>u.includes('/data/'))}));
