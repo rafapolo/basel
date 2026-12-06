@@ -20,8 +20,10 @@ const sha = (process.env.GITHUB_SHA || Bun.spawnSync(['git', 'rev-parse', 'HEAD'
 
 // ── 1. módulos: cidade.js e mapa.js (a maquete) e tudo o que importam, three incluído (pedaços em comum, splitting) ─
 const PAGINAS = [['index.html', 'cidade.js'], ['mapa.html', 'mapa.js']]; // página → módulo de entrada
+// carga.worker.js: o worker de carga (carga.js), um módulo à parte, pedido com ?v=<commit> como os scripts da página
+const WORKERS = ['carga.worker.js'];
 const r = await Bun.build({
-  entrypoints: PAGINAS.map(([, m]) => join(SRC, m)),
+  entrypoints: [...PAGINAS.map(([, m]) => join(SRC, m)), ...WORKERS.map((w) => join(SRC, w))],
   outdir: DIST, root: SRC, target: 'browser', format: 'esm', splitting: true, minify: true,
   naming: { entry: '[name].[ext]', chunk: 'js/[name]-[hash].[ext]' },
   define: { 'process.env.NODE_ENV': '"production"' },
@@ -66,6 +68,16 @@ const ABERTURAS = {
 };
 const ABERTURA = ABERTURAS['index.html']; // o service worker pré-carrega os da cidade (os da maquete são quase os mesmos)
 const estaticos = [];
+// registro do service worker (sw.js). Depois da abertura, a página manda a ele a lista do que baixou, ela e os workers de
+// carga (window.cargaBaixados, carga.js): o que for dado deste deploy entra no cache, e a segunda visita abre sem rede.
+// Se um service worker de outro deploy assumir a página, ela recarrega na próxima vez que sair de vista (sem misturar
+// código de um commit com dados de outro)
+const REGISTRO = `if('serviceWorker'in navigator){
+  navigator.serviceWorker.addEventListener('message',(e)=>{const d=e.data||{};if(d.tipo==='versao'&&d.v&&d.v!==window.BASEL_V&&!window.baselVelha){window.baselVelha=1;document.addEventListener('visibilitychange',()=>{if(document.hidden)location.reload()})}});
+  addEventListener('load',()=>navigator.serviceWorker.register('sw.js').then(()=>{
+    const manda=()=>navigator.serviceWorker.ready.then((s)=>s.active&&s.active.postMessage({tipo:'guardar',v:window.BASEL_V,urls:[...performance.getEntriesByType('resource').map((x)=>x.name),...(window.cargaBaixados||[])].filter((u)=>u.includes('/data/'))}));
+    const espera=(n)=>{const c=document.getElementById('carregando');if(!c||c.classList.contains('fora')||n>90)setTimeout(manda,4000);else setTimeout(()=>espera(n+1),2000)};espera(0);
+  }).catch(()=>{}))}`;
 for (const [pagina, modulo] of PAGINAS) {
   let html = readFileSync(join(SRC, pagina), 'utf-8');
   const antes = html;
@@ -77,13 +89,14 @@ for (const [pagina, modulo] of PAGINAS) {
     if (html === a && (pagina === 'index.html' || f === modulo || f === 'i18n.js')) throw new Error(`${pagina}: <script src="${f}"> não encontrado`); // a maquete não usa os de som
   }
   const est = estaticosDe(modulo);
-  for (const u of est) if (!estaticos.includes(u)) estaticos.push(u);
+  if (pagina === 'index.html') for (const u of [...est, ...WORKERS.flatMap(estaticosDe)]) if (!estaticos.includes(u)) estaticos.push(u); // precache: só o que a cidade abre
   const pre = [
     ...est.map((u) => `<link rel="modulepreload" href="${u}">`),
     ...ABERTURAS[pagina].map((u) => `<link rel="preload" href="${u}" as="fetch" crossorigin>`),
   ].join('');
-  html = html.replace('</head>', `${pre}${comGz ? '<script>window.BASEL_GZ=1</script>' : ''}</head>`);
-  html = html.replace('</body>', `<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>\n</body>`);
+  // BASEL_V: o commit, para o worker de carga sair do mesmo deploy e o service worker saber de que deploy é a página
+  html = html.replace('</head>', `${pre}<script>window.BASEL_V='${sha}'${comGz ? ';window.BASEL_GZ=1' : ''}</script></head>`);
+  html = html.replace('</body>', `<script>${REGISTRO}</script>\n</body>`);
   const min = await minify(html, {
     collapseWhitespace: true, removeComments: true, removeRedundantAttributes: true, removeScriptTypeAttributes: true,
     removeStyleLinkTypeAttributes: true, useShortDoctype: true, minifyCSS: true, minifyJS: true, sortAttributes: true,
@@ -93,7 +106,8 @@ for (const [pagina, modulo] of PAGINAS) {
 }
 
 // ── 5. service worker: código no cache do commit, dados no cache pelo conteúdo ───────────────────────────────────
-const CODIGO = ['./', './index.html', './mapa.html', ...[...CLASSICOS, ...PAGINAS.map(([, m]) => m)].map((f) => `./${f}?v=${sha}`), ...estaticos];
+// só o que a abertura da cidade usa (a maquete, mapa.html, entra no cache quando é aberta)
+const CODIGO = ['./', './index.html', ...[...CLASSICOS, 'cidade.js', ...WORKERS].map((f) => `./${f}?v=${sha}`), ...estaticos];
 let sw = readFileSync(join(ROOT, 'script/sw.js'), 'utf-8')
   .replace("const V = 'basel-dev';", `const V = 'basel-${sha}';`)
   .replace('const HASH = {};', `const HASH = ${JSON.stringify(HASH)};`)
