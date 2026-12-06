@@ -60,6 +60,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
   const estat = { quadrados: 0, instancias: 0, malhas: 0, pedestres: 0, bondes: 0 };
   async function entra(qd) {
     if (quads.has(qd.k) || pedidos.has(qd.k)) return;
+    baixaBondes();
     pedidos.add(qd.k);
     const D = await fetch(`${base}v_${qd.k}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (!pedidos.has(qd.k)) return; // saiu antes de chegar
@@ -166,7 +167,8 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
   let trechos = [];
   const NB = 40;
   const mB = B ? [B.cab, B.meio, B.cabBLT, B.meioBLT].map((g, i) => { const m = new THREE.InstancedMesh(g, B.mat, i % 2 ? NB : NB * 2); m.frustumCulled = false; m.count = 0; m.name = 'cantão (bondes)'; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); grupo.add(m); return m; }) : null;
-  fetch(base + 'bondes.json').then((r) => (r.ok ? r.json() : null)).then((J) => {
+  let pediuBondes = false; // os trilhos de fora (368 kB) só quando o primeiro quadrado chega
+  const baixaBondes = () => { if (pediuBondes) return; pediuBondes = true; fetch(base + 'bondes.json').then((r) => (r.ok ? r.json() : null)).then((J) => {
     if (!J) return;
     const DS = J.passo, V = 6.5, PARA = 18; // velocidade média entre paradas e tempo parado
     trechos = J.trechos.map((t, ti) => {
@@ -177,7 +179,7 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
       tp += (total - sp) / V; kf.push([tp, total, 3]);
       return { X, Y, Z, n, DS, total, kf, T: tp, blt: t.e === 'BLT', l: t.l, fase: hash01(ti * 131 + 7) };
     });
-  }).catch(() => {});
+  }).catch(() => {}); };
   function sDe(tr, t) {
     const kf = tr.kf;
     for (let j = 0; j < kf.length - 1; j++) {
@@ -226,11 +228,11 @@ export function criarVidaCantao({ THREE, cena, camera, origem, leve = false, bas
     estat.bondes = nB + nL;
   }
 
-  let ult = 0;
+  let ult = 0; const quieto = matchMedia('(prefers-reduced-motion: reduce)');
   function atualizar(agora) {
     const dt = ult ? Math.min(0.1, (agora - ult) / 1000) : 0.016; ult = agora;
     visibilidade(agora);
-    pedestres(matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : dt);
+    pedestres(quieto.matches ? 0 : dt);
     bondes();
   }
   const api = { entra, sai, atualizar, estat, quads, grupo, trechos: () => trechos };
