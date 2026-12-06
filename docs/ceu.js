@@ -287,22 +287,31 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
   }
 
   // todo material da cena recebe a sombra em cascata; encadeia o onBeforeCompile que já existia (a máquina do tempo)
+  const vistos = new WeakSet();
+  function comCSM(m) {
+    if (vistos.has(m) || !m.isMeshLambertMaterial && !m.isMeshPhongMaterial && !m.isMeshStandardMaterial) return;
+    vistos.add(m);
+    const antes = m.onBeforeCompile, chave = m.customProgramCacheKey();
+    csm.setupMaterial(m);
+    const dele = m.onBeforeCompile;
+    m.onBeforeCompile = function (s, r) { antes.call(this, s, r); dele.call(this, s, r); };
+    m.customProgramCacheKey = () => `csm|${chave || ''}`;
+    m.addEventListener('dispose', () => csm.shaders.delete(m)); // quadrados e blocos do cantão vão e vêm
+    m.needsUpdate = true;
+  }
   function ligarCSM() {
     csmPronto = true;
     if (!csm || q.get('dbg') === 'nocsm') return;
-    const vistos = new Set();
-    cena.traverse((o) => {
-      for (const m of [].concat(o.material || [])) {
-        if (vistos.has(m) || !m.isMeshLambertMaterial && !m.isMeshPhongMaterial && !m.isMeshStandardMaterial) continue;
-        vistos.add(m);
-        const antes = m.onBeforeCompile, chave = m.customProgramCacheKey();
-        csm.setupMaterial(m);
-        const dele = m.onBeforeCompile;
-        m.onBeforeCompile = function (s, r) { antes.call(this, s, r); dele.call(this, s, r); };
-        m.customProgramCacheKey = () => `csm|${chave || ''}`;
-        m.needsUpdate = true;
-      }
-    });
+    cena.traverse((o) => { for (const m of [].concat(o.material || [])) comCSM(m); });
+  }
+  // o que entra depois da abertura (o cantão: quadrados de relevo fino, chão grosso, prédios, árvores, ruas e mobiliário)
+  // também: sem a cascata, o material somava as três luzes do CSM e quase não pegava sombra, e o cantão saía claro e sem
+  // sombra ao lado do recorte (2026-12-06). Uma varredura por segundo
+  let tCSM = 0;
+  function ligarNovos(agora) {
+    if (!csm || !csmPronto || q.get('dbg') === 'nocsm' || agora - tCSM < 1000) return;
+    tCSM = agora;
+    cena.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) comCSM(m); });
   }
 
   const vFrente = new THREE.Vector3();
@@ -404,7 +413,7 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     if (composer) { composer.setPixelRatio(Math.min(renderer.getPixelRatio(), pixelMax)); composer.setSize(w, h); ceu.aoMeia(); csm.updateFrustums(); }
   };
   ceu.render = () => {
-    if (!csmPronto) ligarCSM();
+    if (!csmPronto) ligarCSM(); else ligarNovos(performance.now());
     cena.background = null; // o céu é desenhado à parte
     if (composer) composer.render();
     else { renderer.autoClear = false; renderer.clear(); renderer.render(cenaCeu, camera); renderer.clearDepth(); renderer.render(cena, camera); renderer.autoClear = true; }
