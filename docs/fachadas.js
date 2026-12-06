@@ -566,8 +566,10 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
             // letreiro: fundo escuro ou cor de marca e letras genéricas em blocos (nenhum nome)
             vec3 fundo = hb2 < 0.42 ? ${L('#1b2a3a')} : hb2 < 0.58 ? ${L('#1d1e20')} : hb2 < 0.68 ? ${L('#7a1f24')} : hb2 < 0.78 ? ${L('#1f4a35')} : hb2 < 0.9 ? ${L('#ece8df')} : ${L('#8a6a2a')};
             vec3 letraC = hb2 >= 0.78 && hb2 < 0.9 ? ${L('#1b2a3a')} : ${L('#f0e9d8')};
+            // u cresce para a esquerda de quem olha de fora (u = x·tx + z·tz com t = (−nz, nx) e a normal para fora, depois
+            // do giro de sopaDe em cidade.js): as letras usam bw − bu, senão saíam espelhadas (o traço do «E» à direita)
             float lc = 0.34, larg = min(bw * 0.62, 4.0), xl = (bw - larg) * 0.5;
-            float lx = (bu - xl) / lc, cel = floor(lx), fx = fract(lx), fy = (v - gt - 0.24) / 0.27, letra = 0.0;
+            float lx = (bw - bu - xl) / lc, cel = floor(lx), fx = fract(lx), fy = (v - gt - 0.24) / 0.27, letra = 0.0;
             if (lx > 0.0 && lx < larg / lc && fy > 0.0 && fy < 1.0 && fx > 0.14 && fx < 0.86) {
               float hl = fh21(vec2(cel, bi + wseed * 31.0 + vPidF));
               if (hl > 0.12) {
