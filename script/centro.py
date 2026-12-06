@@ -290,7 +290,7 @@ tid = ids[::3]
 cen = tri.mean(axis=1)
 caixa = (cen[:, 0] > 760) & (cen[:, 0] < 905) & (cen[:, 2] > -675) & (cen[:, 2] < -520)
 alvos = [int(i) for i in np.unique(tid[caixa]) if P[int(i)].get("egid") == 243053610]  # Messeplatz 1, o Halle 1 de 2013 (o 13 é a garagem de 1971)
-Y_PELE = 19.5  # a pele começa ~7 m acima da praça (~12,6 m): embaixo, a vitrine do térreo (foto «Basel-Messe-02-2026-gje.jpg»)
+Y_PELE = 17.0  # a pele começa logo acima do letreiro da vitrine do térreo (~4,2 m acima da praça, ~12,6 m): na foto «Basel-Messe-02-2026-gje.jpg» o térreo de vidro é mais alto (~6,5 m), mas a faixa entre a vitrine e a pele saía com janelas de casa
 pele = []
 
 
