@@ -8,18 +8,34 @@
 > - 21.139 árvores do cadastro (`script/arvores.py --cantao`), apoiadas no swissALTI3D 0,5 m (mediana 0,13 m do relevo fino
 >   desenhado; no chão de 30 m eram 1,1 m);
 > - a e-bike anda no cantão inteiro: ladrilhos de 1 km de ocupação e altura (`jogo.js`), montados perto da bici com os
->   blocos já chegados e o relevo fino, soltos a 1,6 km; a fronteira de Basel-Stadt e a água barram.
+>   blocos já chegados e o relevo fino, soltos a 1,6 km; a fronteira de Basel-Stadt barra. A montagem corre em fatias de
+>   até ~4 ms por quadro (gerador; o ladrilho só vale pronto, e na remontagem vale o antigo até a troca), em vez de
+>   35–80 ms de uma vez; o ladrilho sob a bici e o de 8 m à frente, se faltarem, saem inteiros na hora. Barram também os
+>   objetos de `centro.js` (fundo e laterais dos abrigos de bonde, motos, canteiros, guarda-corpo do cais da Schifflände)
+>   e, no cantão, carros parados, postes, bancos, lixeiras, semáforos, paradas e abrigos de `vidacantao.js`. A grade do
+>   recorte cobre agora as bordas leste e sul (parava 5 m antes, e ali os prédios não barravam), e os prédios da cidade
+>   inicial que passam da borda (até ~55 m ao sul) entram nos ladrilhos. Parada, a bici gira no lugar (de frente para a
+>   parede não havia como virar) e, se a célula dela passa a barrar, salta para a livre mais perto.
+> - boia no Reno também fora do recorte: a água do Reno desenhado fora dele (`entorno.json`) e a abaixo do nível do rio no
+>   relevo fino viram `T.agua` no ladrilho; a bici pergunta pela boia como no recorte, a corrente segue o eixo local da
+>   água (virado para jusante) e o nado acompanha o espelho d'água do relevo fino.
 > - ruas desenhadas por quadrado de 1 km (54 quadrados, 2,0 MB, `script/ruas_cantao.py` a partir do OSM
 >   `data/24-cantao/osm_ruas.json`): máscara de asfalto, calçada e leito do bonde pintada no shader do relevo fino
 >   (`r_*.webp`), meio-fio e trilhos como uma malha por quadrado apoiada na própria malha do relevo (`r_*.bin`,
 >   `docs/ruas_cantao.js`), baixados e soltos com o quadrado do terreno.
 > - Mobiliário e vida fora do recorte (`script/vida_cantao.py` → `data/cantao/v_*.json`, `bondes.json`; `docs/vidacantao.js`),
 >   por quadrado de 1 km junto com o relevo fino: 6.737 postes (272 do OSM, o resto sintético a cada ~30 m nas ruas),
->   1.160 bancos, 299 lixeiras, 184 semáforos, paradas com abrigo, 16.160 carros estacionados, pedestres esparsos e os
->   bondes de 13 linhas nos trilhos do OSM além do recorte (intervalo fixo pela hora, não o GTFS: na borda do recorte o
->   bonde de fora não é o mesmo de dentro). 2 MB (0,7 MB com gzip); `?mobcantao=0` desliga.
+>   1.160 bancos, 299 lixeiras, 184 semáforos, paradas com abrigo, 16.160 carros estacionados (com neve nos meses de neve,
+>   como os do centro), pedestres esparsos (desviam das plantas dos prédios numa grade de 2 m por quadrado: outro
+>   deslocamento no trecho, o outro lado da rua ou meia-volta) e os bondes de 13 linhas nos trilhos do OSM além do recorte.
+>   Os bondes seguem o GTFS de `vida.js`: `script/vida.py` corta os trilhos na borda (antes descartava o way inteiro que a
+>   passava, e o bonde sumia até centenas de metros antes dela) e leva cada padrão até a borda onde continua o trecho do
+>   cantão da mesma linha; `vidacantao.js` casa padrão e trecho (até 18 m) e desenha cada viagem do horário no trecho, na
+>   hora e com a velocidade da ponta, cada lado só com os módulos do seu lado da borda. O intervalo fixo fica só para os
+>   trechos sem par. 2 MB (0,7 MB com gzip); `?mobcantao=0` desliga.
 > - Fontes em `data/raw/cantao/` (`script/baixa_cantao.py`, ~10 GB). Aberto fora do recorte: fio do bonde; pontes no
->   chão da e-bike (no Wiese ela desce ao leito) e boia no Reno.
+>   chão da e-bike (no Wiese ela desce ao leito); os padrões do GTFS que acabam numa parada dentro do recorte (sem trecho do
+>   cantão na mesma linha) e os trechos sem par seguem como antes; a água de boia fora do recorte não tem os nadadores.
 
 Hoje o modelo cobre um recorte de 6,6 km² (`recorte_lv95` 2609600–2613000 × 1266150–1268100). Basel-Stadt tem
 37 km². Esta nota reúne o que pesa hoje, o que pesaria o cantão inteiro (estimativa) e a memória medida no tour.
