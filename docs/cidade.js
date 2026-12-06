@@ -582,7 +582,7 @@ async function carregarBloco(b) {
   m.userData.ids16 = ids; tardios.add(m);
   soltarAposSubir(g.attributes.color, g.attributes.pid, g.attributes.fa, g.attributes.fb);
   caixaDoBloco.get(b.k)?.visible && (caixaDoBloco.get(b.k).visible = false);
-  lotes.set(b.k, { m, extras });
+  lotes.set(b.k, { m, extras, b });
   window.jogo?.gradeBloco?.(pos, nV / 3, caixasDoBlocoK.get(b.k) ?? []); // a e-bike passa a ver a malha fina (vãos e passarelas)
   renderer.shadowMap.needsUpdate = true;
 }
@@ -621,7 +621,7 @@ function blocosSobDemanda(agora) {
   if (!INDICE_BLOCOS || carregando || agora - tBlocos < 800) return;
   tBlocos = agora;
   const p = camera.position, dist = (b) => Math.hypot((b.x0 + b.x1) / 2 - p.x, (b.z0 + b.z1) / 2 - p.z) - Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2;
-  for (const k of [...lotes.keys()]) { const b = INDICE_BLOCOS.find((x) => x.k === k); if (dist(b) > RAIO_DESCARTE) soltarBloco(k); }
+  for (const [k, L] of [...lotes]) if (dist(L.b) > RAIO_DESCARTE) soltarBloco(k); // (o bloco guardado no lote: sem procurar no índice de 460 a cada vez)
   if (lotes.size >= MAX_TARDIOS) return;
   let melhor = null, dm = RAIO_CARGA;
   for (const b of INDICE_BLOCOS) { if (INICIAIS.has(b.k) || lotes.has(b.k) || !falhos.pode(b.k, agora)) continue; const d = dist(b); if (d < dm) { dm = d; melhor = b; } }
