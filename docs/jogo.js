@@ -8,6 +8,8 @@
 // em ladrilhos de 1 km sob demanda, com o relevo fino e a fronteira de Basel-Stadt como limite.
 const C = window.cidade;
 const { THREE, camera, controls, altura } = C;
+// o Reno desenhado fora do recorte (entorno.js): a água onde a e-bike pega a boia fora do recorte
+const ENTORNO = await fetch('data/entorno.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
 
@@ -28,17 +30,21 @@ const RAIO_ALVO = 9;
 // a mesma chave dos quadrados de relevo fino (E-N em km, script/terreno_cantao.py): ocupação de 1 m (prédios dos blocos
 // c_*.bin já chegados, ou a caixa enquanto não chegam; fronteira do cantão e água barram) e a altura do relevo fino em nós
 // de 1 m, tirada da malha do quadrado quando ele chega (antes, o chão de 30 m). Montados perto da bici, soltos de longe
-const R = C.relevo, G = { x0: R.x0, z0: R.z0, nx: Math.floor((R.nx - 1) * R.passo), nz: Math.floor((R.ny - 1) * R.passo), ocup: null };
+// a grade cobre o recorte inteiro (nx × passo): com (nx − 1) × passo ela parava 5 m antes das bordas leste e sul, e ali os
+// prédios da cidade inicial (que não entram nos ladrilhos) não barravam a bici
+const R = C.relevo, G = { x0: R.x0, z0: R.z0, nx: Math.round(R.nx * R.passo), nz: Math.round(R.ny * R.passo), ocup: null };
 let ocup = null, hPonte = null;
 const LADO = 1000, VAZIO = -32768, ladrilhos = new Map();
 const [OE, ON] = C.origem;
 const chaveDe = (x, z) => `${Math.floor((x + OE) / LADO)}-${Math.floor((ON - z) / LADO)}`;
 const ladrilho = (x, z) => ladrilhos.get(chaveDe(x, z));
+// para a altura: o ladrilho em montagem, assim que a altura dele sai (montando, abaixo), senão o pronto
+const ladrilhoH = (x, z) => { const k = chaveDe(x, z), M = montando.get(k); return M?.T.h ? M.T : ladrilhos.get(k); };
 // altura do chão: o relevo do recorte; fora dele, o relevo fino do ladrilho; sem ele, o chão de 30 m do cantão
 function fina(x, z) {
   // os dois nós de cada lado no relevo do recorte (na última célula dele o bilinear misturava a altura com 0)
   if (C.dentro(x - 0.5, z - 0.5) && C.dentro(x + 0.5, z + 0.5)) return altura(x, z);
-  const T = ladrilho(x, z);
+  const T = ladrilhoH(x, z);
   if (T?.h) {
     const fx = x - T.x0, fz = z - T.z0, i = Math.min(LADO - 1, Math.floor(fx)), j = Math.min(LADO - 1, Math.floor(fz)), u = fx - i, v = fz - j, n = LADO + 1, h = T.h;
     const a = h[j * n + i], b = h[j * n + i + 1], c = h[(j + 1) * n + i], d = h[(j + 1) * n + i + 1];
@@ -59,37 +65,48 @@ function chao(x, z) {
 // grade de um conjunto de triângulos (os da cidade inicial, ou os de um bloco que chegou depois) numa grade g (G ou um
 // ladrilho): telhados, pisos e tetos barram; onde a superfície mais baixa fica a mais de 2,4 m do chão e há outra por cima,
 // é vão (passagem, passarela)
-function rasterizar(g, p, nt) {
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+function rasterizar(g, p, nt) { const R = rastIni(g, p, nt); if (!R) return; rastPasse(R, 0, 0, nt); rastPasse(R, 1, 0, nt); rastFim(R); }
+// o mesmo em fatias de 4000 triângulos (a montagem dos ladrilhos em pedaços); o trabalho pesado fica em funções comuns (o V8
+// otimiza mal laços dentro de geradores)
+function* rasterizarG(g, p, nt) {
+  const R = rastIni(g, p, nt); if (!R) return;
+  for (let passe = 0; passe < 2; passe++) for (let t = 0; t < nt; t += 4000) { yield; rastPasse(R, passe, t, Math.min(nt, t + 4000)); }
+  yield; rastFim(R);
+}
+function rastIni(g, p, nt) {
   // só o retângulo dos triângulos que caem na grade (a grade inteira a cada bloco que chegava eram ~20 MB)
   let i0 = 1e9, i1 = -1e9, j0 = 1e9, j1 = -1e9;
   for (let k = 0; k < nt * 9; k += 3) { const i = Math.floor(p[k] - g.x0), j = Math.floor(p[k + 2] - g.z0); if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }
   i0 = Math.max(0, i0); j0 = Math.max(0, j0); i1 = Math.min(g.nx - 1, i1 + 1); j1 = Math.min(g.nz - 1, j1 + 1);
-  if (i0 > i1 || j0 > j1) return;
-  const W = i1 - i0 + 1, H = j1 - j0 + 1, oc = g.ocup;
+  if (i0 > i1 || j0 > j1) return null;
+  const W = i1 - i0 + 1, H = j1 - j0 + 1;
   // passagens (túneis sob prédios, o Messeplatz): por célula, a superfície horizontal mais baixa do prédio (piso, ou o teto
   // do vão) em decímetros; onde ela fica a mais de 2,4 m do chão e há outra por cima (o telhado), passa-se por baixo.
   // O sentido da normal não serve: no LOD2 muitos telhados vêm com os vértices na ordem trocada
-  const baixo = new Uint16Array(W * H).fill(65535), cima = new Uint8Array(W * H);
-  const dm = (y) => Math.max(0, Math.min(65534, Math.round((y + 200) * 10)));
-  const varre = (d, fn) => {
-    const x0 = Math.floor(Math.min(a.x, b.x, c.x) - g.x0), x1 = Math.ceil(Math.max(a.x, b.x, c.x) - g.x0);
-    const z0 = Math.floor(Math.min(a.z, b.z, c.z) - g.z0), z1 = Math.ceil(Math.max(a.z, b.z, c.z) - g.z0);
-    for (let j = Math.max(j0, z0); j <= Math.min(j1, z1); j++) for (let i = Math.max(i0, x0); i <= Math.min(i1, x1); i++) {
-      const px = g.x0 + i + 0.5, pz = g.z0 + j + 0.5;
-      const u = ((b.x - px) * (c.z - pz) - (c.x - px) * (b.z - pz)) / d, v = ((c.x - px) * (a.z - pz) - (a.x - px) * (c.z - pz)) / d;
-      if (u >= -0.02 && v >= -0.02 && u + v <= 1.04) fn(j * g.nx + i, (j - j0) * W + i - i0, a.y * u + b.y * v + c.y * (1 - u - v));
-    }
-  };
-  for (let passe = 0; passe < 2; passe++) for (let t = 0; t < nt; t++) {
-    a.fromArray(p, t * 9); b.fromArray(p, t * 9 + 3); c.fromArray(p, t * 9 + 6);
-    n.subVectors(b, a).cross(c.clone().sub(a));
-    if (Math.abs(n.y) < 0.35 * n.length()) continue; // só telhados, pisos e tetos: a projeção deles é a planta do prédio
-    const d = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+  return { g, p, i0, i1, j0, j1, W, H, baixo: new Uint16Array(W * H).fill(65535), cima: new Uint8Array(W * H) };
+}
+function rastPasse(R, passe, t0, t1) {
+  const { g, p, i0, i1, j0, j1, W, baixo, cima } = R, oc = g.ocup, gx0 = g.x0, gz0 = g.z0, gnx = g.nx;
+  for (let t = t0; t < t1; t++) {
+    const o = t * 9, ax = p[o], ay = p[o + 1], az = p[o + 2], bx = p[o + 3], by = p[o + 4], bz = p[o + 5], cx = p[o + 6], cy = p[o + 7], cz = p[o + 8];
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    if (Math.abs(ny) < 0.35 * Math.hypot(nx, ny, nz)) continue; // só telhados, pisos e tetos: a projeção deles é a planta do prédio
+    const d = ux * vz - vx * uz;
     if (Math.abs(d) < 1e-6) continue;
-    if (passe === 0) varre(d, (q, l, y) => { oc[q] = 1; const h = dm(y); if (h < baixo[l]) baixo[l] = h; });
-    else varre(d, (q, l, y) => { if (dm(y) > baixo[l] + 15) cima[l] = 1; });
+    const x0 = Math.floor(Math.min(ax, bx, cx) - gx0), x1 = Math.ceil(Math.max(ax, bx, cx) - gx0);
+    const z0 = Math.floor(Math.min(az, bz, cz) - gz0), z1 = Math.ceil(Math.max(az, bz, cz) - gz0);
+    for (let j = Math.max(j0, z0); j <= Math.min(j1, z1); j++) for (let i = Math.max(i0, x0); i <= Math.min(i1, x1); i++) {
+      const px = gx0 + i + 0.5, pz = gz0 + j + 0.5;
+      const u = ((bx - px) * (cz - pz) - (cx - px) * (bz - pz)) / d, v = ((cx - px) * (az - pz) - (ax - px) * (cz - pz)) / d;
+      if (!(u >= -0.02 && v >= -0.02 && u + v <= 1.04)) continue;
+      const l = (j - j0) * W + i - i0, h = Math.max(0, Math.min(65534, Math.round((ay * u + by * v + cy * (1 - u - v) + 200) * 10)));
+      if (passe === 0) { oc[j * gnx + i] = 1; if (h < baixo[l]) baixo[l] = h; } else if (h > baixo[l] + 15) cima[l] = 1;
+    }
   }
+}
+function rastFim(R) {
+  const { g, i0, j0, W, H, baixo, cima } = R, oc = g.ocup;
   // ladrilho ainda sem o relevo fino (g.fino === false): o chão de 30 m erra metros, e o vão sairia falso; sem vãos até ele chegar
   if (g.fino !== false) for (let l = 0; l < W * H; l++) {
     if (!cima[l]) continue;
@@ -116,23 +133,71 @@ function pintaPoligono(g, cx, v) {
 function gradeBloco(pos, nt, caixas) {
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (let k = 0; k < nt * 9; k += 3) { const x = pos[k], z = pos[k + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  for (const M of montando.values()) M.fila.push([pos, nt, caixas]); // em montagem: no fim dela
   for (const g of [G, ...ladrilhos.values()]) {
     if (!g.ocup || x1 < g.x0 || z1 < g.z0 || x0 > g.x0 + g.nx || z0 > g.z0 + g.nz) continue;
     for (const cx of caixas) pintaPoligono(g, cx, 0);
     rasterizar(g, pos, nt);
   }
 }
+// ---------- objetos da rua que barram: os de centro.js no recorte e o mobiliário e os carros parados do cantão ----------
+// pinta a célula de (x, z) na grade g (G ou um ladrilho)
+const pinta = (g, x, z) => { const i = Math.floor(x - g.x0), j = Math.floor(z - g.z0); if (i >= 0 && j >= 0 && i < g.nx && j < g.nz) g.ocup[j * g.nx + i] = 1; };
+// retângulo [lx0, lx1] × [lz0, lz1] no sistema do objeto (girado de a em torno do y, como o three: x' = x cos a + z sin a)
+function pintaRet(g, x, z, a, lx0, lx1, lz0, lz1) {
+  const c = Math.cos(a), s = Math.sin(a);
+  for (let lx = lx0; lx <= lx1 + 1e-6; lx += Math.min(0.4, lx1 - lx0 || 1)) for (let lz = lz0; lz <= lz1 + 1e-6; lz += Math.min(0.4, lz1 - lz0 || 1))
+    pinta(g, x + lx * c + lz * s, z - lx * s + lz * c);
+}
+function pintaLinha(g, ax, az, bx, bz) { const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 0.4)); for (let k = 0; k <= n; k++) pinta(g, ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n); }
+// centro.js (window.centroObst): abrigos de bonde (fundo e laterais de vidro; a frente aberta para o trilho), motos e scooters,
+// canteiros redondos e o guarda-corpo do cais da Schifflände
+function pintaCentro(g) {
+  const O = window.centroObst; if (!O) return;
+  for (const [x, z, a, comp] of O.abrigos ?? []) {
+    const m = (4 * comp) / 8;
+    pintaRet(g, x, z, a, -m, m, -0.82, -0.82); pintaRet(g, x, z, a, -m, -m, -0.82, 0.55); pintaRet(g, x, z, a, m, m, -0.82, 0.55);
+  }
+  for (const [x, z, a] of O.motos ?? []) pintaRet(g, x, z, a, -0.35, 0.35, -1, 1);
+  for (const [x, z, r] of O.canteiros ?? []) { const R2 = 1.04 * r; for (let dz = -R2; dz <= R2; dz += 0.4) for (let dx = -R2; dx <= R2; dx += 0.4) if (dx * dx + dz * dz <= R2 * R2) pinta(g, x + dx, z + dz); }
+  for (const [ax, az, bx, bz] of O.guarda ?? []) pintaLinha(g, ax, az, bx, bz);
+}
+// vidacantao.js (Q.obst do quadrado, em dm): carros parados (4,3 × 1,9 m), bancos, abrigos (fundo e laterais) e, numa
+// célula, postes, lixeiras, semáforos e paradas. Bater neles não acaba a corrida, como nos carros parados do centro
+const TAM_OB = { p: 4, b: 4, l: 3, s: 4, pa: 5, ab: 4, c: 5 };
+function pintaCantao(T) {
+  const O = window.cantaoVida?.quads.get(T.k)?.obst; if (!O) return;
+  for (const [tipo, d] of Object.entries(O)) {
+    const t = TAM_OB[tipo]; if (!d?.length) continue;
+    for (let o = 0; o < d.length; o += t) {
+      const x = d[o] / 10, z = d[o + 2] / 10, a = t > 3 ? d[o + 3] / 100 : 0;
+      if (tipo === 'c') pintaRet(T, x, z, a, -0.95, 0.95, -2.15, 2.15);
+      else if (tipo === 'b') pintaRet(T, x, z, a, -0.85, 0.85, -0.22, 0.22);
+      else if (tipo === 'ab') { pintaRet(T, x, z, a, -2, 2, -0.75, -0.75); pintaRet(T, x, z, a, -2, -2, -0.75, 0.55); pintaRet(T, x, z, a, 2, 2, -0.75, 0.55); }
+      else pinta(T, x, z);
+    }
+  }
+}
+// o quadrado da vida do cantão chegou depois do ladrilho (vidacantao.js chama)
+function obstaculosCantao(k) { const T = ladrilhos.get(k); if (T) pintaCantao(T); }
+
 // contorno do cantão (fronteira.json): por linha de células, os pares de cruzamentos com o anel delimitam o que fica dentro
 const ANEIS = (C.fronteira?.cantao ?? []).map((l) => { const a = []; for (let i = 0; i < l.length; i += 3) a.push(l[i], l[i + 1]); return a; });
 const noCantao = (x, z) => { let d = false; for (const a of ANEIS) for (let i = 0, k = a.length - 2; i < a.length; k = i, i += 2) if ((a[i + 1] > z) !== (a[k + 1] > z) && x < ((a[k] - a[i]) * (z - a[i + 1])) / (a[k + 1] - a[i + 1]) + a[i]) d = !d; return d; };
 function mascaraFronteira(T) {
   if (!ANEIS.length) return;
+  // só as arestas do anel que cruzam a faixa de z do ladrilho (cada linha percorria o contorno inteiro)
+  const E = [];
+  for (const a of ANEIS) for (let i = 0, k = a.length - 2; i < a.length; k = i, i += 2) {
+    const za = a[i + 1], zb = a[k + 1]; if (Math.max(za, zb) < T.z0 || Math.min(za, zb) > T.z0 + LADO) continue;
+    E.push(a[i], za, a[k], zb);
+  }
   const xs = [];
   for (let j = 0; j < LADO; j++) {
     const pz = T.z0 + j + 0.5; xs.length = 0;
-    for (const a of ANEIS) for (let i = 0, k = a.length - 2; i < a.length; k = i, i += 2) {
-      const za = a[i + 1], zb = a[k + 1]; if ((za > pz) === (zb > pz)) continue;
-      xs.push(a[i] + ((a[k] - a[i]) * (pz - za)) / (zb - za));
+    for (let e = 0; e < E.length; e += 4) {
+      const za = E[e + 1], zb = E[e + 3]; if ((za > pz) === (zb > pz)) continue;
+      xs.push(E[e] + ((E[e + 2] - E[e]) * (pz - za)) / (zb - za));
     }
     xs.sort((p, q) => p - q);
     let dentro = 0, s = 0; const lin = j * LADO;
@@ -143,10 +208,18 @@ function mascaraFronteira(T) {
     }
   }
 }
-// altura em nós de 1 m tirada da malha do quadrado de relevo fino (cidade.js, carregarQuadrado), como em chao.js
-function alturaDoQuadrado(T, m) {
+// altura em nós de 1 m tirada da malha do quadrado de relevo fino (cidade.js, carregarQuadrado), como em chao.js. Gerador:
+// devolve a vez (yield) a cada pedaço, para a montagem do ladrilho correr em fatias de poucos ms entre os quadros
+function* alturaDoQuadrado(T, m) {
   const n = LADO + 1, h = new Int16Array(n * n).fill(VAZIO), pos = m.geometry.attributes.position.array, idx = m.geometry.index.array;
-  for (let t = 0; t < idx.length; t += 3) {
+  for (let t = 0; t < idx.length; t += 6000) { yield; altTris(T, h, pos, idx, t, Math.min(idx.length, t + 6000)); }
+  yield;
+  yield* preencheVazios(h);
+  return h;
+}
+function altTris(T, h, pos, idx, t0, t1) {
+  const n = LADO + 1;
+  for (let t = t0; t < t1; t += 3) {
     const a = idx[t] * 3, b = idx[t + 1] * 3, d = idx[t + 2] * 3;
     const ax = pos[a] - T.x0, az = pos[a + 2] - T.z0, bx = pos[b] - T.x0, bz = pos[b + 2] - T.z0, dx = pos[d] - T.x0, dz = pos[d + 2] - T.z0;
     const den = (bz - dz) * (ax - dx) + (dx - bx) * (az - dz); if (Math.abs(den) < 1e-9) continue;
@@ -158,63 +231,141 @@ function alturaDoQuadrado(T, m) {
       h[j * n + i] = Math.round((l1 * pos[a + 1] + l2 * pos[b + 1] + l3 * pos[d + 1]) * 100);
     }
   }
-  // na borda do recorte o script tira os triângulos com centro dentro dele, e sobra uma fresta de até ~10 m sem nó entre as
-  // duas malhas (lá o chão de 30 m errava 4 m e a bici dava um degrau): os nós vazios herdam a média dos vizinhos, 12 passadas
-  for (let passe = 0, v = h.slice(); passe < 12; passe++, v.set(h)) {
-    let mudou = 0;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const q = j * n + i; if (v[q] !== VAZIO) continue;
-      let s = 0, c = 0;
-      if (i > 0 && v[q - 1] !== VAZIO) { s += v[q - 1]; c++; } if (i < LADO && v[q + 1] !== VAZIO) { s += v[q + 1]; c++; }
-      if (j > 0 && v[q - n] !== VAZIO) { s += v[q - n]; c++; } if (j < LADO && v[q + n] !== VAZIO) { s += v[q + n]; c++; }
-      if (c) { h[q] = Math.round(s / c); mudou++; }
-    }
-    if (!mudou) break;
-  }
-  return h;
 }
-// monta (ou remonta, quando o relevo fino chega) o ladrilho de chave k
-function montarLadrilho(k) {
-  const [E, N] = k.split('-').map(Number);
-  const T = { k, x0: E * LADO - OE, z0: ON - (N + 1) * LADO, nx: LADO, nz: LADO, ocup: new Uint8Array(LADO * LADO), h: null, fino: false };
-  const q = C.quadrados?.get(k);
-  if (q) { T.h = alturaDoQuadrado(T, q); T.fino = true; }
-  ladrilhos.set(k, T); // já vale para chao() nas caixas e nos vãos abaixo
-  mascaraFronteira(T);
-  // água abaixo do nível do Reno (o Reno a jusante, em Kleinhüningen) barra: fora do recorte não há boia nem corrente; o Wiese
-  // e o Reno acima da barragem de Birsfelden ficam acima desse nível e não barram
-  if (T.fino) {
-    const h = T.h, n = LADO + 1, lim = (C.nivelReno - 0.25) * 400; // soma dos 4 nós em cm
-    for (let j = 0; j < LADO; j++) for (let i = 0; i < LADO; i++) {
-      const a = h[j * n + i], b = h[j * n + i + 1], c = h[(j + 1) * n + i], d = h[(j + 1) * n + i + 1];
-      if (a === VAZIO || b === VAZIO || c === VAZIO || d === VAZIO || a + b + c + d >= lim) continue;
-      if (!C.dentro(T.x0 + i + 0.5, T.z0 + j + 0.5)) T.ocup[j * LADO + i] = 1;
-    }
+function* preencheVazios(h) {
+  // na borda do recorte o script tira os triângulos com centro dentro dele, e sobra uma fresta de até ~10 m sem nó entre as
+  // duas malhas (lá o chão de 30 m errava 4 m e a bici dava um degrau): os nós vazios herdam a média dos vizinhos, 12 passadas.
+  // Só a lista dos vazios é percorrida (eram 12 varreduras e cópias do milhão de nós inteiro); o resultado é o mesmo: cada
+  // passada lê os valores da anterior e grava tudo de uma vez no fim
+  let vaz = listaVazios(h);
+  for (let passe = 0; passe < 12 && vaz?.length; passe++) { yield; vaz = passeVazios(h, vaz); }
+}
+function listaVazios(h) { const v = []; for (let q = 0; q < h.length; q++) if (h[q] === VAZIO) v.push(q); return v; }
+// uma passada: os vazios com vizinho cheio recebem a média; devolve os que sobraram (null se nada mudou)
+function passeVazios(h, vaz) {
+  const n = LADO + 1, novo = [], val = [], resta = [];
+  for (const q of vaz) {
+    const i = q % n, j = (q - i) / n;
+    let s = 0, c = 0;
+    if (i > 0 && h[q - 1] !== VAZIO) { s += h[q - 1]; c++; } if (i < LADO && h[q + 1] !== VAZIO) { s += h[q + 1]; c++; }
+    if (j > 0 && h[q - n] !== VAZIO) { s += h[q - n]; c++; } if (j < LADO && h[q + n] !== VAZIO) { s += h[q + n]; c++; }
+    if (c) { novo.push(q); val.push(Math.round(s / c)); } else resta.push(q);
   }
+  if (!novo.length) return null;
+  for (let k = 0; k < novo.length; k++) h[novo[k]] = val[k];
+  return resta;
+}
+// triângulos da cidade inicial que passam da grade do recorte (prédios da borda sul vão até ~55 m além dela): entram nos
+// ladrilhos que tocam, senão o pedaço de fora não barrava
+let trisFora = null;
+function trisForaDaGrade() {
+  if (trisFora) return trisFora;
+  const p = C.posicoes, n = C.nTris, x1 = G.x0 + G.nx, z1 = G.z0 + G.nz, sel = [];
+  for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) {
+    const x = p[t * 9 + k * 3], z = p[t * 9 + k * 3 + 2];
+    if (x < G.x0 || z < G.z0 || x >= x1 || z >= z1) { sel.push(t); break; }
+  }
+  trisFora = new Float32Array(sel.length * 9);
+  sel.forEach((t, i) => trisFora.set(p.subarray(t * 9, t * 9 + 9), i * 9));
+  return trisFora;
+}
+// monta (ou remonta, quando o relevo fino chega) o ladrilho de chave k, em fatias (gerador). O ladrilho só entra em
+// `ladrilhos` (e só passa a valer para bloqueado()) pronto; enquanto isso, se for remontagem, vale o antigo. A altura já
+// vale para chao() (nos vãos e nas caixas) assim que sai, por `montando`
+const montando = new Map(); // k → { T, it (gerador), fila (blocos que chegaram no meio) }
+function* construirLadrilho(T) {
+  const k = T.k, q = C.quadrados?.get(k);
+  if (q) { T.h = yield* alturaDoQuadrado(T, q); T.fino = true; }
+  yield;
+  mascaraFronteira(T);
+  yield;
+  // água abaixo do nível do Reno (o Reno a montante, até a barragem de Birsfelden, e a jusante, em Kleinhüningen): fora do
+  // recorte ela não barra, vira T.agua, e a bici que chega nela pergunta pela boia como no recorte. O Wiese e o Reno acima
+  // da barragem ficam acima desse nível
+  // O Reno a montante fica acima desse nível no relevo fino (o espelho d'água do swissALTI3D): ali vale o Reno desenhado na
+  // cena fora do recorte (entorno.json, o mesmo de entorno.js)
+  T.agua = new Uint8Array(LADO * LADO);
+  if (T.fino) for (let j = 0; j < LADO; j += 100) { yield; aguaBaixa(T, j, j + 100); }
+  yield; aguaDoEntorno(T);
   // prédios: os blocos com malha fina já chegados entram pelos triângulos (com os vãos); os outros, pela caixa
+  { const tf = trisForaDaGrade(); if (tf.length) yield* rasterizarG(T, tf, tf.length / 9); }
   const lotes = C.lotes?.() ?? new Map(), cx0 = T.x0 + LADO / 2, cz0 = T.z0 + LADO / 2;
   for (const [kb, caixas] of C.caixasDoBloco ?? []) {
     const L = lotes.get(kb);
     if (!L) { for (const cx of caixas) pintaPoligono(T, cx, 1); continue; }
     const g = L.m.geometry, s = g.boundingSphere;
     if (Math.abs(s.center.x - cx0) > LADO / 2 + s.radius || Math.abs(s.center.z - cz0) > LADO / 2 + s.radius) continue;
-    rasterizar(T, g.attributes.position.array, g.attributes.position.count / 3);
+    yield;
+    yield* rasterizarG(T, g.attributes.position.array, g.attributes.position.count / 3);
   }
+  yield;
+  pintaCantao(T);
+  // a água que caiu sob um prédio, fora do cantão ou sob um carro não é rio
+  if (T.agua) for (let l = 0; l < LADO * LADO; l++) if (T.ocup[l]) T.agua[l] = 0;
   return T;
 }
+function aguaBaixa(T, j0, j1) {
+  const h = T.h, n = LADO + 1, lim = (C.nivelReno - 0.25) * 400; // soma dos 4 nós em cm
+  for (let j = j0; j < j1; j++) for (let i = 0; i < LADO; i++) {
+    const a = h[j * n + i], b = h[j * n + i + 1], c = h[(j + 1) * n + i], d = h[(j + 1) * n + i + 1];
+    if (a === VAZIO || b === VAZIO || c === VAZIO || d === VAZIO || a + b + c + d >= lim) continue;
+    if (!C.dentro(T.x0 + i + 0.5, T.z0 + j + 0.5)) T.agua[j * LADO + i] = 1;
+  }
+}
+function aguaDoEntorno(T) {
+  const A = ENTORNO?.agua; if (!A) return;
+  for (let t = 0; t < A.length; t += 6) {
+    const ax = A[t], az = A[t + 1], bx = A[t + 2], bz = A[t + 3], cx = A[t + 4], cz = A[t + 5];
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx) - T.x0)), x1 = Math.min(LADO - 1, Math.ceil(Math.max(ax, bx, cx) - T.x0));
+    const z0 = Math.max(0, Math.floor(Math.min(az, bz, cz) - T.z0)), z1 = Math.min(LADO - 1, Math.ceil(Math.max(az, bz, cz) - T.z0));
+    if (x0 > x1 || z0 > z1) continue;
+    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (Math.abs(d) < 1e-9) continue;
+    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
+      const px = T.x0 + i + 0.5, pz = T.z0 + j + 0.5;
+      const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / d, l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / d;
+      if (l1 >= 0 && l2 >= 0 && l1 + l2 <= 1 && !C.dentro(px, pz)) T.agua[j * LADO + i] = 1;
+    }
+  }
+}
+function iniciarLadrilho(k) {
+  const [E, N] = k.split('-').map(Number);
+  const T = { k, x0: E * LADO - OE, z0: ON - (N + 1) * LADO, nx: LADO, nz: LADO, ocup: new Uint8Array(LADO * LADO), h: null, fino: false, agua: null };
+  const M = { T, it: construirLadrilho(T), fila: [] };
+  montando.set(k, M);
+  return M;
+}
+// um passo da montagem; no fim, os blocos que chegaram no meio e a troca pelo antigo
+function avancarLadrilho(M) {
+  if (!M.it.next().done) return false;
+  for (const [pos, nt, caixas] of M.fila) { for (const cx of caixas) pintaPoligono(M.T, cx, 0); rasterizar(M.T, pos, nt); }
+  montando.delete(M.T.k); ladrilhos.set(M.T.k, M.T);
+  return true;
+}
+// inteiro, agora (garantir: o ladrilho sob a bici, duplo clique, retomada)
+function montarLadrilho(k) { const M = montando.get(k) ?? iniciarLadrilho(k); while (!avancarLadrilho(M)); return M.T; }
 // o ladrilho sob (x, z), montado na hora se faltar (fora do recorte; duplo clique, retomada)
 function garantir(x, z) { if (cel(x, z) < 0) { const k = chaveDe(x, z); if (!ladrilhos.has(k)) montarLadrilho(k); } }
-// perto da bici: monta o que falta a 250 m (um por vez), remonta quando o relevo fino chega e solta o que ficou longe
+// perto da bici: escolhe o que montar a 250 m (um por vez), remonta quando o relevo fino chega e solta o que ficou longe; a
+// montagem anda a cada quadro, até ORCAMENTO ms (ela levava 35–80 ms de uma vez, um engasgo a cada ladrilho)
 let tLad = 0;
+const ORCAMENTO = 4;
+const medeLad = { fatiaMax: 0, fatias: 0, ms: 0 }; // para medir (window.jogo.medeLad)
 function ladrilhosSobDemanda(agora) {
+  if (montando.size) {
+    const t0 = performance.now();
+    for (const M of montando.values()) { while (!avancarLadrilho(M) && performance.now() - t0 < ORCAMENTO); break; }
+    const d = performance.now() - t0; medeLad.fatias++; medeLad.ms += d; if (d > medeLad.fatiaMax) medeLad.fatiaMax = d;
+  }
   if (agora - tLad < 400) return;
   tLad = agora;
   for (const [k, T] of ladrilhos) if (Math.hypot(T.x0 + LADO / 2 - S.x, T.z0 + LADO / 2 - S.z) > 1600) ladrilhos.delete(k);
-  for (const T of ladrilhos.values()) if (!T.fino && C.quadrados?.has(T.k)) { montarLadrilho(T.k); return; }
+  for (const [k, M] of montando) if (Math.hypot(M.T.x0 + LADO / 2 - S.x, M.T.z0 + LADO / 2 - S.z) > 1600) montando.delete(k);
+  if (montando.size) return;
+  for (const T of ladrilhos.values()) if (!T.fino && C.quadrados?.has(T.k)) { iniciarLadrilho(T.k); return; }
   for (const [dx, dz] of [[0, 0], [250, 0], [-250, 0], [0, 250], [0, -250], [250, 250], [-250, 250], [250, -250], [-250, -250]]) {
     const x = S.x + dx, z = S.z + dz;
     if (cel(x, z) >= 0) continue;
-    const k = chaveDe(x, z); if (!ladrilhos.has(k)) { montarLadrilho(k); return; }
+    const k = chaveDe(x, z); if (!ladrilhos.has(k)) { iniciarLadrilho(k); return; }
   }
 }
 function montarGrade() {
@@ -234,6 +385,7 @@ function montarGrade() {
       const q = cel(x + ux * a - uz * b, z + uz * a + ux * b); if (q >= 0) ocup[q] = 1;
     }
   }
+  pintaCentro(G);
   // pontes: cada faixa do OSM com ponte vira uma tira de altura (reta entre as cabeceiras, como em cidade.js)
   for (const l of C.ruas.linhas) {
     if (!l.ponte || l.c.length < 4) continue;
@@ -272,8 +424,34 @@ function piso(x, z) {
   if (!Number.isNaN(h)) return { y: h, ponte: true };
   return { y: chao(x, z), ponte: false };
 }
-// fora do recorte a água barra (ladrilhos): o Reno de boia só no recorte
-const naAgua = (x, z) => { if (cel(x, z) < 0) return false; const p = piso(x, z); return !p.ponte && p.y < C.nivelReno - 0.25; };
+// água: no recorte, pelo relevo; fora dele, a do ladrilho (T.agua: o Reno a montante e a jusante, dentro de Basel-Stadt)
+const aguaFora = (x, z) => { const T = ladrilho(x, z); return !!T?.agua && T.agua[Math.floor(z - T.z0) * LADO + Math.floor(x - T.x0)] === 1; };
+const naAgua = (x, z) => { if (cel(x, z) < 0) return aguaFora(x, z); const p = piso(x, z); return !p.ponte && p.y < C.nivelReno - 0.25; };
+// espelho d'água: o do Reno; fora do recorte, a montante, o relevo fino guarda o espelho do swissALTI3D, mais alto
+const nivelAgua = (x, z) => (cel(x, z) < 0 ? Math.max(C.nivelReno, chao(x, z)) : C.nivelReno);
+// de boia: a máscara do rio de vida.js no recorte (por baixo das pontes também é água); fora, a do ladrilho
+const rioEm = (x, z) => (cel(x, z) < 0 ? aguaFora(x, z) : window.vida?.ehAgua?.(x, z) ?? naAgua(x, z));
+// corrente fora do recorte (vida.js só a tem nele): o eixo da água num raio de 40 m (amostras a 4 m), virado para jusante
+// (FLUXO de agua.js: noroeste); guardada por célula de 16 m
+const fluxoFora = new Map();
+function correnteFora(x, z) {
+  const ch = `${Math.floor(x / 16)},${Math.floor(z / 16)}`; let f = fluxoFora.get(ch);
+  if (f) return f;
+  let n = 0, mx = 0, mz = 0, sxx = 0, szz = 0, sxz = 0;
+  for (let dz = -40; dz <= 40; dz += 4) for (let dx = -40; dx <= 40; dx += 4) {
+    if (dx * dx + dz * dz > 1600 || !aguaFora(x + dx, z + dz)) continue;
+    n++; mx += dx; mz += dz; sxx += dx * dx; szz += dz * dz; sxz += dx * dz;
+  }
+  if (n < 6) f = { x: -0.62, z: -0.78 };
+  else {
+    mx /= n; mz /= n; const a = sxx / n - mx * mx, b = sxz / n - mx * mz, c = szz / n - mz * mz;
+    const ang = 0.5 * Math.atan2(2 * b, a - c); let ux = Math.cos(ang), uz = Math.sin(ang);
+    if (ux * -0.62 + uz * -0.78 < 0) { ux = -ux; uz = -uz; }
+    f = { x: ux, z: uz };
+  }
+  if (fluxoFora.size > 4000) fluxoFora.clear();
+  fluxoFora.set(ch, f); return f;
+}
 
 // ---------- bicicleta vermelha com ciclista ----------
 function criarBici() {
@@ -526,7 +704,7 @@ function parar() {
   controls.enabled = true;
   controls.update();
   for (const k of Object.keys(tecla)) tecla[k] = false;
-  ladrilhos.clear(); // ~3 MB cada: o duplo clique remonta o que precisar
+  ladrilhos.clear(); montando.clear(); // ~3 MB cada: o duplo clique remonta o que precisar
 }
 
 // ---------- Reno: pegar a boia (Wickelfisch) e descer com a corrente, ou voltar para a margem ----------
@@ -557,7 +735,7 @@ function pegarBoia() {
   S.pergunta = 0; S.nado = 1; S.v = 0.6; $('jogo-rio').hidden = true; campainha();
   // alguns metros para dentro do rio: na beirada a máscara do rio ainda dava margem, a boia saía na hora e a pergunta
   // voltava, em laço. Procura em frente e, se não der, em volta, um ponto com água a 4 m para todos os lados
-  const rio = (x, z) => window.vida?.ehAgua?.(x, z) ?? naAgua(x, z);
+  const rio = rioEm;
   const fundo = (x, z) => rio(x, z) && [[4, 0], [-4, 0], [0, 4], [0, -4]].every(([dx, dz]) => rio(x + dx, z + dz));
   achar: for (let d = 3; d <= 30; d += 1) for (let k = 0; k < 16; k++) {
     const a = S.rumo + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (TAU / 16), x = S.x + Math.sin(a) * d, z = S.z + Math.cos(a) * d;
@@ -588,6 +766,14 @@ tela.addEventListener('pointermove', (e) => {
 });
 for (const ev of ['pointerup', 'pointercancel']) tela.addEventListener(ev, () => { OLHO.arrasta = null; });
 
+function desencalhar() {
+  for (let r = 1; r <= 4; r++) for (let k = 0; k < 8 * r; k++) {
+    const a = S.rumo + Math.PI + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (TAU / (8 * r)), x = S.x + Math.sin(a) * r, z = S.z + Math.cos(a) * r;
+    if (!bloqueado(x, z) && !naAgua(x, z)) { S.x = x; S.z = z; S.v = 0; return true; }
+  }
+  return false;
+}
+
 let vista = 0; // 0 = atrás, 1 = primeira pessoa
 const camAlvo = new THREE.Vector3(), olhar = new THREE.Vector3(), olharS = new THREE.Vector3();
 function passo(agora) {
@@ -595,6 +781,9 @@ function passo(agora) {
   raf = requestAnimationFrame(passo);
   let dt = Math.min(0.05, (agora - tAnt) / 1000); tAnt = agora;
   ladrilhosSobDemanda(agora);
+  // o ladrilho onde a bici está e o de 8 m à frente têm de estar prontos (a montagem em fatias costuma terminar muito antes,
+  // a 250 m; só um salto ou uma corrida longa sem parar chegam a pedir a montagem inteira de uma vez)
+  { const fx = Math.sin(S.rumo), fz = Math.cos(S.rumo); garantir(S.x, S.z); garantir(S.x + fx * 8, S.z + fz * 8); }
   if (S.pergunta) dt = 0; // esperando a escolha no Reno: tudo parado
   // ---- física ----
   if (S.morto) { // tombada: só a queda e a espera até recomeçar
@@ -608,20 +797,25 @@ function passo(agora) {
   else S.v *= 1 - 0.25 * dt;
   if (S.v > vmax) S.v -= (S.v - vmax) * 2 * dt;
   const giro = (tecla.esq ? 1 : 0) - (tecla.dir ? 1 : 0);
-  const pega = Math.min(1, Math.abs(S.v) / 2.5);
-  S.rumo += giro * dt * (1.9 - 0.8 * Math.min(1, Math.abs(S.v) / 12)) * pega * Math.sign(S.v || 1);
+  // parada (ou quase, depois de bater numa parede) a bici gira no lugar, como quem a vira com os pés no chão: sem isso, a
+  // virada dependia da velocidade e, de frente para a parede, não havia como sair sem dar ré
+  const pega = Math.max(Math.min(1, Math.abs(S.v) / 2.5), Math.abs(S.v) < 1.2 ? 0.6 : 0);
+  S.rumo += giro * dt * (1.9 - 0.8 * Math.min(1, Math.abs(S.v) / 12)) * pega * (S.v < -0.3 ? -1 : 1);
   if (!S.morto) S.incl += ((S.nado ? 0 : -giro * Math.min(1, S.v / 7) * 0.32) - S.incl) * Math.min(1, dt * 6);
   const fx = Math.sin(S.rumo), fz = Math.cos(S.rumo);
   const xAnt = S.x, zAnt = S.z; // para varrer o trajeto do quadro (a 45 km/h, ~0,8 m a 15 fps)
   let nx = S.x + fx * S.v * dt, nz = S.z + fz * S.v * dt;
   if (S.nado) { // a corrente do Reno leva (~1,5–2,5 m/s); a pessoa só nada um pouco para os lados
-    const fl = window.vida?.fluxo?.(S.x, S.z) ?? { x: 0, z: 0 };
+    const fl = cel(S.x, S.z) < 0 ? correnteFora(S.x, S.z) : window.vida?.fluxo?.(S.x, S.z) ?? { x: 0, z: 0 };
     const cr = 1.6 * (C.corrente?.() ?? 1); nx += fl.x * cr * dt; nz += fl.z * cr * dt; // correnteza do mês (agua.js)
-    const rio = (x, z) => window.vida?.ehAgua?.(x, z) ?? naAgua(x, z); // a máscara do rio: por baixo das pontes também é água
+    const rio = rioEm; // a máscara do rio: por baixo das pontes também é água
     if (!rio(nx + fx * 1.2, nz + fz * 1.2) && !rio(nx, nz)) { sairDaAgua(nx, nz); nx = S.x; nz = S.z; }
   } else if (!naAgua(S.x, S.z)) { S.secoX = S.x; S.secoZ = S.z; S.secoRumo = S.rumo; } // último chão firme (para voltar do Reno)
   // pulo (espaço): 0,5 m; no ar a bici segue reta
   if (S.h > 0 || S.vh > 0) { S.vh -= 9.81 * dt; S.h = Math.max(0, S.h + S.vh * dt); if (S.h === 0) { S.vh = 0; S.tremor = Math.max(S.tremor, 0.12); } }
+  // a bici dentro de uma célula que passou a barrar (um bloco de prédios, um carro parado ou o mobiliário que chegou depois
+  // dela): salta para a célula livre mais perto, até 4 m; senão ficava presa para sempre (livre() pede o lugar atual livre)
+  if (!S.nado && bloqueado(S.x, S.z)) desencalhar();
   const frente = 0.7 * Math.sign(S.v || 1);
   const livre = (x, z) => !bloqueado(x + fx * frente, z + fz * frente) && !bloqueado(x, z);
   if (livre(nx, nz)) { S.x = nx; S.z = nz; }
@@ -648,14 +842,14 @@ function passo(agora) {
       mensagem(t('Opa! Derrubou alguém', 'Oops! Knocked someone over', 'Hoppla! Jemanden umgefahren'), t(`${S.derrubados} no chão nesta corrida`, `${S.derrubados} knocked down this race`, `${S.derrubados} umgefahren in diesem Rennen`), 1400);
     }
   }
-  const p0 = piso(S.x, S.z), naRio = S.morto && S.caiu, yAlvo = S.nado ? C.nivelReno - 0.55 + Math.sin(agora / 900) * 0.025 : naRio ? C.nivelReno - 1.2 : p0.y;
+  const nivel = nivelAgua(S.x, S.z), p0 = piso(S.x, S.z), naRio = S.morto && S.caiu, yAlvo = S.nado ? nivel - 0.55 + Math.sin(agora / 900) * 0.025 : naRio ? C.nivelReno - 1.2 : p0.y;
   S.y += (yAlvo - S.y) * Math.min(1, dt * (naRio ? 2 : 14));
   const pf = piso(S.x + fx * 0.6, S.z + fz * 0.6).y, pt = piso(S.x - fx * 0.6, S.z - fz * 0.6).y;
   const arfagem = S.nado ? 0 : Math.atan2(pf - pt, 1.2); // na água o leito do rio embaixo não inclina nada
   // ---- desenho da bici ----
   S.fase += (S.v / bici.userData.R0) * dt;
   bici.position.set(S.x, S.y + S.h, S.z);
-  bici.visible = !S.nado; if (boia) { boia.visible = !!S.nado; boia.position.set(S.x, C.nivelReno + 0.02, S.z); boia.rotation.y = S.rumo; }
+  bici.visible = !S.nado; if (boia) { boia.visible = !!S.nado; boia.position.set(S.x, nivel + 0.02, S.z); boia.rotation.y = S.rumo; }
   bici.rotation.set(0, 0, 0);
   bici.rotateY(S.rumo); bici.rotateX(-arfagem); bici.rotateZ(S.incl);
   for (const r of bici.userData.rodas) r.rotation.x = S.fase;
@@ -751,5 +945,5 @@ function levar(x, z, rumoPedido = null) {
   OLHO.yaw = OLHO.pitch = 0;
   return true;
 }
-window.jogo = { iniciar, parar, levar, gradeBloco, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua, noCantao, ladrilhos };
+window.jogo = { iniciar, parar, levar, gradeBloco, obstaculosCantao, medeLad, montando, montarLadrilho, naAgua, rioEm, correnteFora, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua, noCantao, ladrilhos };
 if (new URLSearchParams(location.search).get('jogo') === '1') iniciar();

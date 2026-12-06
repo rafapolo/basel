@@ -247,7 +247,7 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
     for (let i = 0; i < 2500; i++) { const h = hash(i * 3 + 1); c.fillStyle = h < 0.5 ? 'rgba(40,40,40,0.25)' : 'rgba(235,232,225,0.22)'; c.fillRect(hash(i * 3 + 2) * 256, hash(i * 3 + 3) * 256, 1 + (h * 4 | 0) % 2, 1 + (h * 7 | 0) % 2); }
     c.fillStyle = 'rgba(40,48,40,0.35)'; c.fillRect(0, 200, 256, 56); // marca d'água e limo embaixo
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
-    const pos = [], uv = [], lajes = [], ferro = [];
+    const pos = [], uv = [], lajes = [], ferro = [], guarda = []; // guarda: linha do guarda-corpo (a e-bike bate nele)
     const quad = (a, b, cc, d, ua, ub, va, vb) => { pos.push(...a, ...b, ...cc, ...a, ...cc, ...d); uv.push(ua, va, ub, va, ub, vb, ua, va, ub, vb, ua, vb); };
     let acc = 0;
     for (let i = 0; i < BORDA.length - 1; i++) {
@@ -267,6 +267,7 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
         lajes.push([x(p0, 0.05), h0 + 0.12, z(p0, 0.05)], [x(p1, 0.05), h1 + 0.12, z(p1, 0.05)], [x(p1, -2.8), h1 + 0.04, z(p1, -2.8)], [x(p0, -2.8), h0 + 0.04, z(p0, -2.8)]);
         // guarda-corpo: montante a cada 1,5 m e corrimão
         ferro.push(new THREE.BoxGeometry(0.05, 1.0, 0.05).translate(x(p0, -0.25), h0 + 0.62, z(p0, -0.25)));
+        guarda.push([x(p0, -0.25), z(p0, -0.25), x(p1, -0.25), z(p1, -0.25)]);
         const mx = (x(p0, -0.25) + x(p1, -0.25)) / 2, mz = (z(p0, -0.25) + z(p1, -0.25)) / 2;
         ferro.push(new THREE.BoxGeometry(0.05, 0.05, Math.hypot(s1 - s0, h1 - h0)).rotateX(Math.atan2(h0 - h1, s1 - s0)).rotateY(Math.atan2(ux, uz)).translate(mx, (h0 + h1) / 2 + 1.1, mz));
         ferro.push(new THREE.BoxGeometry(0.025, 0.025, s1 - s0).rotateY(Math.atan2(ux, uz)).translate(mx, (h0 + h1) / 2 + 0.6, mz));
@@ -280,10 +281,14 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
     const laje = new THREE.Mesh(gl, new THREE.MeshStandardMaterial({ color: 0x8e8b85, roughness: 0.8, side: THREE.DoubleSide }));
     const gr = new THREE.Mesh(mergeGeometries(ferro.map((g) => { g.deleteAttribute('uv'); return g; })), new THREE.MeshStandardMaterial({ color: 0x23282a, roughness: 0.5, metalness: 0.6 }));
     for (const o of [muro, laje, gr]) { o.castShadow = !leve; o.receiveShadow = true; o.name = 'cais-schifflaende'; grupo.add(o); }
+    estat.guarda = guarda;
   }
 
   marca('cais');
   estat.ms = Math.round(performance.now() - t0);
   window.centroEstat = estat; // para medir (contagens e ms de montagem)
+  // o que barra a e-bike (jogo.js): abrigos, motos, canteiros e o guarda-corpo do cais
+  window.centroObst = { abrigos: D.abrigos, motos: D.motos, canteiros: D.canteiros, guarda: estat.guarda ?? [] };
+  delete estat.guarda;
   return { grupo, estat };
 }
