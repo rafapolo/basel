@@ -490,7 +490,7 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
   }
   const matPocas = (l) => { if (pocas) pocas.material.color.setRGB(0.5 * l, 0.31 * l, 0.14 * l); };
   requestAnimationFrame(quadro);
-  const api = { grupo, estat, D, balsas, navios, UL };
+  const api = { grupo, estat, D, balsas, navios, UL, modelos: { geoPoste, geoBanco, geoLixo, matLamp, matBanco, material, juntar } }; // modelos: o cantão (vidacantao.js)
   window.detalhes = api;
   return api;
 }

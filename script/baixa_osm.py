@@ -22,6 +22,9 @@ CONSULTAS = {
     "data/24-cantao/osm_ruas.json": '[out:json][timeout:300];area["ISO3166-2"="CH-BS"]->.a;(way["highway"](area.a);way["railway"="tram"](area.a););out tags geom;',
     # mobiliário que o Street View mostrou faltando (2026-12-05): colunas de cartaz, frades, caixas de correio, relógios, abrigos
     "data/17-detalhes/osm_mobiliario.json": f'[out:json][timeout:180];(node["advertising"]{B2};node["barrier"="bollard"]{B2};node["amenity"~"^(post_box|clock|telephone)$"]{B2};node["public_transport"="platform"]["shelter"="yes"]{B2};node["railway"="tram_stop"]{B2};node["highway"="bus_stop"]{B2};);out;',
+    # mobiliário e vida do cantão fora do recorte (2026-12-06, script/vida_cantao.py): postes, bancos, lixeiras, semáforos,
+    # paradas, ruas e caminhos, estacionamentos e as linhas de bonde (route=tram, com os trilhos em ponte)
+    "data/24-cantao/osm_vida.json": '[out:json][timeout:300];area["ISO3166-2"="CH-BS"]->.a;(node["highway"~"^(street_lamp|bus_stop|traffic_signals)$"](area.a);node["amenity"~"^(bench|waste_basket)$"](area.a);node["railway"="tram_stop"](area.a);node["public_transport"="platform"](area.a););out;way["highway"~"^(secondary|tertiary|unclassified|residential|living_street|service|footway|path|pedestrian|cycleway|steps|primary|track)$"](area.a);out tags geom;way["amenity"="parking"](area.a);out tags geom;way["railway"="tram"]["bridge"](47.50,7.50,47.65,7.72);out tags;rel["route"="tram"](47.50,7.50,47.65,7.72);out geom;',
     "data/17-detalhes/osm_overpass.kumi.systems.json": (RAIZ / "data/17-detalhes/q.txt").read_text().replace("(47.5515,7.5800,47.5650,7.5990)", B2),
 }
 SERVIDORES = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]

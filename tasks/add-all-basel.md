@@ -10,8 +10,13 @@
 >   `data/24-cantao/osm_ruas.json`): máscara de asfalto, calçada e leito do bonde pintada no shader do relevo fino
 >   (`r_*.webp`), meio-fio e trilhos como uma malha por quadrado apoiada na própria malha do relevo (`r_*.bin`,
 >   `docs/ruas_cantao.js`), baixados e soltos com o quadrado do terreno.
-> - Fontes em `data/raw/cantao/` (`script/baixa_cantao.py`, ~10 GB). Aberto fora do recorte: bancos, postes, fio do
->   bonde, gente, carros e bondes; a e-bike só anda no recorte.
+> - Fontes em `data/raw/cantao/` (`script/baixa_cantao.py`, ~10 GB). Aberto fora do recorte: fio do bonde; a e-bike só
+>   anda no recorte.
+> - Mobiliário e vida fora do recorte (`script/vida_cantao.py` → `data/cantao/v_*.json`, `bondes.json`; `docs/vidacantao.js`),
+>   por quadrado de 1 km junto com o relevo fino: 6.737 postes (272 do OSM, o resto sintético a cada ~30 m nas ruas),
+>   1.160 bancos, 299 lixeiras, 184 semáforos, paradas com abrigo, 16.160 carros estacionados, pedestres esparsos e os
+>   bondes de 13 linhas nos trilhos do OSM além do recorte (intervalo fixo pela hora, não o GTFS: na borda do recorte o
+>   bonde de fora não é o mesmo de dentro). 2 MB (0,7 MB com gzip); `?mobcantao=0` desliga.
 
 Hoje o modelo cobre um recorte de 6,6 km² (`recorte_lv95` 2609600–2613000 × 1266150–1268100). Basel-Stadt tem
 37 km². Esta nota reúne o que pesa hoje, o que pesaria o cantão inteiro (estimativa) e a memória medida no tour.
