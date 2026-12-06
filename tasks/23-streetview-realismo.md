@@ -59,13 +59,41 @@ OSM (nós de praça e de rua) antes de uma segunda rodada.
    (arcos concêntricos) nas praças e ruas estreitas; faixas amarelas e azuis de estacionamento.
 8. **Árvores**: copas menores e variadas (±30% na altura, tons de #5f8a38 a #7a9a40); plátanos podados e nus no inverno.
 
-## Ainda aberto depois de 2026-12-05
+## Feito (2026-12-06)
 
-Dos itens acima: marquise, cúpula e torre da SBB conferidas com fotos do Commons; cobertura em malha da Messe; muro de
-cais da Schifflände; terraços da Pfalz e do Rheinsprung; faixas de estacionamento; scooters, motos e carros parados;
-canteiros redondos e lampiões de ferro do Reno; abrigos de bonde de vidro. Montar as fachadas passou de ~0,33 s para
-~0,47 s na abertura (tarefa 22, item 2). `fachadas.js` agora lê `data/detalhes.json` e tem a lista `EGID_MARCO` copiada de
-`marcos.js` (atualizar se entrar marco novo).
+- SBB (`docs/locais.js`, conferido com «Basel SBB Exterior.jpg» e «Empfangsgebäude Basel SBB und Tramstation (2023).jpg»
+  do Commons): cúpulas bulbosas de cobre verde com lanterninha e mastro nas duas torres (cobrem a tampa de 50,9–58,1 m do
+  swissBUILDINGS3D) e a marquise de vidro e ferro verde ao longo do térreo inteiro, a ~5,4 m, com consoles em mão-francesa.
+  Os relógios das torres e o arco já existiam.
+- Rua do centro num módulo novo (`docs/centro.js`, dados em `docs/data/centro.json` de `script/centro.py`; `?centro=0`
+  desliga, `?detalhes=0` também):
+  - 55 abrigos de bonde de vidro nas plataformas do OSM com `shelter=yes` (teto de metal, banco de madeira, cartaz aceso
+    de noite, painel de partidas), de costas para o trilho;
+  - 132 motos e scooters em fileiras nos `amenity=motorcycle_parking` do OSM;
+  - ~10 mil vagas pintadas (decalque no relevo): sob os carros parados de `vida.js`, com as vagas vazias entre vizinhos, e
+    nas 48 faixas `parking=street_side|lane` do OSM; azuis (Blaue Zone) na maior parte, brancas e amarelas por trecho;
+  - 20 canteiros redondos de concreto com arbusto (4 do OSM `man_made=planter`, o resto nas ruas de pedestres, semente
+    fixa, longe dos trilhos);
+  - 57 lampiões de ferro fundido com lanterna de seis lados no lado do rio das ruas da margem (Oberer e Unterer Rheinweg,
+    Schifflände, St. Johanns- e St. Alban-Rheinweg), pulando onde já há poste a menos de 8 m; acendem de noite;
+  - Messe: pele de alumínio trançado (faixas onduladas, foto «Basel - Messe Basel-City Lounge» do Commons) nas paredes do
+    Halle 1 (Messeplatz 1, EGID 243053610) acima de ~8 m, também na parede do óculo, que o swissBUILDINGS3D já traz furado
+    (~24 m, centro em ~(801, −597));
+  - Schifflände: muro de cais de blocos de granito da água ao nível do cais, faixa de lajes por cima e guarda-corpo de
+    ferro, da cabeceira da Mittlere Brücke à curva do Blumenrain.
+- Terraços da Pfalz e do Rheinsprung (`docs/fachadas.js`): os muros sem EGID dessas duas zonas viram arenito avermelhado
+  (material 4) em vez do cinza dos outros cais.
+
+## Ainda aberto depois de 2026-12-06
+
+- Fachadas da margem do Reno a partir de fotos livres (tarefa 22, item 4): não feito nesta rodada.
+- Vitrines, toldos e persianas nos prédios do cantão que chegam depois (blocos `c_*`): `carregarBloco` já chama
+  `criarFachadas` para eles (janelas e materiais saem), mas vitrine e toldo dependem de `ruaAFrente`, que só conhece as
+  ruas de `ruas.json` (o recorte); faltaria baixar as ruas do cantão.
+- A SBB ainda tem a grade de janelas genérica das fachadas no corpo de pedra (entrar em `EGID_MARCO` e ganhar textura própria).
+- Os letreiros genéricos das lojas saem espelhados em algumas paredes (visto nas capturas da Messe e da Schifflände).
+- Montar as fachadas passou de ~0,33 s para ~0,47 s na abertura (tarefa 22, item 2). `fachadas.js` lê `data/detalhes.json`
+  e tem a lista `EGID_MARCO` copiada de `marcos.js` (atualizar se entrar marco novo).
 
 ## Como conferir
 
