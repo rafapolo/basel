@@ -70,8 +70,9 @@ OSM (nós de praça e de rua) antes de uma segunda rodada.
   - 55 abrigos de bonde de vidro nas plataformas do OSM com `shelter=yes` (teto de metal, banco de madeira, cartaz aceso
     de noite, painel de partidas), de costas para o trilho;
   - 132 motos e scooters em fileiras nos `amenity=motorcycle_parking` do OSM;
-  - ~10 mil vagas pintadas (decalque no relevo): sob os carros parados de `vida.js`, com as vagas vazias entre vizinhos, e
-    nas 48 faixas `parking=street_side|lane` do OSM; azuis (Blaue Zone) na maior parte, brancas e amarelas por trecho;
+  - ~9.800 vagas pintadas (decalque no relevo, somem além de 280 m): sob os carros parados de `vida.js`, com as vagas
+    vazias entre vizinhos; azuis (Blaue Zone) na maior parte, brancas e amarelas por trecho. As 48 faixas
+    `parking=street_side|lane` do OSM ficaram de fora: muitas caíam na calçada do chão desenhado;
   - 20 canteiros redondos de concreto com arbusto (4 do OSM `man_made=planter`, o resto nas ruas de pedestres, semente
     fixa, longe dos trilhos);
   - 57 lampiões de ferro fundido com lanterna de seis lados no lado do rio das ruas da margem (Oberer e Unterer Rheinweg,
@@ -81,8 +82,12 @@ OSM (nós de praça e de rua) antes de uma segunda rodada.
     (~24 m, centro em ~(801, −597));
   - Schifflände: muro de cais de blocos de granito da água ao nível do cais, faixa de lajes por cima e guarda-corpo de
     ferro, da cabeceira da Mittlere Brücke à curva do Blumenrain.
-- Terraços da Pfalz e do Rheinsprung (`docs/fachadas.js`): os muros sem EGID dessas duas zonas viram arenito avermelhado
-  (material 4) em vez do cinza dos outros cais.
+- Terraços da Pfalz e do Rheinsprung (`docs/fachadas.js`): nos muros sem EGID dessas duas zonas, o parapeito (1,2 m do
+  topo) em arenito avermelhado (material 4); abaixo fica o cinza-bege dos muros do rio, como nas fotos do Commons
+  («Basel - Münsterpfalz1.jpg», «Basler Münster und Pfalz.jpg»).
+- Conferido a 1,7 m (capturas em swiftshader): SBB, abrigo, motos, vagas, canteiro, Pfalz, Schifflände, Messe sob a
+  City Lounge. A pele da Messe só aparece na faixa alta e no óculo: a parede de baixo, com janelas, é de outro sólido.
+  Montagem do `centro.js`: ~25 ms.
 
 ## Ainda aberto depois de 2026-12-06
 
@@ -92,6 +97,7 @@ OSM (nós de praça e de rua) antes de uma segunda rodada.
   ruas de `ruas.json` (o recorte); faltaria baixar as ruas do cantão.
 - A SBB ainda tem a grade de janelas genérica das fachadas no corpo de pedra (entrar em `EGID_MARCO` e ganhar textura própria).
 - Os letreiros genéricos das lojas saem espelhados em algumas paredes (visto nas capturas da Messe e da Schifflände).
+- A e-bike atravessa abrigos, canteiros, motos e o guarda-corpo do cais (não entram na grade de colisão de `jogo.js`).
 - Montar as fachadas passou de ~0,33 s para ~0,47 s na abertura (tarefa 22, item 2). `fachadas.js` lê `data/detalhes.json`
   e tem a lista `EGID_MARCO` copiada de `marcos.js` (atualizar se entrar marco novo).
 

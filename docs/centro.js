@@ -194,7 +194,9 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
     for (const { p, c } of cel.values()) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
       g.computeVertexNormals(); g.computeBoundingSphere();
-      const m = new THREE.Mesh(g, mat); m.name = 'vagas'; m.receiveShadow = !leve; m.matrixAutoUpdate = false; grupo.add(m);
+      // InstancedMesh de uma cópia só, para entrar no corte por distância de blocos.js: de longe, as linhas viram riscos
+      const im = new THREE.InstancedMesh(g, mat, 1); im.setMatrixAt(0, new THREE.Matrix4()); im.name = 'vagas'; im.receiveShadow = !leve;
+      grupo.add(fatiarInstancias(THREE, im, 1e6, 280));
     }
     estat.vagas = n;
   }

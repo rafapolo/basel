@@ -218,7 +218,8 @@ for e in rua_osm:
     if rng.random() < 0.1:
         cor = 2
     vagas.append([round(cx, 2), round(cz, 2), ang(ux, uz), round(L, 1), round(W, 1), round(passo, 1), cor])
-print("faixas de vagas (OSM):", len(vagas))
+print("faixas de vagas do OSM:", len(vagas), "(fora: muitas caem na calçada do chão desenhado; as vagas saem dos carros de vida.js)")
+vagas = []
 
 # ---------- canteiros redondos de concreto: OSM planter + zonas de pedestre (semente fixa) ----------
 canteiros = []
