@@ -431,25 +431,30 @@ addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.target.closest
 }
 
 // ---------- árvores: bolas verdes de maquete (cadastro de data.bs.ch + extras do OSM, arvores.bin) ----------
-let arvores = null;
+// vivas: [x, z, altura, copa, chão]; det: o detalhe do icosaedro (1 = 80 triângulos por árvore, 0 = 20)
+const MAT_ARV = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+const GEO_ARV = [new THREE.IcosahedronGeometry(1, 0), new THREE.IcosahedronGeometry(1, 1)];
+function bolasDeArvore(vivas, det, nome) {
+  const m = new THREE.InstancedMesh(GEO_ARV[det], MAT_ARV, vivas.length);
+  const M = new THREE.Matrix4(), v = new THREE.Vector3(), s = new THREE.Vector3(), qq = new THREE.Quaternion(), c = new THREE.Color();
+  // verde-sálvia claro: não compete com as cores dos prédios (o verde de 1961–1980, a rampa dos andares)
+  const verdes = ['#c9d6b8', '#c2d1b0', '#ced9bf', '#bccbaa'].map((x) => new THREE.Color(x));
+  vivas.forEach(([x, z, h, d, y], i) => {
+    const r = Math.max(1.4, Math.min(7, (d || h * 0.6) / 2.4)), hh = Math.max(4, Math.min(30, h || 8));
+    s.set(r, Math.max(r, hh * 0.42), r);
+    M.compose(v.set(x, y + hh - s.y, z), qq, s);
+    m.setMatrixAt(i, M); m.setColorAt(i, c.copy(verdes[i % verdes.length]));
+  });
+  m.computeBoundingSphere(); m.castShadow = true; m.receiveShadow = true; m.name = nome; m.visible = $('c-arvores').checked;
+  cena.add(m); return m;
+}
+const arvores = [];
 if (arvMeta && arvBin) {
   const N = arvMeta.n, f32 = new Float32Array(arvBin, 0, N * 4), L = [];
   for (let i = 0; i < N; i++) L.push([f32[i * 4], f32[i * 4 + 1], f32[i * 4 + 2], f32[i * 4 + 3]]);
   arvMeta.extras.forEach(([x, z], i) => { const h = 7 + ((i * 7919) % 97) / 97 * 8; L.push([x, z, h, h * 0.7]); });
-  const vivas = L.filter(([x, z]) => CH.dentro(x, z) && altura(x, z) > NIVEL_RENO + 0.3);
-  const g = new THREE.IcosahedronGeometry(1, 1);
-  const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), vivas.length);
-  const M = new THREE.Matrix4(), v = new THREE.Vector3(), s = new THREE.Vector3(), qq = new THREE.Quaternion(), c = new THREE.Color();
-  // verde-sálvia claro: não compete com as cores dos prédios (o verde de 1961–1980, a rampa dos andares)
-  const verdes = ['#c9d6b8', '#c2d1b0', '#ced9bf', '#bccbaa'].map((x) => new THREE.Color(x));
-  vivas.forEach(([x, z, h, d], i) => {
-    const r = Math.max(1.4, Math.min(7, (d || h * 0.6) / 2.4)), hh = Math.max(4, Math.min(30, h || 8));
-    s.set(r, Math.max(r, hh * 0.42), r);
-    M.compose(v.set(x, altura(x, z) + hh - s.y, z), qq, s);
-    m.setMatrixAt(i, M); m.setColorAt(i, c.copy(verdes[i % verdes.length]));
-  });
-  m.castShadow = true; m.receiveShadow = true; m.name = 'árvores';
-  cena.add(m); arvores = m;
+  const vivas = L.filter(([x, z]) => CH.dentro(x, z) && altura(x, z) > NIVEL_RENO + 0.3).map((a) => (a.push(altura(a[0], a[1])), a));
+  arvores.push(bolasDeArvore(vivas, 1, 'árvores'));
 }
 
 // ---------- fronteiras: a nacional tracejada em vermelho, a do cantão em cinza (fronteira.json, linhas [x, z, y, …]) ----------
@@ -586,6 +591,12 @@ async function carregarCantao() {
   if (rc) { // chão: uma malha por faixa de 1 km (o frustum descarta o que fica fora), sem as células que o relevo fino cobre
     const dv = new DataView(rc), x0 = dv.getFloat32(4, true), z0 = dv.getFloat32(8, true), PASSO = dv.getFloat32(12, true), nx = dv.getUint16(16, true), nz = dv.getUint16(18, true);
     const h = new Int16Array(rc.slice(20, 20 + nx * nz * 2)), Y = (i, j) => h[j * nx + i], faixas = new Map();
+    alturaC = (x, z) => { // o chão de 30 m como desenhado (bilinear nas células; null fora da grade ou sem dado)
+      const fx = (x - x0) / PASSO, fz = (z0 - z) / PASSO, i = Math.floor(fx), j = Math.floor(fz);
+      if (i < 0 || j < 0 || i >= nx - 1 || j >= nz - 1) return null;
+      const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1); if (a === -32768 || b === -32768 || d === -32768 || e === -32768) return null;
+      const u = fx - i, v = fz - j; return ((a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + e * u) * v) / 10;
+    };
     for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
       const a = Y(i, j), b = Y(i + 1, j), d = Y(i, j + 1), e = Y(i + 1, j + 1);
       if (a === -32768 || b === -32768 || d === -32768 || e === -32768) continue;
@@ -605,6 +616,7 @@ async function carregarCantao() {
       const m = new THREE.Mesh(g, MAT_CHAO_CANTAO); m.name = 'cantão (chão)'; m.receiveShadow = true; m.matrixAutoUpdate = false; cena.add(m);
     }
     ESTADO_CANTAO.chao = true;
+    arvoresCantao().catch((e) => console.warn('árvores do cantão', e));
   }
   if (!attr || !idxC || attr.base !== P.length) return; // atributos de outra versão de predios.json: os ids não batem
   for (const a of attr.predios) { texAno.image.data[P.length * 4] = a.ano || 0; P.push(a); } // o ano de cada um na textura da linha do tempo
@@ -665,6 +677,21 @@ function caixasCantao(buf) {
   ESTADO_CANTAO.caixas = nc; CAIXAS_OK = true;
   renderer.shadowMap.needsUpdate = true; pedirQuadro();
 }
+// as árvores do cadastro no cantão (cantao/arvores.bin, script/arvores.py --cantao: N × f32 [x, z, altura, copa], N × u8 classe,
+// N × f32 chão), as mesmas bolas de maquete, só que de 20 triângulos (são 21 mil), apoiadas no chão de 30 m que se vê
+let alturaC = null;
+async function arvoresCantao() {
+  const [m, bin] = await Promise.all([fetch('data/cantao/arvores.json').then((r) => (r.ok ? r.json() : null)), fetch('data/cantao/arvores.bin').then((r) => (r.ok ? r.arrayBuffer() : null))]);
+  if (!m || !bin) return;
+  const N = m.n, f32 = new Float32Array(bin, 0, N * 4), vivas = [];
+  for (let i = 0; i < N; i++) {
+    const x = f32[i * 4], z = f32[i * 4 + 1]; if (CH.dentro(x, z)) continue; // no recorte já há as do cadastro de lá
+    const y = alturaC?.(x, z); if (y === null || y === undefined || y < NIVEL_RENO + 0.3) continue;
+    vivas.push([x, z, f32[i * 4 + 2], f32[i * 4 + 3], y]);
+  }
+  arvores.push(bolasDeArvore(vivas, 0, 'árvores do cantão'));
+  ESTADO_CANTAO.arvores = vivas.length; renderer.shadowMap.needsUpdate = true; pedirQuadro();
+}
 async function carregarBlocoC(b) {
   const buf = await baixaBin(`data/predios/${b.k}.bin`);
   if (String.fromCharCode(...new Uint8Array(buf, 0, 3)) !== 'PB1') throw new Error('não é um bloco de prédios');
@@ -713,7 +740,7 @@ function blocosSobDemanda(agora) {
 }
 
 // ---------- chaves ----------
-$('c-arvores').addEventListener('change', (e) => { if (arvores) arvores.visible = e.target.checked; renderer.shadowMap.needsUpdate = true; pedirQuadro(); });
+$('c-arvores').addEventListener('change', (e) => { for (const a of arvores) a.visible = e.target.checked; renderer.shadowMap.needsUpdate = true; pedirQuadro(); });
 $('c-ruas').addEventListener('change', (e) => { window.ruasMaquete(e.target.checked); pedirQuadro(); });
 
 // ---------- modo escuro: mesa preta, ruas e água escuras, luz mais baixa; guardado no navegador, ?tema=escuro no link ----------
