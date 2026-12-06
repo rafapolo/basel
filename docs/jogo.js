@@ -135,6 +135,8 @@ function gradeBloco(pos, nt, caixas) {
   for (let k = 0; k < nt * 9; k += 3) { const x = pos[k], z = pos[k + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
   for (const M of montando.values()) M.fila.push([pos, nt, caixas]); // em montagem: no fim dela
   for (const g of [G, ...ladrilhos.values()]) {
+    // grade do recorte ainda em fatias: o bloco entra no fim dela, por cima da cidade (como quando ela era montada de uma vez)
+    if (g === G && !ocup) { if (montandoG) filaG.push([pos, nt, caixas]); continue; }
     if (!g.ocup || x1 < g.x0 || z1 < g.z0 || x0 > g.x0 + g.nx || z0 > g.z0 + g.nz) continue;
     for (const cx of caixas) pintaPoligono(g, cx, 0);
     rasterizar(g, pos, nt);
@@ -415,7 +417,7 @@ function ladrilhosSobDemanda(agora, cx = S.x, cz = S.z, perto = EM_VOLTA, orcame
 // a grade do recorte, em fatias (gerador): inteira de uma vez eram ~0,45 s presos no primeiro duplo clique. Ela vai sendo
 // montada nas folgas depois da abertura (gradeNasFolgas, abaixo); se o jogo ou o duplo clique chegam antes, o resto sai na
 // hora. ocup e hPonte só passam a valer prontos (bloqueado e piso dependem deles inteiros)
-let montandoG = null;
+let montandoG = null; const filaG = []; // filaG: blocos que chegaram durante a montagem
 function* construirGrade() {
   // hp: altura das pontes só nas células delas (um Map; a grade inteira em Float32 eram 35 MB, agora montada para todo visitante)
   const oc = G.ocup = new Uint8Array(G.nx * G.nz), hp = new Map();
@@ -462,6 +464,8 @@ function* construirGrade() {
       s += L;
     }
   }
+  for (const [pos, nt, caixas] of filaG) { for (const cx of caixas) pintaPoligono(G, cx, 0); rasterizar(G, pos, nt); }
+  filaG.length = 0;
   ocup = oc; hPonte = hp; FOLGAS.grade = performance.now();
   yield* trisForaG(); // para os ladrilhos do cantão
 }
