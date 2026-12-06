@@ -86,7 +86,7 @@ function sbb(g, leve, ceu) {
   const face = new THREE.MeshStandardMaterial({ map: relogio(), roughness: 0.5 }), preto = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.6 });
   const ponteiros = [];
   for (const [x, z] of [[12.3, 1174.9], [48.1, 1195.3]]) {
-    const r = new THREE.Group(); r.rotation.y = Math.PI - rotY; r.position.set(x + n.x * 3.8, Y0 + 19.5, z + n.y * 3.8);
+    const r = new THREE.Group(); r.rotation.y = Math.PI - rotY; r.position.set(x + n.x * 3.95, Y0 + 19.5, z + n.y * 3.95); // à frente da fachada pintada das torres (sbbFachada)
     r.add(new THREE.Mesh(new THREE.CircleGeometry(1.35, 24), face));
     const hor = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.7, 0.04).translate(0, 0.3, 0.05), preto), min = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.05, 0.04).translate(0, 0.47, 0.07), preto);
     r.add(hor, min); ponteiros.push([hor, min]); g.add(r);
@@ -94,6 +94,122 @@ function sbb(g, leve, ceu) {
   const acerta = (st) => { const h = st.hora ?? 12; for (const [a, b] of ponteiros) { a.rotation.z = -((h % 12) / 12) * Math.PI * 2; b.rotation.z = -(h % 1) * Math.PI * 2; } };
   if (ceu) { acerta(ceu.estado()); ceu.aoMudar(acerta); }
   sbbCupulas(g, leve, n, u, rotY);
+  sbbFachada(g, leve, n, u, rotY);
+}
+
+// SBB, fachada de pedra (2026-12-06, foto do Commons «Basel SBB Exterior.jpg»): no lugar da grade genérica de janelas das
+// fachadas, uma pintura em canvas sobre a frente do swissBUILDINGS3D, 12 cm para fora (sólido 243057824):
+// - bloco central (s −15 a 15,2 m, da praça à cornija a 45,85 m): calcário cinza-claro em fiadas, térreo com janelas de
+//   caixilho vinho, no andar de cima o ritmo da foto (janela reta, janela em arco, reta, arco, reta, arco, reta) com aduelas
+//   e fecho, cornija e balaustrada
+// - torres (s −25,6 a −14,9 e 15,3 a 26,2 m, 1,1–1,2 m à frente): cunhais em pedra almofadada, o portal em arco com o vidro em grade e a placa
+//   vermelha, almofada lisa em volta do relógio (o relógio de verdade é a malha de sbb())
+function sbbFachada(g, leve, n, u, rotY) {
+  const PX = 48, CHAO = 34.3; // pixels por metro; cota da praça
+  const pedra = (c, w, h, sem) => {
+    c.fillStyle = '#d3cfc5'; c.fillRect(0, 0, w, h);
+    const fi = 0.55 * PX; let k = 0;
+    for (let y = h; y > 0; y -= fi, k++) for (let x = -((k % 2) * 0.6 * PX); x < w; x += 1.2 * PX) {
+      const t = Math.sin((x + 7) * 12.9898 + y * 78.233 + sem) * 43758.5453 % 1, v = Math.abs(t);
+      c.fillStyle = `rgb(${200 + v * 26 | 0},${196 + v * 24 | 0},${186 + v * 22 | 0})`; c.fillRect(x + 1, y - fi + 1, 1.2 * PX - 2, fi - 2);
+    }
+    c.fillStyle = 'rgba(70,64,56,0.18)'; for (let i = 0; i < 260; i++) c.fillRect((Math.sin(i * 91.7 + sem) * 0.5 + 0.5) * w, (Math.sin(i * 37.3 + sem) * 0.5 + 0.5) * h, 2 + (i % 4), 1); // veios
+    const so = c.createLinearGradient(0, h - 1.4 * PX, 0, h); so.addColorStop(0, 'rgba(60,55,50,0)'); so.addColorStop(1, 'rgba(60,55,50,0.35)');
+    c.fillStyle = so; c.fillRect(0, h - 1.4 * PX, w, 1.4 * PX); // sujeira junto do chão
+  };
+  const VINHO = '#5a2a24', VIDRO = '#2f393d';
+  // janela: moldura de pedra mais clara, caixilho vinho, vidro escuro em grade; arco = semicírculo no alto, com aduelas
+  const janela = (c, cx, y0, w, h, arco, pinazios = 3) => {
+    const X = (m) => cx * PX + m * PX, Y = (m) => (y0 - m) * PX; // y0: cota do peitoril contada do alto do canvas em m
+    const contorno = (d) => {
+      c.beginPath();
+      if (arco) { const r = w / 2 + d; c.moveTo(X(-r), Y(-d)); c.lineTo(X(-r), Y(h - w / 2)); c.arc(X(0), Y(h - w / 2), r * PX, Math.PI, 0); c.lineTo(X(r), Y(-d)); }
+      else c.rect(X(-w / 2 - d), Y(h + d), (w + 2 * d) * PX, (h + 2 * d) * PX);
+      c.closePath();
+    };
+    contorno(0.3); c.fillStyle = '#e2ded5'; c.fill(); contorno(0.32); c.strokeStyle = 'rgba(90,82,72,0.5)'; c.lineWidth = 2; c.stroke();
+    if (arco) { // aduelas e fecho
+      c.strokeStyle = 'rgba(120,110,98,0.55)'; c.lineWidth = 1.5;
+      for (let i = 1; i < 9; i++) { const a = Math.PI + (i / 9) * Math.PI; c.beginPath(); c.moveTo(X(0) + Math.cos(a) * (w / 2) * PX, Y(h - w / 2) + Math.sin(a) * (w / 2) * PX); c.lineTo(X(0) + Math.cos(a) * (w / 2 + 0.3) * PX, Y(h - w / 2) + Math.sin(a) * (w / 2 + 0.3) * PX); c.stroke(); }
+      c.fillStyle = '#ece8df'; c.fillRect(X(-0.22), Y(h + 0.38), 0.44 * PX, 0.5 * PX);
+    }
+    contorno(0); c.fillStyle = VINHO; c.fill();
+    contorno(-0.09); c.fillStyle = VIDRO; c.fill();
+    c.save(); contorno(-0.09); c.clip();
+    const ref = c.createLinearGradient(0, Y(h), 0, Y(0)); ref.addColorStop(0, 'rgba(150,175,185,0.35)'); ref.addColorStop(1, 'rgba(150,175,185,0.05)');
+    c.fillStyle = ref; c.fillRect(X(-w), Y(h + 1), 2 * w * PX, (h + 2) * PX);
+    c.strokeStyle = VINHO; c.lineWidth = 0.07 * PX;
+    for (let i = 1; i < pinazios; i++) { const x = X(-w / 2 + (i * w) / pinazios); c.beginPath(); c.moveTo(x, Y(h + 1)); c.lineTo(x, Y(0)); c.stroke(); }
+    for (let yy = 0.85; yy < h; yy += 0.85) { c.beginPath(); c.moveTo(X(-w), Y(yy)); c.lineTo(X(w), Y(yy)); c.stroke(); }
+    c.restore();
+    c.fillStyle = '#c9c4b9'; c.fillRect(X(-w / 2 - 0.35), Y(0) - 2, (w + 0.7) * PX, 0.16 * PX); // peitoril
+  };
+  const textura = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const placa = (W, H, s, o, y0, tex) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0 }));
+    m.rotation.y = Math.PI - rotY; // +x local = −u: o canvas se lê da esquerda para a direita de quem olha da praça
+    m.position.set(31.25 + u.x * s + n.x * o, y0 + H / 2, 1182.75 + u.y * s + n.y * o);
+    m.receiveShadow = true; m.castShadow = false; g.add(m);
+  };
+  // ---- bloco central: 30,2 × 11,55 m ----
+  {
+    const Wm = 30.2, Hm = 45.85 - CHAO + 0.3, cv = document.createElement('canvas'); cv.width = Math.round(Wm * PX); cv.height = Math.round(Hm * PX);
+    const c = cv.getContext('2d'), w = cv.width, h = cv.height;
+    pedra(c, w, h, 1);
+    c.fillStyle = '#a9a398'; c.fillRect(0, h - 0.7 * PX, w, 0.7 * PX); // soco
+    const passo = Wm / 7;
+    for (let k = 0; k < 7; k++) {
+      const cx = (k + 0.5) * passo, largo = k % 2 === 1;
+      janela(c, cx, Hm - 0.9, largo ? 2.5 : 1.35, 3.4, false, largo ? 4 : 2); // térreo, sob a marquise
+      janela(c, cx, Hm - 6.4, largo ? 2.5 : 1.3, largo ? 3.6 : 2.7, largo, largo ? 4 : 2); // andar de cima: arco nas largas
+    }
+    // cordão sob o andar de cima, cornija e balaustrada
+    c.fillStyle = '#e4e0d7'; c.fillRect(0, (Hm - 5.85) * PX, w, 0.3 * PX);
+    c.fillStyle = '#e8e4db'; c.fillRect(0, (Hm - 10.75) * PX, w, 0.45 * PX); c.fillStyle = 'rgba(80,72,64,0.45)'; c.fillRect(0, (Hm - 10.3) * PX, w, 0.08 * PX);
+    c.fillStyle = '#ddd8ce'; c.fillRect(0, 0, w, 0.25 * PX); c.fillRect(0, (Hm - 10.75 - 0.08) * PX, w, 0.1 * PX);
+    for (let x = 0.2; x < Wm; x += 0.32) { c.fillStyle = 'rgba(60,56,52,0.55)'; c.fillRect(x * PX, 0.28 * PX, 0.13 * PX, (Hm - 10.85 - 0.28) * PX); } // vãos entre balaústres
+    for (let k = 0; k <= 7; k++) { c.fillStyle = '#e4e0d7'; c.fillRect((k * passo - 0.3) * PX, 0, 0.6 * PX, (Hm - 10.75) * PX); } // pilaretes
+    placa(Wm, Hm, 0.15, 0.12, CHAO - 0.3, textura(cv));
+  }
+  // ---- torres: 10,6 × 16,9 m, frente 1 m à frente do bloco ----
+  {
+    const Wm = 10.8, Hm = 50.9 - CHAO + 0.3, cv = document.createElement('canvas'); cv.width = Math.round(Wm * PX); cv.height = Math.round(Hm * PX);
+    const c = cv.getContext('2d'), w = cv.width, h = cv.height, Y = (m) => (Hm - m - 0.3) * PX, X = (m) => m * PX;
+    pedra(c, w, h, 2);
+    // cunhais almofadados nas bordas
+    for (let y = 0, k = 0; y < Hm; y += 0.6, k++) for (const x0 of [0, Wm - (k % 2 ? 1.0 : 1.5)]) {
+      const lw = k % 2 ? 1.0 : 1.5; c.fillStyle = '#ddd9cf'; c.fillRect(X(x0) + 2, Y(y + 0.6) + 2, lw * PX - 4, 0.6 * PX - 4);
+      c.strokeStyle = 'rgba(90,82,72,0.45)'; c.lineWidth = 2; c.strokeRect(X(x0) + 2, Y(y + 0.6) + 2, lw * PX - 4, 0.6 * PX - 4);
+    }
+    c.fillStyle = '#a9a398'; c.fillRect(0, Y(0.7), w, 0.7 * PX + 0.3 * PX);
+    // portal: arco de 6,4 m de vão, nascença a 6,3 m; embaixo a abertura escura e as portas, em cima o vidro em grade
+    const cx = Wm / 2, r = 3.2, yn = 6.3;
+    const arco = (d) => { c.beginPath(); c.moveTo(X(cx - r - d), Y(0)); c.lineTo(X(cx - r - d), Y(yn)); c.arc(X(cx), Y(yn), (r + d) * PX, Math.PI, 0); c.lineTo(X(cx + r + d), Y(0)); c.closePath(); };
+    arco(0.55); c.fillStyle = '#e3dfd6'; c.fill();
+    c.strokeStyle = 'rgba(110,100,90,0.6)'; c.lineWidth = 2;
+    for (let i = 0; i <= 14; i++) { const a = Math.PI + (i / 14) * Math.PI; c.beginPath(); c.moveTo(X(cx) + Math.cos(a) * r * PX, Y(yn) + Math.sin(a) * r * PX); c.lineTo(X(cx) + Math.cos(a) * (r + 0.55) * PX, Y(yn) + Math.sin(a) * (r + 0.55) * PX); c.stroke(); }
+    c.fillStyle = '#efebe3'; c.fillRect(X(cx - 0.35), Y(yn + r + 0.75), 0.7 * PX, 0.85 * PX); // fecho
+    arco(0); c.fillStyle = '#4d6260'; c.fill();
+    c.save(); arco(0); c.clip();
+    c.strokeStyle = '#7f9a8c'; c.lineWidth = 0.06 * PX;
+    for (let x = cx - r; x < cx + r; x += 0.4) { c.beginPath(); c.moveTo(X(x), Y(5.2)); c.lineTo(X(x), Y(yn + r)); c.stroke(); }
+    for (let y = 5.6; y < yn + r; y += 0.55) { c.beginPath(); c.moveTo(X(cx - r), Y(y)); c.lineTo(X(cx + r), Y(y)); c.stroke(); }
+    c.fillStyle = 'rgba(200,220,215,0.18)'; c.fillRect(X(cx - r), Y(yn + r), 2 * r * PX, 2.2 * PX);
+    c.fillStyle = '#2a2624'; c.fillRect(X(cx - r), Y(5.2), 2 * r * PX, 5.2 * PX); // abertura do térreo
+    c.fillStyle = '#3a3532'; for (const dx of [-2.2, -0.75, 0.75]) c.fillRect(X(cx + dx), Y(2.6), 1.4 * PX, 2.6 * PX);
+    c.restore();
+    // placa vermelha com a sigla, na nascença do arco
+    c.fillStyle = '#d0101b'; c.fillRect(X(cx - 2.3), Y(5.95), 4.6 * PX, 0.55 * PX);
+    c.fillStyle = '#fff'; c.font = `bold ${0.4 * PX | 0}px Arial, Helvetica, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('SBB CFF FFS', X(cx + 0.35), Y(5.67));
+    c.fillRect(X(cx - 2.05), Y(5.82), 0.42 * PX, 0.3 * PX); c.fillStyle = '#d0101b'; c.fillRect(X(cx - 1.94), Y(5.73), 0.2 * PX, 0.1 * PX);
+    // cordão sobre o portal e a almofada do relógio (o relógio está a ~14 m)
+    c.fillStyle = '#e6e2d9'; c.fillRect(0, Y(10.6), w, 0.35 * PX); c.fillRect(0, Y(16.3), w, 0.4 * PX);
+    c.fillStyle = '#ddd9cf'; c.fillRect(X(cx - 2.3), Y(16.0), 4.6 * PX, 4.6 * PX);
+    c.strokeStyle = 'rgba(90,82,72,0.5)'; c.lineWidth = 3; c.strokeRect(X(cx - 2.3), Y(16.0), 4.6 * PX, 4.6 * PX);
+    c.beginPath(); c.arc(X(cx), Y(13.95), 1.75 * PX, 0, Math.PI * 2); c.stroke();
+    const tex = textura(cv);
+    for (const s of [-20.25, 20.75]) placa(Wm, Hm, s, 1.27, CHAO - 0.3, tex); // a frente das torres fica entre 1,09 e 1,19 m
+  }
 }
 
 // SBB, 2026-12-06 (fotos do Commons «Basel SBB Exterior.jpg», «Empfangsgebäude Basel SBB und Tramstation (2023).jpg»):

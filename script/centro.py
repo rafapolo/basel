@@ -290,7 +290,7 @@ tid = ids[::3]
 cen = tri.mean(axis=1)
 caixa = (cen[:, 0] > 760) & (cen[:, 0] < 905) & (cen[:, 2] > -675) & (cen[:, 2] < -520)
 alvos = [int(i) for i in np.unique(tid[caixa]) if P[int(i)].get("egid") == 243053610]  # Messeplatz 1, o Halle 1 de 2013 (o 13 é a garagem de 1971)
-Y_PELE = 21.0  # a pele começa ~8 m acima da praça (~12,6 m): embaixo, a vitrine do térreo
+Y_PELE = 17.0  # a pele começa logo acima do letreiro da vitrine do térreo (~4,2 m acima da praça, ~12,6 m): na foto «Basel-Messe-02-2026-gje.jpg» o térreo de vidro é mais alto (~6,5 m), mas a faixa entre a vitrine e a pele saía com janelas de casa
 pele = []
 
 
@@ -311,7 +311,9 @@ def corta(poli, yc):
 for t, i in zip(tri[np.isin(tid, alvos)], tid[np.isin(tid, alvos)]):
     nrm = np.cross(t[1] - t[0], t[2] - t[0])
     ln = np.linalg.norm(nrm)
-    if ln < 1e-6 or abs(nrm[1] / ln) > 0.2:
+    # até |n.y| 0,6: as paredes do volume de baixo são inclinadas (n.y 0,2–0,5, ~3.500 m²) e ficavam de fora com a grade de
+    # janelas; telhado e laje de baixo do balanço são planos (n.y ~1)
+    if ln < 1e-6 or abs(nrm[1] / ln) > 0.6:
         continue
     nrm /= ln
     c = corta([t[0], t[1], t[2]], Y_PELE)

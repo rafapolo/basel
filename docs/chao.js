@@ -195,8 +195,9 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
   { vec3 nW = inverseTransformDirection(normal, viewMatrix);
     float ingreme = 1.0 - smoothstep(0.5, 0.78, nW.y);
     if (ingreme > 0.01) {
-      vec2 tg = normalize(vec2(-nW.z, nW.x) + 1e-5);
-      vec2 q = vec2(dot(vChaoP, tg), vChaoY) / vec2(0.95, 0.42);
+      // fiadas pela coordenada do eixo mais de frente (x ou z), não pela tangente de cada triângulo: a tangente mudava de
+      // faceta em faceta do relevo e os blocos saíam em zigue-zague no barranco do Rheinsprung e da Pfalz (visto do Reno)
+      vec2 q = vec2(abs(nW.x) > abs(nW.z) ? vChaoP.y : vChaoP.x, vChaoY) / vec2(0.95, 0.42);
       float fil = floor(q.y); q.x += hsh(vec2(fil, 7.0)) * 3.0;
       vec2 cel = floor(q), fr = fract(q);
       float junta = 1.0 - smoothstep(0.0, 0.08, min(min(fr.x, 1.0 - fr.x) * 0.45, min(fr.y, 1.0 - fr.y)));

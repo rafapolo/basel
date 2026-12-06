@@ -40,7 +40,7 @@ const CLS_SEM_LOJA = new Set(['Gebäude mit einer Wohnung', 'Garagengebäude', '
   'Schul- und Hochschulgebäude, Forschungseinrichtungen', 'Behälter, Silos und Lagergebäude', 'Landwirtschaftliche Betriebsgebäude', 'Sporthallen',
   'Krankenhäuser und Facheinrichtungen des Gesundheitswesens', 'Museen und Bibliotheken']);
 // prédios trocados por um marco (marcos.js: Rathaus, Münster, igrejas, portas): o LOD2 some e o toldo ficaria solto no ar
-const EGID_MARCO = new Set([440080, 243009807, 243000946, 243008474, 243009202, 243010854, 243013263, 243013506, 243014187, 243016294, 243053964, 243058129, 2084811, 151515, 243040]);
+const EGID_MARCO = new Set([440080, 243009807, 243000946, 243008474, 243009202, 243010854, 243013263, 243013506, 243014187, 243016294, 243053964, 243058129, 2084811, 151515, 243040, 243057824]); // o último: corpo da SBB (fachada pintada em locais.js, sem vitrine nem toldo)
 const CLS_COMERCIO = new Set(['Gross-und Einzelhandelsgebäude', 'Hotelgebäude', 'Bürogebäude']);
 
 const GRADES = new WeakMap();
@@ -197,6 +197,9 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) 
       for (const f of [0.15, 0.5, 0.85]) { const uu = g.umin + f * len; mn = Math.min(mn, altura(g.tx * uu + g.nhx * (g.dh + 1), g.tz * uu + g.nhz * (g.dh + 1))); }
       if (Number.isFinite(mn)) y0 = Math.max(g.ymin, Math.min(mn, eave - 2.5));
     }
+    // muro: fiadas contadas da cota 0, não do pé de cada pedaço; o muro do Rheinsprung e da Pfalz vem em dezenas de facetas
+    // e cada uma começava as fiadas e o parapeito na sua altura (blocos em zigue-zague, faixas de arenito no meio do muro)
+    if (muro(P[g.id])) y0 = 0;
     g.y0 = y0;
     const hW = Math.max(1, eave - y0);
     const p = P[g.id];
@@ -205,12 +208,13 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura }) 
     if (!p.andFoto && hW / nF < 2.5) nF = Math.max(1, Math.round(hW / 2.9)); // andares lidos de foto valem como estão
     if (!p.andFoto && hW / nF > 4.6) nF = Math.max(1, Math.round(hW / 4.0));
     g.len = len; g.hW = hW; g.nF = nF;
-    g.seed = hash(g.id * 977 + Math.round(g.umin * 3) + Math.round(g.ymin));
+    g.seed = muro(p) ? hash(g.id * 977) : hash(g.id * 977 + Math.round(g.umin * 3) + Math.round(g.ymin));
     // sem registro no GWR (sem EGID nem ano): muro, cais ou terraço do swissBUILDINGS3D (o muro da Pfalz sob o
     // Münster é o caso clássico), não prédio: pedra de cantaria e nenhuma janela, porta ou vitrine (material 3)
     const um = (g.umin + g.umax) / 2, mx = g.tx * um + g.nhx * g.dh, mz = g.tz * um + g.nhz * g.dh; // meio da parede no chão
     g.ep = muro(p) ? 0 : epoca(p, mx, mz);
-    g.mat = (muro(p) ? (terraco(mx, mz) ? 4 : 3) : (p.mat ?? 0)) + 10 * g.ep;
+    // parapeito de arenito (material 4) só nas facetas que chegam ao topo do muro (o plano de cima mais alto do sólido)
+    g.mat = (muro(p) ? (terraco(mx, mz) && eave > bTopo[g.id] - 0.6 ? 4 : 3) : (p.mat ?? 0)) + 10 * g.ep;
     // vitrine contínua no térreo (loja 3): só na parede que desce até a rua e está virada para ela, não nos pátios e fundos.
     // Uso de comércio (OSM/GWR) basta uma rua ou viela à frente; nas ruas comerciais, qualquer prédio de uso misto;
     // nas principais e de bonde, parte dos prédios de apartamentos com 3 andares ou mais
@@ -571,8 +575,10 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
             // letreiro: fundo escuro ou cor de marca e letras genéricas em blocos (nenhum nome)
             vec3 fundo = hb2 < 0.42 ? ${L('#1b2a3a')} : hb2 < 0.58 ? ${L('#1d1e20')} : hb2 < 0.68 ? ${L('#7a1f24')} : hb2 < 0.78 ? ${L('#1f4a35')} : hb2 < 0.9 ? ${L('#ece8df')} : ${L('#8a6a2a')};
             vec3 letraC = hb2 >= 0.78 && hb2 < 0.9 ? ${L('#1b2a3a')} : ${L('#f0e9d8')};
+            // u cresce para a esquerda de quem olha de fora (u = x·tx + z·tz com t = (−nz, nx) e a normal para fora, depois
+            // do giro de sopaDe em cidade.js): as letras usam bw − bu, senão saíam espelhadas (o traço do «E» à direita)
             float lc = 0.34, larg = min(bw * 0.62, 4.0), xl = (bw - larg) * 0.5;
-            float lx = (bu - xl) / lc, cel = floor(lx), fx = fract(lx), fy = (v - gt - 0.24) / 0.27, letra = 0.0;
+            float lx = (bw - bu - xl) / lc, cel = floor(lx), fx = fract(lx), fy = (v - gt - 0.24) / 0.27, letra = 0.0;
             if (lx > 0.0 && lx < larg / lc && fy > 0.0 && fy < 1.0 && fx > 0.14 && fx < 0.86) {
               float hl = fh21(vec2(cel, bi + wseed * 31.0 + vPidF));
               if (hl > 0.12) {
@@ -623,7 +629,8 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           if (peit > 0.5 && tem < 0.5) { cJan = ${L('#cfc8bb')}; tem = 1.0; }
           float borda = temMold > 0.5 ? bm + 0.01 : 0.01;
           // venezianas de madeira (casas antigas de reboco): verde-acinzentadas, azuis e cinzas, não o verde saturado
-          float temVen = mat < 0.5 && (venFoto > 0.5 || (antigo > 0.5 && fh21(vec2(vPidF, 31.0)) > 0.42)) ? 1.0 : 0.0;
+          // fachada lida de foto sem cor de veneziana (ven) é fachada sem venezianas (Blaues Haus, Alte Universität…)
+          float temVen = mat < 0.5 && (venFoto > 0.5 || (janFoto < 0.5 && antigo > 0.5 && fh21(vec2(vPidF, 31.0)) > 0.42)) ? 1.0 : 0.0;
           float k = fh21(vec2(vPidF, 32.0));
           vec3 cs = venFoto > 0.5 ? venCor : k < 0.35 ? ${L('#7d9484')} : k < 0.6 ? ${L('#6f7d73')} : k < 0.75 ? ${L('#5a8a9a')} : k < 0.92 ? ${L('#8f9290')} : ${L('#6b5444')};
           cs *= 1.0 - 0.18 * smoothstep(0.35, 0.65, abs(fract(fv * fh / 0.07) - 0.5)) * fino;

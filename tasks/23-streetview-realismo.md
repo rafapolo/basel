@@ -91,15 +91,65 @@ OSM (nós de praça e de rua) antes de uma segunda rodada.
 
 ## Ainda aberto depois de 2026-12-06
 
-- Fachadas da margem do Reno a partir de fotos livres (tarefa 22, item 4): não feito nesta rodada.
+- Fachadas da margem do Reno a partir de fotos livres (tarefa 22, item 4): começado na segunda rodada (abaixo); falta a
+  fileira do Oberer Rheinweg casa a casa.
 - Vitrines, toldos e persianas nos prédios do cantão que chegam depois (blocos `c_*`): `carregarBloco` já chama
   `criarFachadas` para eles (janelas e materiais saem), mas vitrine e toldo dependem de `ruaAFrente`, que só conhece as
   ruas de `ruas.json` (o recorte); faltaria baixar as ruas do cantão.
-- A SBB ainda tem a grade de janelas genérica das fachadas no corpo de pedra (entrar em `EGID_MARCO` e ganhar textura própria).
-- Os letreiros genéricos das lojas saem espelhados em algumas paredes (visto nas capturas da Messe e da Schifflände).
+- ~~A SBB ainda tem a grade de janelas genérica~~ e ~~os letreiros espelhados~~: feitos na segunda rodada (abaixo).
 - A e-bike atravessa abrigos, canteiros, motos e o guarda-corpo do cais (não entram na grade de colisão de `jogo.js`).
 - Montar as fachadas passou de ~0,33 s para ~0,47 s na abertura (tarefa 22, item 2). `fachadas.js` lê `data/detalhes.json`
   e tem a lista `EGID_MARCO` copiada de `marcos.js` (atualizar se entrar marco novo).
+
+## Segunda rodada (2026-12-06)
+
+Conferido em swiftshader a ~1,7 m e de cima (capturas fora do repositório).
+
+- **Letreiros espelhados** (`docs/fachadas.js`): não era só em algumas paredes, era em todas. O `u` da parede é
+  `x·tx + z·tz` com `t = (−nz, nx)` e, depois do giro de `sopaDe` (`cidade.js`), a normal aponta para fora: visto da rua,
+  `u` cresce para a esquerda. As letras (sempre com o traço da esquerda, como E, F, L) usam agora `bw − bu`. O resto da
+  grade (janelas, portas, baias) é simétrico e ficou como estava.
+- **Messe Halle 1** (`script/centro.py`, `docs/centro.js`): a "parede de baixo com janelas" não era outro sólido. É o
+  mesmo Messeplatz 1 (EGID 243053610, sólido 12480): as paredes do volume de baixo são inclinadas (`|n.y|` 0,2–0,5,
+  ~3.500 m²) e o filtro só aceitava `|n.y| ≤ 0,2`. Agora até 0,6 (telhado e laje de baixo do balanço são planos), e a pele
+  começa a 17 m, logo acima do letreiro da vitrine do térreo (~4,2 m acima da praça); na foto «Basel-Messe-02-2026-gje.jpg»
+  o térreo de vidro é mais alto (~6,5 m), mas com a pele a 19,5 m sobrava uma fileira de janelas de casa entre os dois. O Messeplatz
+  13 (EGID 243019322) é o estacionamento branco com rampas em caracol, que fica sem pele, como na realidade. A textura virou
+  fitas claras com aberturas em amêndoa desencontradas (fotos «Basel-Messe-02-2026-gje.jpg» e «Tram rolls in front of
+  Messe Basel.jpg»), menos metálica (0,35): antes saía quase preta.
+- **Cais da Schifflände** (`docs/centro.js`): granito em fiadas de 0,5 m com blocos de 0,8–1,7 m, cinco tons (cinza,
+  rosado, azulado), aresta clara em cima e escura embaixo, manchas da face rústica, juntas escuras e pintas do grão (canvas
+  512 × 256 = 4,4 × 2 m). O limo virou cor por vértice só até 0,5 m acima da água (antes a faixa escura repetia a cada 2 m).
+- **Rheinsprung e Pfalz** (`docs/fachadas.js`), vistos do Reno com a câmera sobre a água: o muro vem em dezenas de
+  facetas, e cada uma contava as fiadas e o parapeito de 1,2 m a partir do próprio pé e topo: blocos em zigue-zague e faixas
+  de arenito no meio do barranco. Agora os muros contam as fiadas da cota 0, a semente é a do sólido e o arenito só vai nas
+  facetas que chegam ao topo do muro (o plano de cima mais alto do sólido). O zigue-zague grande do barranco abaixo dos
+  muros vinha do chão (`docs/chao.js`, encosta íngreme pintada de muro de arrimo): as fiadas usavam a tangente de cada
+  triângulo do relevo; agora usam x ou z, o eixo mais de frente (vale para toda encosta íngreme, também no cantão; onde a
+  encosta vira de eixo, a 45°, fica uma junta vertical).
+- **SBB** (`docs/locais.js`, `sbbFachada`): pintura em canvas sobre a frente do sólido 243057824 (foto «Basel SBB
+  Exterior.jpg»): bloco central de calcário em fiadas, térreo com janelas de caixilho vinho sob a marquise, no andar de
+  cima o ritmo reta–arco–reta–arco–reta–arco–reta com aduelas e fecho, cordão, cornija e balaustrada; nas torres cunhais
+  almofadados, o portal em arco com vidro em grade e a placa vermelha SBB CFF FFS, almofada em volta do relógio. O EGID entrou
+  em `EGID_MARCO` (sem vitrine nem toldo) e os relógios foram 15 cm para a frente (a frente das torres fica a 1,09–1,19 m da
+  do bloco).
+- **Fachadas do Reno** (tarefa 22, item 4; `script/leitura_reno_fotos.json`, aplicado por `script/fachadas_reno.py aplica`):
+  da foto frontal «Alte Universität, Blaues und Weisses Haus n Basel (2023).jpg», o Blaues Haus (azul-acinzentado, 18 eixos,
+  sem venezianas), o Weisses Haus (branco, 10 eixos, venezianas azul-acinzentadas) e a Alte Universität (creme, 17 eixos,
+  telhado de cobre verde); de «Basel Unterer Rheinweg (217731878).jpg», a Untere Rheingasse 15 (tijolo, 2 eixos, mansarda de
+  cobre), vizinha do Unterer Rheinweg 14. Fachada lida de foto sem `ven` agora sai sem venezianas (antes ganhava as
+  sorteadas das casas antigas); vale também para as outras lidas sem `ven` (Münsterplatz 2 e 8, Haus zum Gold, Oberer
+  Rheinweg 87), cujas notas de leitura não citam venezianas.
+
+### Ainda aberto depois da segunda rodada
+
+- Térreo da Messe: a vitrine de baixo da pele ainda sai com baias e letreiros genéricos; na realidade é vidro contínuo e
+  mais alto.
+- Na base do cais da Schifflände e no barranco do Rheinsprung aparecem dentes cinza na linha d'água (relevo ou pedras,
+  não é do muro novo).
+- A fileira do Oberer Rheinweg casa a casa: as fotos do Münster mostram a fileira inteira sem endereço; a vista com
+  rótulos (projetar o centro de cada prédio do `data/22-fachadas-reno/predios.json` na câmera da torre) bate com
+  «Basel Blick vom Münster 4.JPG», mas não deu tempo de ler casa a casa.
 
 ## Como conferir
 
