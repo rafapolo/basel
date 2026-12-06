@@ -173,7 +173,9 @@ const AGUA = await criaAgua({ THREE, cena, renderer, camera, meta, altura, ruas,
 {
   const larg = (R.nx - 1) * R.passo, prof = (R.ny - 1) * R.passo;
   // relevo fino e ruas como áreas: docs/chao.js (tarefa 15); o relevo de 5 m (relevo.bin) fica só como reserva
+  performance.mark('chao'); // tempo de montagem do relevo fino (script/perfil.mjs)
   CH = await criarChao(THREE, { meta, ruas, orto, nivelReno: NIVEL_RENO, ajuste: AGUA.relevo, binTerreno, fora: FRONTEIRA?.fora }); // ajuste: leito e margem do Reno (agua.js)
+  performance.measure('chao', 'chao');
   binTerreno = null; // o arquivo baixado (8 MB) não fica preso na memória
   cena.add(CH.malha);
 }
