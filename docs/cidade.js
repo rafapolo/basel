@@ -19,6 +19,7 @@ import { criarBarras } from './barras.js';
 import { criarLocais } from './locais.js';
 import { criarFronteira } from './fronteira.js';
 import { decodifica, baixaBin } from './compacta.js';
+import { vestirQuadrado } from './ruas_cantao.js'; // ruas desenhadas no cantão (script/ruas_cantao.py)
 import { atualizarNuvens, TEMPO } from './nuvens.js';
 import { injetarNeve, atualizarNeve, NEVE } from './neve.js';
 import { criarRoche } from './roche.js';
@@ -661,6 +662,7 @@ async function carregarQuadrado(qd, I) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals(); g.computeBoundingSphere();
   if (tex) { tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; }
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial(tex ? { map: tex } : { color: 0x6e7350 })); m.name = 'cantão (relevo fino)'; m.receiveShadow = true; m.matrixAutoUpdate = false;
+  await vestirQuadrado(m, qd, pos, idx).catch((e) => console.warn('ruas do quadrado', qd.k, e)); // asfalto, calçada, meio-fio e trilhos
   cena.add(m); quadrados.set(qd.k, m);
   const cg = chaoGrosso.get(qd.k); if (cg) cg.visible = false;
   renderer.shadowMap.needsUpdate = true;
@@ -669,7 +671,7 @@ function quadradosSobDemanda(agora) {
   if (!INDICE_TERRENO || carregandoQ || agora - tQ < 900) return;
   tQ = agora;
   const p = camera.position, dist = (q) => Math.hypot(q.x0 + 500 - p.x, q.z0 + 500 - p.z) - 707;
-  for (const [k, m] of quadrados) { const q = INDICE_TERRENO.quadrados.find((x) => x.k === k); if (dist(q) > 2600) { cena.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); quadrados.delete(k); const cg = chaoGrosso.get(k); if (cg) cg.visible = true; } }
+  for (const [k, m] of quadrados) { const q = INDICE_TERRENO.quadrados.find((x) => x.k === k); if (dist(q) > 2600) { cena.remove(m); m.userData.soltar?.(); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); quadrados.delete(k); const cg = chaoGrosso.get(k); if (cg) cg.visible = true; } }
   let melhor = null, dm = 1600;
   for (const q of INDICE_TERRENO.quadrados) { if (quadrados.has(q.k) || quadFalhos.has(q.k)) continue; const d = dist(q); if (d < dm) { dm = d; melhor = q; } }
   if (melhor) { carregandoQ = melhor.k; carregarQuadrado(melhor, INDICE_TERRENO).catch((e) => { console.warn('quadrado', melhor.k, e); quadFalhos.add(melhor.k); }).finally(() => { carregandoQ = null; }); }

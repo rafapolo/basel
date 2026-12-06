@@ -18,6 +18,8 @@ CONSULTAS = {
     "data/16-arvores/osm_verde.json": (RAIZ / "data/16-arvores/q.txt").read_text().replace("(47.550,7.578,47.567,7.600)", B2),
     # cantão inteiro em caixa (2026-12-05): plantas de todos os prédios de Basel-Stadt (Basel, Riehen, Bettingen)
     "data/24-cantao/osm_predios.json": '[out:json][timeout:300];area["ISO3166-2"="CH-BS"]->.a;way["building"](area.a);out tags geom;',
+    # ruas e trilhos de bonde do cantão inteiro (2026-12-06), para script/ruas_cantao.py desenhar fora do recorte
+    "data/24-cantao/osm_ruas.json": '[out:json][timeout:300];area["ISO3166-2"="CH-BS"]->.a;(way["highway"](area.a);way["railway"="tram"](area.a););out tags geom;',
     # mobiliário que o Street View mostrou faltando (2026-12-05): colunas de cartaz, frades, caixas de correio, relógios, abrigos
     "data/17-detalhes/osm_mobiliario.json": f'[out:json][timeout:180];(node["advertising"]{B2};node["barrier"="bollard"]{B2};node["amenity"~"^(post_box|clock|telephone)$"]{B2};node["public_transport"="platform"]["shelter"="yes"]{B2};node["railway"="tram_stop"]{B2};node["highway"="bus_stop"]{B2};);out;',
     "data/17-detalhes/osm_overpass.kumi.systems.json": (RAIZ / "data/17-detalhes/q.txt").read_text().replace("(47.5515,7.5800,47.5650,7.5990)", B2),
