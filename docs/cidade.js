@@ -30,6 +30,9 @@ import { criarEntorno } from './entorno.js';
 import { mascaraRios } from './rios.js';
 import { ordenarPorBloco, permutar, malhasPorBloco, soltarAposSubir, atualizarLOD } from './blocos.js';
 
+// texturas do three (TextureLoader, KTX2) também acendem o anel de carregando da marca
+THREE.DefaultLoadingManager.onStart = () => window.ocupado?.flag('three', true);
+THREE.DefaultLoadingManager.onLoad = () => window.ocupado?.flag('three', false);
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 

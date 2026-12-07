@@ -42,6 +42,13 @@
   #marca .stab { height: 40px; width: auto; flex: none; fill: currentColor; }
   #marca h1 { margin: 0; font: 400 30px/1 'IM Fell English', Georgia, serif; letter-spacing: .01em; }
   #marca p { margin: 3px 0 0; font-size: 12px; color: var(--suave); }
+  /* anel de carregando, à direita dentro da marca (script logo depois do cabeçalho) */
+  #marca .girando { display: none; flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(29,24,18,.16); border-top-color: var(--rubro); animation: girar .8s linear infinite; }
+  #marca.ocupado .girando { display: block; }
+  @keyframes girar { to { transform: rotate(1turn); } }
+  @keyframes pulsar { from { opacity: .25; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #marca .girando { animation: pulsar 1.2s ease-in-out infinite alternate; } }
+  body.noite #marca .girando { border-color: rgba(232,225,208,.2); border-top-color: var(--ouro); }
   #topo .acoes { margin-left: auto; display: flex; gap: 8px; pointer-events: auto; }
   .btn { border: 1px solid var(--linha); background: rgba(239,230,210,.9); border-radius: 999px; padding: 7px 14px; cursor: pointer; font-weight: 600; font-size: 13px; }
   .btn:hover { background: var(--papel2); }
@@ -248,6 +255,13 @@
     <div id="linguas" role="group" aria-label="Language / Sprache"><button type="button" data-lang="en">EN</button><button type="button" data-lang="de">DE</button></div>
   </div>
 </header>
+<script>/* carregando: um anel gira no #marca enquanto algo baixa (fetch, corpo da resposta, workers de carga.js, texturas do three) */
+{const m=document.getElementById('marca'),g=document.createElement('span');g.className='girando';g.setAttribute('role','status');g.setAttribute('aria-label','Loading…');g.dataset.i18nAria='carregando-algo';m.append(g);
+let n=0,t=0;const fl=new Set(),up=()=>{clearTimeout(t);if(n>0||fl.size)m.classList.add('ocupado');else t=setTimeout(()=>m.classList.remove('ocupado'),350)};
+const seg=(p)=>{n++;up();const f=()=>{n--;up()};Promise.resolve(p).then(f,f);return p};
+window.ocupado={seg,flag:(k,on)=>{on?fl.add(k):fl.delete(k);up()}};
+const F=window.fetch;window.fetch=function(...a){return seg(F.apply(this,a))};
+const R=Response.prototype;for(const k of['arrayBuffer','json','text','blob'])if(R[k]){const o=R[k];R[k]=function(){return seg(o.call(this))}}}</script>
 
 <aside id="painel" aria-label="Basel agora" data-i18n-aria="aria-painel">
   <div id="agora"><span id="relogio">--:--</span><small id="estacao"></small></div>

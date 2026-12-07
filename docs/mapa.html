@@ -27,7 +27,14 @@
   button { font: inherit; color: inherit; }
 
   #topo { position: fixed; top: 14px; left: 16px; right: 16px; display: flex; align-items: flex-start; gap: 12px; pointer-events: none; z-index: 10; }
-  #marca { pointer-events: auto; padding: 2px 0; }
+  #marca { pointer-events: auto; padding: 2px 0; display: grid; grid-template-columns: auto auto; column-gap: 12px; align-items: center; justify-content: start; }
+  #marca h1 { grid-column: 1; } #marca p { grid-column: 1; } #marca .girando { grid-column: 2; grid-row: 1; }
+  /* anel de carregando, à direita dentro da marca (script logo depois do cabeçalho) */
+  #marca .girando { display: none; flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(29,24,18,.16); border-top-color: var(--rubro); animation: girar .8s linear infinite; }
+  #marca.ocupado .girando { display: block; }
+  @keyframes girar { to { transform: rotate(1turn); } }
+  @keyframes pulsar { from { opacity: .25; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #marca .girando { animation: pulsar 1.2s ease-in-out infinite alternate; } }
   #marca h1 { margin: 0; font: 400 34px/1.05 'IM Fell English', Georgia, serif; letter-spacing: .01em; }
   #marca h1 em { font-style: italic; color: var(--rubro); }
   #marca p { margin: 4px 0 0; font-size: 12px; color: var(--suave); }
@@ -39,7 +46,7 @@
   #linguas button { border: 0; background: none; padding: 7px 10px; font: 600 12px Inter, sans-serif; cursor: pointer; color: var(--suave); }
   #linguas button[aria-pressed="true"] { background: var(--tinta); color: var(--papel); }
 
-  #painel { position: fixed; right: 16px; top: 64px; width: 292px; max-height: calc(100vh - 100px); overflow: auto; z-index: 10; background: rgba(251,250,247,.94); border: 1px solid var(--linha); border-radius: 8px; padding: 12px 14px 12px; backdrop-filter: blur(4px); scrollbar-width: thin; }
+  #painel { position: fixed; right: 16px; top: 64px; width: 292px; max-height: calc(100vh - 64px - 112px); overflow: auto; z-index: 10; background: rgba(251,250,247,.94); border: 1px solid var(--linha); border-radius: 8px; padding: 12px 14px 12px; backdrop-filter: blur(4px); scrollbar-width: thin; }
   #painel h2 { margin: 0 0 8px; font: 600 11px Inter, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--suave); }
   .seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--linha); border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
   .seg button { border: 0; background: none; padding: 7px 4px; font: 600 13px Inter, sans-serif; cursor: pointer; color: var(--suave); }
@@ -74,10 +81,11 @@
   #ficha a { color: var(--rubro); }
   #ficha .x { position: absolute; top: 6px; right: 8px; border: 0; background: none; font-size: 18px; cursor: pointer; color: var(--suave); }
 
-  #creditos { position: fixed; left: 12px; bottom: 10px; max-width: calc(100vw - 340px); z-index: 9; font-size: 11px; color: var(--suave); background: rgba(241,239,234,.85); padding: 2px 6px; border-radius: 4px; }
+  #p-alterna { display: none; }
+  #creditos { position: fixed; left: 12px; bottom: 10px; max-width: calc(100vw - 24px); z-index: 9; font-size: 11px; color: var(--suave); background: rgba(241,239,234,.85); padding: 2px 6px; border-radius: 4px; }
   #creditos a { color: inherit; }
   /* linha do tempo: os prédios aparecem no ano em que foram feitos; tocar ou arrastar */
-  #tempo { position: fixed; left: 16px; right: 324px; bottom: 34px; z-index: 10; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; background: rgba(251,250,247,.94); border: 1px solid var(--linha); border-radius: 8px; padding: 8px 14px 8px 8px; backdrop-filter: blur(6px); }
+  #tempo { position: fixed; left: 50%; transform: translateX(-50%); width: min(820px, calc(100vw - 32px)); bottom: 34px; z-index: 10; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; background: rgba(251,250,247,.94); border: 1px solid var(--linha); border-radius: 8px; padding: 8px 14px 8px 8px; backdrop-filter: blur(6px); }
   #t-play { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--tinta); color: var(--papel); cursor: pointer; font-size: 14px; display: grid; place-items: center; }
   #t-play:focus-visible { outline: 2px solid var(--ouro); outline-offset: 2px; }
   .trilho { position: relative; height: 38px; }
@@ -101,6 +109,7 @@
   body.escuro { --fundo: #16171b; --papel: #23252b; --papel2: #2d3037; --tinta: #ece6da; --suave: #a39b8e; --linha: rgba(236,230,218,.16); }
   body.escuro .btn, body.escuro #linguas, body.escuro #tema, body.escuro #painel, body.escuro #tempo { background: rgba(35,37,43,.92); }
   body.escuro #creditos { background: rgba(22,23,27,.85); }
+  body.escuro #marca .girando { border-color: rgba(236,230,218,.2); border-top-color: var(--ouro); }
   body.escuro #linguas button[aria-pressed="true"], body.escuro .seg button[aria-pressed="true"], body.escuro .chave:has(input:checked), body.escuro #t-play { background: var(--tinta); color: #16171b; }
   body.escuro .chave:has(input:checked) { border-color: var(--tinta); }
   body.escuro #t-marcos b { background: rgba(236,230,218,.45); }
@@ -114,19 +123,51 @@
   #carregando .barra { width: min(280px, 70vw); height: 4px; border-radius: 2px; background: rgba(40,30,20,.12); overflow: hidden; }
   #carregando .barra i { display: block; height: 100%; background: var(--rubro); transform: scaleX(0); transform-origin: left; transition: transform .35s ease-out; }
 
+  /* telefone em pé: linha do tempo no alto, legenda embaixo recolhida (só o seletor e a régua; «Legenda» abre a lista),
+     alvos de toque de 40 a 44 px */
   @media (max-width: 640px) {
+    #topo { top: 10px; left: 12px; right: 12px; }
     #marca h1 { font-size: 24px; } #marca p { display: none; }
     #topo .acoes { gap: 5px; }
-    #voltar { height: 36px; } #linguas button { padding: 0 9px; height: 34px; }
-    /* no telefone a legenda desce para baixo e encolhe; a régua e o seletor ficam, a lista rola */
-    #painel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; max-height: 42vh; padding: 10px 12px; }
+    #voltar { height: 40px; padding: 0 12px; } #tema { width: 40px; height: 40px; } #linguas button { padding: 0 9px; height: 38px; }
+    #painel { top: auto; bottom: max(10px, env(safe-area-inset-bottom)); left: 10px; right: 10px; width: auto; max-height: 62vh; padding: 10px;
+      display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: start; }
     #painel h2, .nota { display: none; }
-    #classes { columns: 2; column-gap: 10px; } .classe { margin: 0; padding: 3px 4px; font-size: 12px; } .classe small { display: none; }
+    .seg { margin-bottom: 8px; } .seg button { min-height: 40px; }
+    #p-alterna { display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 12px; border: 1px solid var(--linha); border-radius: 8px; background: none; font: 600 13px Inter, sans-serif; cursor: pointer; color: var(--tinta); }
+    #p-alterna::after { content: "▴"; font-size: 12px; opacity: .6; transition: transform .2s; }
+    #p-alterna[aria-expanded="true"]::after { transform: rotate(180deg); }
+    #regua, #classes, .chaves { grid-column: 1 / -1; }
+    #regua { margin-bottom: 0; }
+    #painel:not(.aberto) #classes, #painel:not(.aberto) .chaves { display: none; }
+    #painel.aberto #regua { margin-bottom: 8px; }
+    #classes { columns: 2; column-gap: 10px; } .classe { margin: 0; padding: 6px 4px; min-height: 36px; font-size: 12px; } .classe small { display: none; }
+    .chave { min-height: 40px; }
     #creditos { display: none; }
-    #ficha { bottom: auto; top: 70px; }
-    #tempo { left: 12px; right: 12px; bottom: auto; top: 62px; padding: 6px 10px 6px 6px; gap: 8px; } #t-txt { font-size: 22px; } .t-lado { min-width: 52px; } #t-marcos b span { display: none; }
-    #ficha { top: 132px; }
+    #tempo { left: 10px; right: 10px; width: auto; transform: none; bottom: auto; top: 58px; padding: 6px 10px 4px 6px; gap: 0 8px;
+      grid-template-columns: auto 1fr auto; }
+    #t-play { width: 44px; height: 44px; grid-row: 1 / span 2; }
+    .trilho { grid-column: 2; grid-row: 1; margin-right: 10px; }
+    .t-lado { display: contents; }
+    #t-txt { grid-column: 3; grid-row: 1; font-size: 22px; text-align: right; }
+    #t-n { grid-column: 2 / 4; grid-row: 2; text-align: right; font-size: 10px; line-height: 1.2; }
+    #t-marcos b span { display: none; }
+    #ficha { bottom: auto; top: 134px; max-height: calc(100vh - 134px - 140px); overflow: auto; }
   }
+  /* telefone deitado (pouca altura): legenda estreita à direita, linha do tempo embaixo à esquerda dela */
+  @media (min-width: 641px) and (max-height: 520px) {
+    #topo { top: 8px; }
+    #marca h1 { font-size: 24px; } #marca p { display: none; }
+    #painel { top: 54px; right: 10px; width: 250px; max-height: calc(100vh - 64px); padding: 8px 10px; }
+    #painel h2, .nota { display: none; }
+    .classe { padding: 3px 4px; } .classe small { display: none; }
+    #creditos { display: none; }
+    #tempo { left: 10px; right: 272px; width: auto; transform: none; bottom: max(8px, env(safe-area-inset-bottom)); padding: 6px 10px 6px 6px; }
+    #t-txt { font-size: 22px; } .t-lado { min-width: 0; } #t-marcos b span { display: none; }
+    #ficha { bottom: 80px; max-height: calc(100vh - 140px); overflow: auto; }
+  }
+  /* os marcos com nome se atropelam numa linha curta */
+  @media (max-width: 1000px) { #t-marcos b span { display: none; } }
 </style>
 </head>
 <body>
@@ -141,6 +182,13 @@
     <div id="linguas" role="group" aria-label="Language / Sprache"><button type="button" data-lang="en">EN</button><button type="button" data-lang="de">DE</button></div>
   </div>
 </header>
+<script>/* carregando: um anel gira no #marca enquanto algo baixa (fetch, corpo da resposta, workers de carga.js, texturas do three) */
+{const m=document.getElementById('marca'),g=document.createElement('span');g.className='girando';g.setAttribute('role','status');g.setAttribute('aria-label','Loading…');g.dataset.i18nAria='carregando-algo';m.append(g);
+let n=0,t=0;const fl=new Set(),up=()=>{clearTimeout(t);if(n>0||fl.size)m.classList.add('ocupado');else t=setTimeout(()=>m.classList.remove('ocupado'),350)};
+const seg=(p)=>{n++;up();const f=()=>{n--;up()};Promise.resolve(p).then(f,f);return p};
+window.ocupado={seg,flag:(k,on)=>{on?fl.add(k):fl.delete(k);up()}};
+const F=window.fetch;window.fetch=function(...a){return seg(F.apply(this,a))};
+const R=Response.prototype;for(const k of['arrayBuffer','json','text','blob'])if(R[k]){const o=R[k];R[k]=function(){return seg(o.call(this))}}}</script>
 
 <aside id="painel" aria-label="Model legend" data-i18n-aria="m-aria-painel">
   <h2 data-i18n="m-cor">Colour by</h2>
@@ -149,6 +197,7 @@
     <button type="button" data-attr="andares" data-i18n="m-andares">floors</button>
     <button type="button" data-attr="uso" data-i18n="m-uso">use</button>
   </div>
+  <button id="p-alterna" type="button" aria-expanded="false" aria-controls="classes"><span data-i18n="m-legenda">Legend</span></button>
   <div id="regua" aria-hidden="true"></div>
   <ul id="classes"></ul>
   <div class="chaves">
@@ -157,6 +206,7 @@
   </div>
   <p class="nota" data-i18n="m-dica">Click a class to isolate it; click a building for its record. Drag to move, right-drag to rotate.</p>
 </aside>
+<script>{const p=document.getElementById('painel'),b=document.getElementById('p-alterna');b.addEventListener('click',()=>{const a=p.classList.toggle('aberto');b.setAttribute('aria-expanded',String(a))})}</script>
 
 <section id="tempo" aria-label="Timeline" data-i18n-aria="m-tempo">
   <button id="t-play" type="button" aria-label="Play" data-i18n-aria="m-tocar">▶</button>

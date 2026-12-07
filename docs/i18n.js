@@ -59,6 +59,8 @@
     'm-descr': ['Todos os prédios de Basel numa maquete 3D, coloridos pelo ano de construção, pelo número de andares ou pelo uso no registro federal (GWR).',
       'Every building in Basel in a 3D scale model, coloured by the year it was built, its number of floors or its use in the federal register (GWR).',
       'Jedes Haus in Basel als 3D-Modell, eingefärbt nach Baujahr, Geschosszahl oder Nutzung im eidgenössischen Register (GWR).'],
+    'carregando-algo': ['Carregando…', 'Loading…', 'Lädt…'],
+    'm-legenda': ['Legenda', 'Legend', 'Legende'],
     'm-carregando': ['Montando a maquete…', 'Building the model…', 'Das Modell wird gebaut…'],
     'm-sub': ['Cada prédio da cidade, pela cor', 'Every building in town, by colour', 'Jedes Haus der Stadt, nach Farbe'],
     'm-voltar': ['Cidade', 'City', 'Stadt'],

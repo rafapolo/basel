@@ -54,12 +54,13 @@ export function tarefa(tipo, dados, { progresso = null } = {}) {
   if (!pool.length) return rodarLocal(tipo, dados, progresso);
   const w = pool.reduce((a, b) => (b.fila < a.fila ? b : a)); // o menos ocupado
   const id = ++nId;
-  return new Promise((ok, no) => {
+  const pr = new Promise((ok, no) => {
     const p = { ok, no, progresso, w, tipo, dados };
     p.relogio = setTimeout(() => { if (pendentes.get(id) !== p) return; pendentes.delete(id); w.fila--; no(new Error(`carga: sem resposta em ${LIMITE / 1000} s: ${dados.url}`)); }, LIMITE);
     pendentes.set(id, p); w.fila++;
     w.postMessage({ id, tipo, dados: { ...dados, progresso: !!progresso } });
   });
+  return globalThis.ocupado ? globalThis.ocupado.seg(pr) : pr; // o anel de carregando da marca (index.html, mapa.html)
 }
 
 // quem falhou e quando pode tentar de novo (os conjuntos de falhos antigos nunca tentavam: um tropeço da rede deixava um

@@ -12,6 +12,9 @@ import { decodifica, baixaBin } from './compacta.js';
 import { ordenarPorBloco, permutar, malhasPorBloco } from './blocos.js';
 import { criarChao } from './chao.js';
 
+// texturas do three (TextureLoader, KTX2) também acendem o anel de carregando da marca
+THREE.DefaultLoadingManager.onStart = () => window.ocupado?.flag('three', true);
+THREE.DefaultLoadingManager.onLoad = () => window.ocupado?.flag('three', false);
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 const CANTAO = q.get('cantao') !== '0'; // ?cantao=0: só o recorte detalhado
@@ -512,6 +515,8 @@ function camDoLink() {
 // vista inicial: o cantão inteiro de sul, a cidade velha na frente, Kleinbasel e Riehen atrás, Bettingen no morro à direita
 // (com ?cantao=0, só o recorte: a cidade velha, o Reno e Kleinbasel, a Messe e o porto ao fundo)
 const VISTA0 = CANTAO ? { alvo: [3700, 0, -300], dist: 14500, rumo: -8, incl: 42 } : { alvo: [200, 0, 60], dist: 4700, rumo: -12, incl: 50 }; // um pouco a leste: a legenda fica à direita
+// tela em pé (telefone): a largura é o limite; afasta até o cantão caber de lado a lado e centra, sem a folga da legenda
+if (CANTAO && innerWidth < innerHeight) { const asp = innerWidth / innerHeight; VISTA0.alvo[0] = 2000; VISTA0.dist *= Math.min(3, 1.45 / asp); }
 VISTA0.alvo[1] = altura(VISTA0.alvo[0], VISTA0.alvo[2]);
 porCamera(camDoLink() || VISTA0);
 if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
