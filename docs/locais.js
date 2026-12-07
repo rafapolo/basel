@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { criarTinguely } from './tinguely.js';
 import { criarTheaterbrunnen } from './theaterbrunnen.js';
+import { criarEscadarias } from './escadarias.js';
 
 // Refeito com fotos do Commons (2026-11-22: «Basel - Markthalle.jpg», «Markthalle Basel.jpg», «Markthalle (50765362043).jpg»;
 // «Bahnhof Basel SBB (2026-08-01).jpg», «Basel SBB, Bahnhof.jpg»):
@@ -260,6 +261,7 @@ export function criarLocais({ cena, altura, ceu, leve = false }) {
   markthalle(g, leve); sbb(g, leve, ceu);
   criarTinguely(g, leve); // fonte do Museum Tinguely, com a escultura que joga água (tinguely.js)
   criarTheaterbrunnen(g, { altura, leve }); // Tinguely-Brunnen da Theaterplatz, as dez máquinas que jogam água (theaterbrunnen.js)
+  criarEscadarias(g, { leve }); // os três lances de degraus diante do Theater Basel (escadarias.js)
   // bicicletas estacionadas: rodas, quadro e guidão, em fileiras com tons e ângulos variados
   const roda = (z) => new THREE.TorusGeometry(0.33, 0.025, 4, 12).rotateY(Math.PI / 2).translate(0, 0.35, z);
   const parte = (w, h, d, x, y, z, rx = 0) => new THREE.BoxGeometry(w, h, d).rotateX(rx).translate(x, y, z);

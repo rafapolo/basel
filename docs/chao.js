@@ -6,6 +6,7 @@
 // criarChao(THREE, { meta, ruas, orto, nivelReno }) -> { malha, altura, grupo, ruas(on) }
 import { decodifica, baixaBin } from './compacta.js';
 import { ordenarPorBloco, permutar, malhasPorBloco, fatiarInstancias } from './blocos.js';
+import { rebaixarEscadas } from './escadarias.js';
 
 // cota da ponta de uma ponte do OSM: a ponta costuma cair na beira do cais, onde o relevo já despenca para o rio
 // (a calçada de montante da Mittlere Brücke começava a 2,2 m, rente à água). Vale o maior entre a ponta e o chão
@@ -32,6 +33,7 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
     c.toArray(cores, k * 3);
   }
   if (ajuste) ajuste({ count: nv, getX: (k) => pos[k * 3], getY: (k) => pos[k * 3 + 1], getZ: (k) => pos[k * 3 + 2], setX: (k, v) => { pos[k * 3] = v; }, setY: (k, v) => { pos[k * 3 + 1] = v; }, setZ: (k, v) => { pos[k * 3 + 2] = v; } }, cores); // ganchos do Reno (agua.js)
+  rebaixarEscadas(pos); // os degraus do Theater Basel (escadarias.js) ficam sobre o relevo, não atravessados por ele
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.BufferAttribute(cores, 3));

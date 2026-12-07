@@ -19,5 +19,7 @@ export const CAMERAS = {
   solitude: { titulo: 'Reno, borda leste do recorte', alvo: [1640, 0, -60], dist: 420, az: 200, polar: 58 },
   // Tinguely-Brunnen (Fasnachtsbrunnen) na Theaterplatz, diante do Theater Basel
   tinguely: { titulo: 'Tinguely-Brunnen, Theaterplatz', alvo: [91, null, 519], dist: 45, az: 160, polar: 62 },
+  // as três escadarias do Theater Basel (escadarias.js), da Theaterplatz ao terraço do foyer
+  teatro: { titulo: 'Theater Basel, escadarias da Theaterplatz', alvo: [75, null, 555], dist: 70, az: 170, polar: 55 },
 };
 export const ORDEM = Object.keys(CAMERAS);
