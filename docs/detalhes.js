@@ -8,6 +8,7 @@ import { desenharStab } from './baselstab.js';
 // criarDetalhes({ THREE, cena, renderer, camera, U, altura, ceu, P, nivelAgua, leve, base }) -> { grupo, estat, ... }
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fatiarInstancias } from './blocos.js';
+import { CENTRO_BRUNNEN } from './theaterbrunnen.js';
 
 export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, nivelAgua, cotaPonte = () => null, leve = false, base = 'data/' }) {
   const D = await fetch(base + 'detalhes.json').then((r) => r.json());
@@ -178,7 +179,9 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
   }
 
   // ---------- fontanários: bacia de pedra, coluna, água com ondas e jatos ----------
-  const fontes = D.fontes;
+  // sem o fontanário genérico no meio do Tinguely-Brunnen (o amenity=fountain da bacia no OSM): a fonte de verdade é de
+  // theaterbrunnen.js; script/detalhes.py já não o gera
+  const fontes = D.fontes.filter(([x, z]) => Math.hypot(x - CENTRO_BRUNNEN[0], z - CENTRO_BRUNNEN[1]) > 12);
   {
     const PEDRA = 0xb3ab9b, ESCURA = 0x8a8374;
     const perfil = [[0.001, 0], [1.4, 0], [1.4, 0.55], [1.5, 0.64], [1.5, 0.74], [1.32, 0.74], [1.32, 0.52], [0.001, 0.52]].map(([r, y]) => new THREE.Vector2(r, y));

@@ -201,6 +201,9 @@ for b in brun:
 for r in nos.filter(pl.col("amenity").eq("fountain") | pl.col("man_made").eq("drinking_fountain")).iter_rows(named=True):
     if not em_predio(r["x"], r["z"]):
         fontes.append((r["x"], r["z"], 1 if r["man_made"] == "drinking_fountain" and r["amenity"] != "fountain" else 0))
+# o Tinguely-Brunnen da Theaterplatz (OSM way 84594477, amenity=fountain) tem modelo próprio (docs/theaterbrunnen.js):
+# sem fontanário genérico no meio da bacia
+fontes = [f for f in fontes if math.hypot(f[0] - 91.3, f[1] - 519.6) > 12]
 fontes = sem_duplicatas(fontes, 4.0)
 fontes = [[x, z, t, ang(*tangente_rua(x, z)[:2][::-1])] for x, z, t in fontes]
 print("fontanários:", len(fontes))
