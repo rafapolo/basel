@@ -11,6 +11,35 @@ import { rebaixarEscadas } from './escadarias.js';
 // cota da ponta de uma ponte do OSM: a ponta costuma cair na beira do cais, onde o relevo já despenca para o rio
 // (a calçada de montante da Mittlere Brücke começava a 2,2 m, rente à água). Vale o maior entre a ponta e o chão
 // 2 m para fora, na direção do caminho. (x, z) = ponta; (xi, zi) = o ponto vizinho, para dentro da ponte.
+// pontes divididas em vários ways do OSM (a Johanniterbrücke: 53 m na margem de Grossbasel e o resto até Kleinbasel)
+// viram uma linha só, de cabeceira a cabeceira: a cota de cada ponta sai do relevo (cotaPonta), e a emenda no meio do rio
+// lia o leito e afundava o tabuleiro na água, a ponte parecia quebrada (2026-12-07). Junta linhas de ponte do mesmo tipo e
+// nome que se tocam pela ponta (< 0,5 m), em qualquer sentido. Muda `linhas` no lugar.
+export function juntarPontes(linhas) {
+  const perto = (c, i, d, j) => Math.hypot(c[i] - d[j], c[i + 1] - d[j + 1]) < 0.5;
+  const inverte = (c) => { const r = []; for (let i = c.length - 2; i >= 0; i -= 2) r.push(c[i], c[i + 1]); return r; };
+  const pontes = linhas.filter((l) => l.ponte && l.c.length >= 4), fora = new Set();
+  let mudou = true;
+  while (mudou) {
+    mudou = false;
+    for (const l of pontes) {
+      if (fora.has(l)) continue;
+      for (const m of pontes) {
+        if (m === l || fora.has(m) || m.t !== l.t || (m.n || '') !== (l.n || '')) continue;
+        const a = l.c, b = m.c, fa = a.length - 2, fb = b.length - 2;
+        if (perto(a, fa, b, 0)) l.c = a.concat(b.slice(2));
+        else if (perto(a, fa, b, fb)) l.c = a.concat(inverte(b).slice(2));
+        else if (perto(a, 0, b, fb)) l.c = b.concat(a.slice(2));
+        else if (perto(a, 0, b, 0)) l.c = inverte(b).concat(a.slice(2));
+        else continue;
+        fora.add(m); mudou = true;
+      }
+    }
+  }
+  if (fora.size) for (let i = linhas.length - 1; i >= 0; i--) if (fora.has(linhas[i])) linhas.splice(i, 1);
+  return fora.size;
+}
+
 export function cotaPonta(altura, x, z, xi, zi) {
   const dx = x - xi, dz = z - zi, L = Math.hypot(dx, dz) || 1;
   return Math.max(altura(x, z), altura(x + (dx / L) * 2, z + (dz / L) * 2));

@@ -243,7 +243,17 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     const pg = pil.filter((c) => !c.marco);
     const im = new THREE.InstancedMesh(geo, pedra, pg.length);
     const m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3();
-    pg.forEach((c, i) => {
+    // a ponte de cada pilar (reno.json) pode ser só um trecho de uma ponte dividida no OSM: com as linhas já juntadas
+    // (juntarPontes, chao.js), as pontas passam a ser as cabeceiras da ponte inteira, como a pista
+    const inteira = (c) => {
+      const tem = (v, p) => { for (let i = 0; i < v.length; i += 2) if (Math.hypot(v[i] - p[0], v[i + 1] - p[1]) < 0.5) return true; return false; };
+      const l = ruas.linhas.find((l) => l.ponte && l.c.length > 4 && tem(l.c, c.a) && tem(l.c, c.b));
+      if (!l) return c;
+      const a = [l.c[0], l.c[1]], b = [l.c.at(-2), l.c.at(-1)], ux = b[0] - a[0], uz = b[1] - a[1];
+      return { ...c, a, b, f: ((c.x - a[0]) * ux + (c.z - a[1]) * uz) / (ux * ux + uz * uz) };
+    };
+    pg.forEach((c0, i) => {
+      const c = inteira(c0);
       // pontas como as faixas da ponte (cotaPonta), para o topo ficar sob a pista
       const ux = c.b[0] - c.a[0], uz = c.b[1] - c.a[1];
       const hA = cotaPonta(altura, c.a[0], c.a[1], c.a[0] + ux * 0.01, c.a[1] + uz * 0.01), hB = cotaPonta(altura, c.b[0], c.b[1], c.b[0] - ux * 0.01, c.b[1] - uz * 0.01);

@@ -10,7 +10,7 @@ import { criarFachadas } from './fachadas.js';
 import { criarMarcos, MITTLERE } from './marcos.js';
 import { criaAgua } from './agua.js';
 import { criarArvores } from './arvores.js';
-import { criarChao, cotaPonta } from './chao.js';
+import { criarChao, cotaPonta, juntarPontes } from './chao.js';
 import { criarDetalhes } from './detalhes.js';
 import { criarMuralha } from './muralha.js';
 import { criarFlores } from './flores.js';
@@ -81,6 +81,7 @@ let [meta, ruas, bin, rel, RETOQUES, FRONTEIRA] = await Promise.all([
   // fronteiras (script/fronteira.py): a nacional e a de Basel-Stadt, e os pedaços do terreno fora da Suíça (cortados)
   fetch('data/fronteira.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
 ]);
+juntarPontes(ruas.linhas); // pontes em vários ways do OSM viram uma linha de cabeceira a cabeceira (chao.js)
 const P = meta.predios;
 for (const p of P) { const r = p.egid && RETOQUES[p.egid]; if (r) { if (r.mat != null) p.mat = r.mat; else if (r.parede && p.mat === 1) p.mat = 0; if (r.parede) p.cor = r.parede; if (r.telhado) p.telha = r.telhado; for (const k of ['and', 'jan', 'ven', 'frente', 'lj', 'jw', 'jh']) if (r[k] != null) p[k] = r[k]; if (r.and != null) p.andFoto = 1; } } // and/jan/ven/frente/lj: fachadas lidas de foto (script/fachadas_reno.py); cor lida de foto sem `mat` é reboco: o arenito (mat 1, público antes de 1900) ignorava a cor e pintava o Reinacherhof de tijolo
 // recorte em coordenadas locais (predios.json): desde 2026-11-19 vai da Allschwilerplatz (oeste) à SBB (sul)
