@@ -15,5 +15,9 @@ export const CAMERAS = {
   marktplatz: { titulo: 'Marktplatz, nível da rua', alvo: [-102, null, 20], dist: 25, az: -66, polar: 86, rua: true },
   // nível da rua: embaixo do Rheinsprung (x≈−53, z≈−102), subindo em direção à Münsterplatz
   rheinsprung: { titulo: 'Rheinsprung, nível da rua', alvo: [-36.5, null, -83], dist: 25, az: -139, polar: 86, rua: true },
+  // Reno a leste, na borda do recorte (x = 1650) diante da Solitude: a água do recorte encontra a do entorno (2026-12-06)
+  solitude: { titulo: 'Reno, borda leste do recorte', alvo: [1640, 0, -60], dist: 420, az: 200, polar: 58 },
+  // Tinguely-Brunnen (Fasnachtsbrunnen) na Theaterplatz, diante do Theater Basel
+  tinguely: { titulo: 'Tinguely-Brunnen, Theaterplatz', alvo: [91, null, 519], dist: 45, az: 160, polar: 62 },
 };
 export const ORDEM = Object.keys(CAMERAS);

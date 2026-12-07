@@ -59,6 +59,13 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
       idx[k++] = idx[t]; idx[k++] = idx[t + 1]; idx[k++] = idx[t + 2];
     }
     if (k < idx.length) { idx = idx.slice(0, k); nt = k / 3; }
+    // a folga desce 0,8 m: na mesma cota do relevo fino do cantão as duas malhas brigavam pelo pixel (z-fighting) e, vista do
+    // alto, a borda virava uma faixa preta contínua em x = 1650, na terra e no Reno; a fresta continua coberta, logo
+    // abaixo (2026-12-06)
+    for (let v = 0; v < pos.length; v += 3) {
+      const x = pos[v], z = pos[v + 2];
+      if (x < REC.x0 - 0.5 || x > REC.x1 + 0.5 || z < REC.z0 - 0.5 || z > REC.z1 + 0.5) pos[v + 1] -= 0.8;
+    }
   }
   // triângulos por bloco de 300 m (blocos.js): cada bloco é descartado fora da vista e de cada cascata de sombra
   const { ordem, faixas } = ordenarPorBloco(nt, (t, s) => { const a = idx[t * 3] * 3, b = idx[t * 3 + 1] * 3, d = idx[t * 3 + 2] * 3; s[0] = pos[a] + pos[b] + pos[d]; s[1] = pos[a + 2] + pos[b + 2] + pos[d + 2]; }, 900);
@@ -132,6 +139,8 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
   if (uRuasOn > 0.5) {
     vec2 uvR = (vChaoP - uRuasRet.xy) * uRuasRet.zw;
     vec4 ra = texture2D(uRuasA, uvR), rb = texture2D(uRuasB, uvR);
+    // fora do recorte (a folga de 6 m) a máscara não vale: o ClampToEdge esticaria a última coluna dela pela folga (2026-12-06)
+    float dentroR = step(0.0, uvR.x) * step(uvR.x, 1.0) * step(0.0, uvR.y) * step(uvR.y, 1.0); ra *= dentroR; rb *= dentroR;
     float dist = length(vViewPosition);
     float perto = (1.0 - smoothstep(35.0, 170.0, dist)) * uRuasOn;
     float asf = ra.r, pav = ra.g, cal = ra.b, ao = rb.g;

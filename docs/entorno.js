@@ -32,5 +32,5 @@ export async function criarEntorno({ cena, base = 'data/', pais = null }) {
   const agua = new THREE.Mesh(ga, matAgua); agua.name = 'Reno (entorno)'; agua.receiveShadow = true;
   cena.add(agua);
   const altura = () => M.nivel; // fora do recorte, só a água
-  return { agua, altura };
+  return { agua, altura, recorte: M.recorte };
 }

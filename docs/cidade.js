@@ -27,6 +27,7 @@ import { atualizarNuvens, TEMPO } from './nuvens.js';
 import { vestirNeve, atualizarNeve, NEVE } from './neve.js';
 import { criarRoche } from './roche.js';
 import { criarEntorno } from './entorno.js';
+import { mascaraRios } from './rios.js';
 import { ordenarPorBloco, permutar, malhasPorBloco, soltarAposSubir, atualizarLOD } from './blocos.js';
 
 const $ = (id) => document.getElementById(id);
@@ -692,11 +693,13 @@ async function carregarCantao() {
     const P4 = [[xa, a / 10, za], [xa + PASSO, b / 10, za], [xa, d / 10, za - PASSO], [xa + PASSO, e / 10, za - PASSO]];
     for (const q2 of [0, 1, 2, 1, 3, 2]) { G.pos.push(...P4[q2]); G.cor.push(c.r, c.g, c.b); } // face para cima
   } }
+  const RIOS = await mascaraRios(); // sob o Reno, o chão desce abaixo da água (rios.js)
   const matChao = new THREE.MeshLambertMaterial({ vertexColors: true });
   orto.grossa(matChao); vestirNeve(matChao, { tira: 'aguaM(vGrossaP)' }); // a foto grossa e a neve, como no relevo fino (ortofoto.js, neve.js)
   for (const [k, G] of chaos) {
     if (passou()) await cede();
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(G.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(G.cor, 3)); g.computeVertexNormals();
+    const pa = new Float32Array(G.pos); RIOS?.afunda(pa);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pa, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(G.cor, 3)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, matChao); m.name = 'cantão (chão)'; m.receiveShadow = true; cena.add(m); chaoGrosso.set(k, m);
   }
   const lote = (lotes, k) => { if (!lotes.has(k)) lotes.set(k, { pos: [], cor: [], idx: [] }); return lotes.get(k); };
@@ -786,8 +789,10 @@ async function carregarQuadrado(qd, I) {
     tarefa('quadrado', { url: abs(`data/cantao/t_${qd.k}.bin`), gz: !!globalThis.BASEL_GZ, x0: qd.x0, z0: qd.z0, off: I.off }),
     qd.foto ? tarefa('imagem', { url: abs(`data/cantao/f_${qd.k}.webp`), cru: true }).catch((e) => { console.warn('foto do quadrado', qd.k, e); return null; }) : null,
   ]);
+  const RIOS = await mascaraRios();
   if (quadrados.has(qd.k)) return;
   const { pos, uv, nor, idx } = R;
+  RIOS?.afunda(pos); // o rio da foto desce abaixo da água do entorno (rios.js): antes cobria a água ou brigava com ela em listras
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeBoundingSphere();
   let tex = null;
   if (foto) { // linha 0 = norte = v 0 (o uv já vem assim): sem flipY, e mipmaps feitos pela GPU
@@ -845,9 +850,9 @@ if (MURALHA) {
   ligaMuralha(q.get('muralha') === '1');
   cm.addEventListener('change', (e) => ligaMuralha(e.target.checked));
 } else $('c-muralha')?.closest('label')?.remove();
-// fronteiras: a nacional e a de Basel-Stadt (fronteira.js); ?fronteiras=0 abre sem elas
-const FRONT = criarFronteira({ cena, dados: FRONTEIRA });
-FRONT?.ligar(q.get('fronteiras') !== '0'); // sempre ligadas (sem chave no painel desde 2026-11-21)
+// fronteiras: a nacional e a de Basel-Stadt (fronteira.js). Desligadas desde 2026-12-06: as cortinas vermelhas e brancas
+// tapavam o horizonte em faixas borradas nas vistas baixas; ?fronteiras=1 as traz de volta
+const FRONT = q.get('fronteiras') === '1' ? criarFronteira({ cena, dados: FRONTEIRA }) : null;
 
 // relógio e estação no painel: a hora de Basel (ceu.js segue o relógio real até alguém mexer)
 const ESTACAO = { inverno: ['inverno', 'winter', 'Winter'], primavera: ['primavera', 'spring', 'Frühling'], verao: ['verão', 'summer', 'Sommer'], outono: ['outono', 'autumn', 'Herbst'] };
@@ -1169,6 +1174,9 @@ renderer.shadowMap.autoUpdate = false;
 // entorno (entorno.js): o chão em volta e o Reno da fronteira alemã à francesa; a cidade não termina mais numa borda
 const ENTORNO = q.get('entorno') === '0' ? null : await criarEntorno({ cena, pais: mascaraPais(FRONTEIRA) }).catch(() => null);
 if (ENTORNO) orto.mascaraAgua(ENTORNO.agua.geometry.attributes.position.array); // rios da foto do cantão sem neve nem estação
+// a água de fora entra na malha do Reno do recorte (agua.js, estender): o mesmo shader, reflexo e cor dos dois lados da
+// borda; a malha fosca do entorno sai de cena (2026-12-06: a emenda era um degrau de cor bem visível)
+if (ENTORNO && AGUA.estender(ENTORNO.agua.geometry, ENTORNO.recorte, mascaraPais(FRONTEIRA))) cena.remove(ENTORNO.agua);
 const FUNDO = criarFundo({ cena, dados: FRONTEIRA }); // chão escuro fora do quadrado, preto fora da Suíça
 let diaCeu = ceu.estado().dia; ceu.aoMudar((e) => { diaCeu = e.dia; });
 tomEstacao(ceu.estado().data); ceu.aoMudar((e) => tomEstacao(e.data)); // a vegetação da foto aérea pela estação (ortofoto.js)

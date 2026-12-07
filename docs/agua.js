@@ -300,21 +300,26 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     uZenite: { value: new THREE.Color(0.1, 0.2, 0.5) }, uHoriz: { value: new THREE.Color(0.5, 0.6, 0.7) },
     uLuz: { value: 1 }, uNoite: { value: 0 }, uRefl: { value: 1 },
     uFogCor: { value: new THREE.Color() }, uFogPerto: { value: 900 }, uFogLonge: { value: 2600 },
+    // água de fora do recorte (estender): o retângulo do recorte (x0, z0, x1, z1) e a máscara do país (fundo.js)
+    uRec: { value: new THREE.Vector4(-1e6, -1e6, 1e6, 1e6) }, uPais: { value: null }, uPaisJ: { value: 20000 },
   };
   const COMUM = `
     uniform float uTempo, uDeriva, uLuz, uNoite, uRefl, uSolI, uFogPerto, uFogLonge;
     uniform vec4 uDim; uniform vec2 uFluxo; uniform sampler2D uDist;
-    uniform vec3 uRasa, uFunda, uSolDir, uSolCor, uZenite, uHoriz, uFogCor;`;
+    uniform vec3 uRasa, uFunda, uSolDir, uSolCor, uZenite, uHoriz, uFogCor;
+    uniform vec4 uRec; uniform sampler2D uPais; uniform float uPaisJ;`;
   const VERT = `
     uniform mat4 textureMatrix; varying vec4 vUvR; varying vec3 vMundo;
+    attribute float aFora; varying float vFora;
     void main() {
+      vFora = aFora;
       vUvR = textureMatrix * vec4(position, 1.0);
       vec4 w = modelMatrix * vec4(position, 1.0); vMundo = w.xyz;
       gl_Position = projectionMatrix * viewMatrix * w;
     }`;
   const FRAG = `
     ${COMUM}
-    uniform sampler2D tDiffuse; varying vec4 vUvR; varying vec3 vMundo;
+    uniform sampler2D tDiffuse; varying vec4 vUvR; varying vec3 vMundo; varying float vFora;
     float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -342,6 +347,10 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       vec2 p = vMundo.xz;
       vec2 uvd = (p - uDim.xy) / uDim.zw;
       vec2 dd = texture2D(uDist, uvd).rg * 51.0; // x: m até a terra ou pilar; y: m até a margem
+      // fora da janela do campo de distância (a água do entorno, estender): rio fundo, sem espuma. O ClampToEdge
+      // esticaria a última coluna da janela em listras pelo cantão
+      bool foraJ = vFora > 0.5 || uvd.x < 0.0 || uvd.y < 0.0 || uvd.x > 1.0 || uvd.y > 1.0;
+      if (foraJ) dd = vec2(30.0);
       float dPil = dd.x, dMargem = dd.y;
       // tamanho do pixel no chão: o maior entre a distância e a derivada de tela (rasante, o pixel se estica ao longo
       // da vista e as ondas curtas viravam anéis e moiré regulares); onda menor que ~3 px some
@@ -385,7 +394,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       float perto = 1.0 - smoothstep(0.2, 3.2, dPil + ru * 1.6);
       // rastro depois do pilar (a jusante): amostra a máscara rio acima
       vec2 acima = (p + uFluxo * 7.0 - uDim.xy) / uDim.zw;
-      float dAc = texture2D(uDist, acima).r * 51.0;
+      float dAc = foraJ ? 30.0 : texture2D(uDist, acima).r * 51.0;
       float rastro = (1.0 - smoothstep(0.5, 3.0, dAc + ru * 2.0)) * 0.75;
       float espuma = clamp(max(perto, rastro) * smoothstep(0.38, 0.62, ru + 0.15), 0.0, 1.0);
       float linha = 1.0 - smoothstep(0.0, 0.9, dPil);
@@ -395,6 +404,13 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       alfa = max(alfa, max(espuma, fres));
       float dist = length(vMundo - cameraPosition);
       cor = mix(cor, uFogCor, smoothstep(uFogPerto, uFogLonge, dist));
+      if (vFora > 0.5) {
+        // a água de fora some com a distância do recorte (80 a 650 m; longe, a faixa escura subia pela névoa do horizonte
+        // como uma sombra no céu) e fora da Suíça, onde tudo é preto (como em entorno.js)
+        vec2 dr = max(uRec.xy - p, p - uRec.zw);
+        alfa *= 1.0 - smoothstep(80.0, 650.0, length(max(dr, 0.0)));
+        alfa *= texture2D(uPais, (p + uPaisJ) / (2.0 * uPaisJ)).r;
+      }
       gl_FragColor = vec4(cor, alfa);
     }`;
   function aplicaCores() { U.uRasa.value = cRasa; U.uFunda.value = cFunda; }
@@ -402,7 +418,28 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   // forma: o polígono do rio, triangulado (shape y = −z, depois a malha gira −90° em X)
   function geometria() {
     const pts = []; for (let i = 0; i < anel.length - 2; i += 2) pts.push(new THREE.Vector2(anel[i], -anel[i + 1]));
-    return new THREE.ShapeGeometry(new THREE.Shape(pts));
+    const g = new THREE.ShapeGeometry(new THREE.Shape(pts));
+    g.setAttribute('aFora', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1));
+    return g;
+  }
+  // a água de fora do recorte (entorno.js, triângulos com x, y = nível, z do mundo) entra nesta mesma malha: o mesmo
+  // shader e o mesmo reflexo dos dois lados da borda, onde antes havia um material fosco de outra cor (2026-12-06)
+  const branco = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); branco.needsUpdate = true;
+  U.uPais.value = branco;
+  function estender(geoFora, recorte, pais) {
+    if (!malha || !geoFora) return false;
+    const a = malha.geometry.toNonIndexed(), pa = a.attributes.position.array, fa = geoFora.attributes.position.array;
+    const n0 = pa.length / 3, n1 = fa.length / 3, pos = new Float32Array((n0 + n1) * 3), fora = new Float32Array(n0 + n1);
+    pos.set(pa);
+    for (let i = 0; i < n1; i++) { pos[(n0 + i) * 3] = fa[i * 3]; pos[(n0 + i) * 3 + 1] = -fa[i * 3 + 2]; fora[n0 + i] = 1; } // forma: (x, −z, 0)
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aFora', new THREE.BufferAttribute(fora, 1));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array((n0 + n1) * 3).map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
+    g.computeBoundingSphere();
+    malha.geometry.dispose(); a.dispose(); malha.geometry = g;
+    if (recorte) U.uRec.value.set(...recorte);
+    if (pais) { U.uPais.value = pais.tex; U.uPaisJ.value = pais.J; }
+    return true;
   }
 
   function iniciar({ leve }) {
@@ -451,5 +488,5 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     U.uHoriz.value.copy(cena.fog.color);
     U.uFogCor.value.copy(cena.fog.color); U.uFogPerto.value = cena.fog.near; U.uFogLonge.value = cena.fog.far;
   }
-  return { relevo, iniciar, atualizar, corrente: () => fatorCorrente, nivel: NIVEL, distancia: dsig, reno, clima, grupo, get malha() { return malha; } };
+  return { relevo, iniciar, atualizar, estender, corrente: () => fatorCorrente, nivel: NIVEL, distancia: dsig, reno, clima, grupo, get malha() { return malha; } };
 }
