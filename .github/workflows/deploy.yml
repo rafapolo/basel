@@ -77,9 +77,10 @@ jobs:
         run: |
           # sem --with-deps: o apt das dependências levava ~40 s por deploy, e o runner do Ubuntu já traz as bibliotecas do Chrome
           bunx playwright install chromium
+          # 180 s: no swiftshader da CI a cidade leva perto de 90 s para abrir, e o limite de fábrica falhava por pouco (2026-12-07)
           python3 -m http.server -d dist 8000 >/dev/null 2>&1 &
           sleep 1
-          SMOKE_RAPIDO=1 bun script/smoke.mjs http://localhost:8000/
+          SMOKE_RAPIDO=1 SMOKE_TEMPO=180000 bun script/smoke.mjs http://localhost:8000/
 
       - name: Setup Pages
         uses: actions/configure-pages@v6
