@@ -248,8 +248,8 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     gtao.blendIntensity = 0.9;
     // o G-buffer do GTAO desenhava a cena inteira de novo, gente, detalhes e confete inclusive (milhões de triângulos que
     // quase não fazem sombra de contato): os objetos em ceu.semAO ficam fora desse passe
-    { const orig = gtao.renderOverride.bind(gtao), esc = [];
-      gtao.renderOverride = (...a) => { esc.length = 0; for (const o of ceu.semAO) if (o.visible) { o.visible = false; esc.push(o); } orig(...a); for (const o of esc) o.visible = true; }; }
+    { const orig = gtao._renderOverride.bind(gtao), esc = [];
+      gtao._renderOverride = (...a) => { esc.length = 0; for (const o of ceu.semAO) if (o.visible) { o.visible = false; esc.push(o); } orig(...a); for (const o of esc) o.visible = true; }; }
     // AO guardado (2026-11-20): o que fica no G-buffer não se mexe (prédios, chão, árvores e marcos, desenhados com o
     // material de normais, sem vento nem ondas), então com a câmera parada o AO do quadro anterior serve: só o blend roda.
     // Refaz quando a câmera ou a projeção mudam, quando o tamanho muda e, por garantia (estações, botões), a cada 30 quadros
@@ -262,17 +262,17 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
         if (refaz) { idade = 0; return render(r, w, ler, ...x); }
         const saida = gtao.renderToScreen ? null : w;
         gtao.copyMaterial.uniforms.tDiffuse.value = ler.texture; gtao.copyMaterial.blending = THREE.NoBlending;
-        gtao.renderPass(r, gtao.copyMaterial, saida);
+        gtao._renderPass(r, gtao.copyMaterial, saida);
         gtao.blendMaterial.uniforms.intensity.value = gtao.blendIntensity; gtao.blendMaterial.uniforms.tDiffuse.value = gtao.pdRenderTarget.texture;
-        gtao.renderPass(r, gtao.blendMaterial, saida);
+        gtao._renderPass(r, gtao.blendMaterial, saida);
       }; }
     // ?perfil=ao (script/perfil.mjs): custo do passe, esperando a GPU antes e depois (só para medir: trava a fila)
     if (q.get('perfil') === 'ao') {
       // gl.finish() não espera no Chromium (swiftshader): ler 1 pixel da tela força a fila inteira a terminar
       const gl = renderer.getContext(), P = (window.perfilAO = { gbuf: [], total: [] }), px = new Uint8Array(4);
       const espera = () => { const fb = gl.getParameter(gl.FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.bindFramebuffer(gl.FRAMEBUFFER, fb); };
-      const ro = gtao.renderOverride, rd = gtao.render;
-      gtao.renderOverride = (...a) => { espera(); const t = performance.now(); ro(...a); espera(); P.gbuf.push(performance.now() - t); };
+      const ro = gtao._renderOverride, rd = gtao.render;
+      gtao._renderOverride = (...a) => { espera(); const t = performance.now(); ro(...a); espera(); P.gbuf.push(performance.now() - t); };
       gtao.render = (...a) => { espera(); const t = performance.now(); rd(...a); espera(); P.total.push(performance.now() - t); };
     }
     if (q.get('dbg') === 'ao') gtao.output = GTAOPass.OUTPUT.AO; if (q.get('dbg') === 'normal') gtao.output = GTAOPass.OUTPUT.Normal;
