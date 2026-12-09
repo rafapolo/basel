@@ -948,50 +948,7 @@ canvas.addEventListener('pointerup', (e) => {
   else if (hit) abrirFicha(idDe(hit)); else fecharFicha();
 });
 
-// ---------- vista de rua: clique duplo no chão desce a câmera à altura dos olhos ali ----------
-// Arrastar olha em volta (a órbita fica a 30 cm à frente do olho), um novo clique duplo anda até o ponto, a roda para trás
-// ou Esc voltam para o alto. Clique duplo num prédio desce na rua em frente à fachada clicada.
-const RUA = { on: false, salvo: null, anim: 0 };
-const chipRua = document.createElement('div');
-chipRua.id = 'rua-chip'; chipRua.hidden = true;
-chipRua.textContent = t('Vista de rua · W/S ou ↑/↓ anda, A/D ou ←/→ vira, Shift corre · arraste para olhar · clique duplo salta · roda ou Esc sai', 'Street view · W/S or ↑/↓ walk, A/D or ←/→ turn, Shift runs · drag to look · double-click jumps · scroll or Esc to leave', 'Strassenansicht · W/S oder ↑/↓ gehen, A/D oder ←/→ drehen, Shift rennt · ziehen zum Umschauen · Doppelklick springt · Mausrad oder Esc beendet');
-Object.assign(chipRua.style, { position: 'fixed', left: '50%', bottom: '18px', transform: 'translateX(-50%)', zIndex: 30, background: 'rgba(20,18,24,.75)', color: '#f6efe0', font: '600 13px system-ui, sans-serif', padding: '8px 14px', borderRadius: '999px', pointerEvents: 'none', maxWidth: 'calc(100% - 32px)', textAlign: 'center' });
-document.body.appendChild(chipRua);
-function voarPara(posFim, alvoFim, ms = 900) {
-  cancelAnimationFrame(RUA.anim);
-  const p0 = camera.position.clone(), a0 = controls.target.clone(), t0 = performance.now();
-  const passo = (agora) => {
-    const k = Math.min(1, (agora - t0) / ms), e = k * k * (3 - 2 * k);
-    camera.position.lerpVectors(p0, posFim, e); controls.target.lerpVectors(a0, alvoFim, e);
-    camera.lookAt(controls.target);
-    if (k < 1) RUA.anim = requestAnimationFrame(passo);
-  };
-  RUA.anim = requestAnimationFrame(passo);
-}
-function entrarRua(x, z) {
-  if (!RUA.on) {
-    RUA.salvo = { mouseButtons: { ...controls.mouseButtons }, touches: { ...controls.touches }, minDistance: controls.minDistance, maxPolarAngle: controls.maxPolarAngle, minPolarAngle: controls.minPolarAngle, enablePan: controls.enablePan, enableZoom: controls.enableZoom, rotateSpeed: controls.rotateSpeed };
-    Object.assign(controls, { minDistance: 0.05, maxPolarAngle: THREE.MathUtils.degToRad(170), minPolarAngle: THREE.MathUtils.degToRad(10), enablePan: false, enableZoom: false, rotateSpeed: -0.35,
-      mouseButtons: { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }, touches: { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE } }); // a pé: arrastar olha em volta
-    RUA.on = true; chipRua.hidden = false; fecharFicha(); window.jogo?.livreRua(0, 0); velRua = 0;
-    camera.near = 0.25; camera.updateProjectionMatrix(); // perto das fachadas: o corte de 1 m mostrava o lado de dentro
-  }
-  // olha na direção em que a câmera já olhava, na horizontal
-  const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
-  const y = altura(x, z) + 1.7, olho = new THREE.Vector3(x, y, z);
-  voarPara(olho, olho.clone().addScaledVector(f, 0.3));
-}
-function sairRua(voo = true) {
-  if (!RUA.on) return;
-  RUA.on = false; chipRua.hidden = true;
-  camera.near = 1; camera.updateProjectionMatrix();
-  const salvo = RUA.salvo;
-  if (!voo) { cancelAnimationFrame(RUA.anim); Object.assign(controls, salvo); return; } // o jogo assume a câmera daqui
-  setTimeout(() => { if (!RUA.on) Object.assign(controls, salvo); }, 1150); // depois do voo: com minDistance de 25 m já valendo, a câmera saltava
-  const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
-  const alvo = camera.position.clone(); alvo.y -= 1.7;
-  voarPara(alvo.clone().addScaledVector(f, -90).add(new THREE.Vector3(0, 80, 0)), alvo, 1100);
-}
+// ---------- clique duplo: chama a e-bike ali (não há mais vista a pé) ----------
 canvas.addEventListener('dblclick', (e) => {
   if (typeof window.tour?.ativo === 'function' && window.tour.ativo()) return;
   const naBici = !!window.jogo?.ativo();
@@ -1024,7 +981,7 @@ canvas.addEventListener('dblclick', (e) => {
   if (!naBici) { J.iniciar(); if (!J.ativo()) return; const f = new THREE.Vector3(); camera.getWorldDirection(f); if (J.levar(p.x, p.z, Math.atan2(f.x, f.z))) marcarPouso(p.x, p.z); return; }
   if (J.levar(p.x, p.z)) marcarPouso(p.x, p.z);
 });
-// pouso da vista de rua: um anel dourado no chão, no ponto escolhido, que fecha enquanto a câmera desce até ele
+// pouso da e-bike: um anel dourado no chão, no ponto escolhido, que fecha enquanto a câmera desce até ele
 const anelRua = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.15, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf2c14e, transparent: true, depthTest: false, fog: false }));
 anelRua.renderOrder = 10; anelRua.visible = false; anelRua.material.userData.semNeve = true; cena.add(anelRua);
 let anelT = 0;
@@ -1039,41 +996,6 @@ function marcarPouso(x, z) {
   };
   requestAnimationFrame(passo);
 }
-canvas.addEventListener('wheel', (e) => { if (RUA.on && e.deltaY > 0) sairRua(); }, { passive: true });
-// andar na vista de rua, como na e-bike (jogo.js): W/S ou ↑/↓ para frente e para trás, A/D ou ←/→ viram, Shift corre.
-// Os prédios e o Reno barram o passo (grade de jogo.js); o olho segue o relevo e as pontes a 1,7 m
-const PASSO_RUA = { frente: false, tras: false, esq: false, dir: false, correr: false };
-const TECLA_RUA = { KeyW: 'frente', ArrowUp: 'frente', KeyS: 'tras', ArrowDown: 'tras', KeyA: 'esq', ArrowLeft: 'esq', KeyD: 'dir', ArrowRight: 'dir', ShiftLeft: 'correr', ShiftRight: 'correr' };
-addEventListener('keydown', (e) => { const k = TECLA_RUA[e.code]; if (k && RUA.on && !e.target.closest?.('input, textarea, select')) { PASSO_RUA[k] = true; e.preventDefault(); } });
-addEventListener('keyup', (e) => { const k = TECLA_RUA[e.code]; if (k) PASSO_RUA[k] = false; });
-addEventListener('blur', () => { for (const k in PASSO_RUA) PASSO_RUA[k] = false; });
-const vRua = new THREE.Vector3();
-let velRua = 0;
-function andarRua(dt) {
-  if (!RUA.on || !window.jogo) return;
-  const P = PASSO_RUA, J = window.jogo;
-  const giro = (P.esq ? 1 : 0) - (P.dir ? 1 : 0);
-  // vira: gira o alvo (30 cm à frente) em torno do olho
-  if (giro) { vRua.subVectors(controls.target, camera.position).applyAxisAngle(THREE.Object3D.DEFAULT_UP, giro * 1.6 * dt); controls.target.copy(camera.position).add(vRua); }
-  const quer = (P.frente ? 1 : 0) - (P.tras ? 1 : 0), vmax = P.correr ? 4.2 : 1.6; // passo e corrida (m/s)
-  velRua += (quer * vmax - velRua) * Math.min(1, dt * 6);
-  if (Math.abs(velRua) < 0.02) return;
-  vRua.subVectors(controls.target, camera.position); vRua.y = 0;
-  if (vRua.lengthSq() < 1e-8) return;
-  vRua.normalize();
-  const x = camera.position.x, z = camera.position.z, s = Math.sign(velRua);
-  // 1,2 m de folga à frente: a parede não chega ao plano de corte da câmera
-  const pode = (px, pz) => { if (J.bloqueado(px + vRua.x * 1.2 * s, pz + vRua.z * 1.2 * s) || J.bloqueado(px, pz) || foraREC(px, pz, 2)) return false; const p = J.piso(px, pz); return p.ponte || p.y > AGUA.nivel - 0.25; };
-  let nx = x + vRua.x * velRua * dt, nz = z + vRua.z * velRua * dt;
-  if (!pode(nx, nz)) { if (pode(nx, z)) nz = z; else if (pode(x, nz)) nx = x; else { velRua = 0; return; } } // desliza ao longo da parede
-  const y = J.piso(nx, nz).y + 1.7 + Math.abs(Math.sin(performance.now() / 280)) * 0.03 * Math.min(1, Math.abs(velRua));
-  // esbarrão: quem está no caminho cai (e o passo para um instante)
-  const fx = vRua.x * s, fz = vRua.z * s;
-  if ((window.vida?.atropela(nx + fx * 0.45, nz + fz * 0.45, 0.5, fx, fz) || 0) + (window.cidade?.fasnacht?.()?.derruba(nx + fx * 0.45, nz + fz * 0.45, 0.5, fx, fz) || 0)) velRua *= 0.2;
-  const d = new THREE.Vector3(nx - x, y - camera.position.y, nz - z);
-  camera.position.add(d); controls.target.add(d);
-}
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && RUA.on) sairRua(); });
 
 // ?cam=<nome>: uma das 6 câmeras fixas de cameras.js (tarefa 21), para comparar com fotos da cidade real
 const CAM = q.get('cam') && (await import('./cameras.js')).CAMERAS[q.get('cam')];
@@ -1136,14 +1058,14 @@ function iniciarGiro() {
 function pararGiro() { GIRO.on = false; controls.autoRotate = false; }
 function giro() {
   if (!GIRO.on) return;
-  if (document.body.classList.contains('touring') || window.jogo?.ativo?.() || RUA.on) return pararGiro();
+  if (document.body.classList.contains('touring') || window.jogo?.ativo?.()) return pararGiro();
   const az = lerCamera().az; let d = az - GIRO.azAnt; d = Math.atan2(Math.sin(d), Math.cos(d)); GIRO.azAnt = az;
   GIRO.feito += Math.abs(d); if (GIRO.feito >= Math.PI / 2) pararGiro();
 }
 function quadro(agora) {
   requestAnimationFrame(quadro);
   const dtq = agora - (tQuadro || agora);
-  andarRua(Math.min(0.05, dtq / 1000)); tQuadro = agora;
+  tQuadro = agora;
   trocarLOD(agora); blocosSobDemanda(agora); quadradosSobDemanda(agora); if (atualizarLOD(camera, agora)) renderer.shadowMap.needsUpdate = true; zoomLOD();
   adaptarResolucao(dtq, agora);
   giro();
@@ -1193,7 +1115,7 @@ function quadro(agora) {
   atualizarNeve(agora, ceu, cena, camera, leve);
   ceu.atualizar(agora);
   NUVENS_ALTO.atualizar(camera, U.uNoite.value, cena.fog.color);
-  ROT?.atualizar(agora, RUA.on || document.body.classList.contains('touring') || !!window.jogo?.ativo?.() || q.get('rotulos') === '0');
+  ROT?.atualizar(agora, document.body.classList.contains('touring') || !!window.jogo?.ativo?.() || q.get('rotulos') === '0');
   if (sol.castShadow) { // a sombra do modo leve acompanha a câmera, em passos de 8 m (sem tremer a cada quadro)
     // e cresce com a distância (2026-11-22): o quadrado fixo de 1,2 km ficava inteiro na tela vista do alto, um retângulo
     // escuro andando sobre a cidade. Em degraus de 25%, para não refazer a projeção a cada quadro
@@ -1276,13 +1198,13 @@ if (CAM && !(location.hash.length > 1)) {
 }
 // ---------- vista na URL (como em geoglifos-amazonia): a câmera no #x/y/z/distância/rumo/inclinação, e na query a data e a
 // hora quando não estão ao vivo, a noite e o prédio da ficha (?predio=<EGID>); o endereço acompanha a navegação, então
-// copiar o link compartilha exatamente esta vista. O tour e a vista de rua não escrevem (o tour volta à câmera de antes).
+// copiar o link compartilha exatamente esta vista. O tour e a e-bike não escrevem (o tour volta à câmera de antes).
 const VISTA = (() => {
   const g = THREE.MathUtils.radToDeg;
   if (location.hash.length > 1 && !CAM) controls.update(); // a câmera do # já foi posta no começo
   let ult = '';
   const escrever = () => {
-    if (document.body.classList.contains('touring') || RUA.on || window.jogo?.ativo?.()) return;
+    if (document.body.classList.contains('touring') || window.jogo?.ativo?.()) return;
     const c = lerCamera(), e = ceu.estado(), u = new URLSearchParams(location.search);
     const hash = `#${c.alvo.map((v) => v.toFixed(1)).join('/')}/${c.dist.toFixed(1)}/${g(c.az).toFixed(1)}/${g(c.polar).toFixed(1)}`;
     u.delete('cam');
@@ -1333,7 +1255,7 @@ function centro(nome) {
 
 window.cidade = {
   THREE, FACH, MARC, U, camera, renderer, arvores, centro, controls, lerCamera, porCamera, definirNoite, fecharFicha, abrirFicha,
-  noite: () => ceu.estado().noite > 0.5, estat, VISTA_PFALZ, altura, ceu, cena, sairRua, rua: () => RUA.on, fasnacht: () => FAS, fasnachtSegunda: (a) => FAS_SEG(a),
+  noite: () => ceu.estado().noite > 0.5, estat, VISTA_PFALZ, altura, ceu, cena, fasnacht: () => FAS, fasnachtSegunda: (a) => FAS_SEG(a),
   // para o modo jogo (jogo.js): plantas dos prédios, pontes e o Reno
   posicoes, nTris: meta.n_tris, ruas, cotaPonta, cotaPonte: MARC.cotaPonte, nivelReno: AGUA.nivel, corrente: AGUA.corrente, locais: LOCAIS, caixasSemMalha, relevo: R, ponte: MITTLERE,
   // e no cantão: relevo do recorte, origem LV95 dos ladrilhos, caixas e malhas dos blocos, quadrados de relevo fino, fronteira

@@ -65,13 +65,14 @@ function chao(x, z) {
 // grade de um conjunto de triângulos (os da cidade inicial, ou os de um bloco que chegou depois) numa grade g (G ou um
 // ladrilho): telhados, pisos e tetos barram; onde a superfície mais baixa fica a mais de 2,4 m do chão e há outra por cima,
 // é vão (passagem, passarela)
-function rasterizar(g, p, nt) { const R = rastIni(g, p, nt); if (!R) return; rastPasse(R, 0, 0, nt); rastPasse(R, 1, 0, nt); rastFim(R); }
+function rasterizar(g, p, nt) { const R = rastIni(g, p, nt); if (!R) return; rastPasse(R, 0, 0, nt); rastPasse(R, 1, 0, nt); rastFim(R); rastBorda(R); }
 // o mesmo em fatias de 4000 triângulos (a montagem dos ladrilhos em pedaços); o trabalho pesado fica em funções comuns (o V8
 // otimiza mal laços dentro de geradores)
 function* rasterizarG(g, p, nt) {
   const R = rastIni(g, p, nt); if (!R) return;
   for (let passe = 0; passe < 2; passe++) for (let t = 0; t < nt; t += 4000) { yield; rastPasse(R, passe, t, Math.min(nt, t + 4000)); }
   for (let l = 0; l < R.W * R.H; l += 250000) { yield; rastFim(R, l, Math.min(R.W * R.H, l + 250000)); }
+  for (let l = 0; l < R.W * R.H; l += 250000) { yield; rastBorda(R, l, Math.min(R.W * R.H, l + 250000)); }
 }
 function rastIni(g, p, nt) {
   // só o retângulo dos triângulos que caem na grade (a grade inteira a cada bloco que chegava eram ~20 MB)
@@ -83,7 +84,7 @@ function rastIni(g, p, nt) {
   // passagens (túneis sob prédios, o Messeplatz): por célula, a superfície horizontal mais baixa do prédio (piso, ou o teto
   // do vão) em decímetros; onde ela fica a mais de 2,4 m do chão e há outra por cima (o telhado), passa-se por baixo.
   // O sentido da normal não serve: no LOD2 muitos telhados vêm com os vértices na ordem trocada
-  return { g, p, i0, i1, j0, j1, W, H, baixo: new Uint16Array(W * H).fill(65535), cima: new Uint8Array(W * H) };
+  return { g, p, i0, i1, j0, j1, W, H, baixo: new Uint16Array(W * H).fill(65535), cima: new Uint8Array(W * H), vao: new Uint8Array(W * H) };
 }
 function rastPasse(R, passe, t0, t1) {
   const { g, p, i0, i1, j0, j1, W, baixo, cima } = R, oc = g.ocup, gx0 = g.x0, gz0 = g.z0, gnx = g.nx;
@@ -106,11 +107,26 @@ function rastPasse(R, passe, t0, t1) {
   }
 }
 function rastFim(R, l0 = 0, l1 = R.W * R.H) {
-  const { g, i0, j0, W, baixo, cima } = R, oc = g.ocup;
+  const { g, i0, j0, W, baixo, cima, vao } = R, oc = g.ocup;
   // ladrilho ainda sem o relevo fino (g.fino === false): o chão de 30 m erra metros, e o vão sairia falso; sem vãos até ele chegar
   if (g.fino !== false) for (let l = l0; l < l1; l++) {
     if (!cima[l]) continue;
     const i = i0 + (l % W), j = j0 + Math.floor(l / W);
+    if (baixo[l] / 10 - 200 > chao(g.x0 + i + 0.5, g.z0 + j + 0.5) + 2.4) { oc[j * g.nx + i] = 0; vao[l] = 1; }
+  }
+}
+// boca do vão: na beira do teto da passagem a parede até o telhado é vertical (a City Lounge da Messe: teto a 27 m, degrau
+// até 32,6 m), e a célula só tem o teto, sem nada por cima; virava uma linha de 1 a 2 m que barrava a entrada. Célula alta
+// sem nada por cima e a até 2 m de um vão de verdade também é vão
+function rastBorda(R, l0 = 0, l1 = R.W * R.H) {
+  const { g, i0, j0, W, H, baixo, cima, vao } = R, oc = g.ocup;
+  if (g.fino === false) return;
+  for (let l = l0; l < l1; l++) {
+    if (cima[l] || vao[l] || baixo[l] === 65535) continue;
+    const a = l % W, b = Math.floor(l / W); let perto = false;
+    for (let db = -2; db <= 2 && !perto; db++) for (let da = -2; da <= 2; da++) { const aa = a + da, bb = b + db; if (aa >= 0 && bb >= 0 && aa < W && bb < H && vao[bb * W + aa]) { perto = true; break; } }
+    if (!perto) continue;
+    const i = i0 + a, j = j0 + b;
     if (baixo[l] / 10 - 200 > chao(g.x0 + i + 0.5, g.z0 + j + 0.5) + 2.4) oc[j * g.nx + i] = 0;
   }
 }
@@ -716,13 +732,6 @@ function proximoAlvo() {
 
 function iniciar() {
   if (ativo || window.tour?.ativo()) return;
-  // a pé na vista de rua: a bici aparece onde se está, virada para onde se olha
-  let aqui = null;
-  if (C.rua()) {
-    const p = camera.position, d = new THREE.Vector3(); camera.getWorldDirection(d);
-    aqui = { x: p.x, z: p.z, rumo: Math.atan2(d.x, d.z) };
-    C.sairRua(false);
-  }
   if (!ocup) montarGrade();
   criarBiciSeFalta();
   bici.visible = farol.visible = true;
@@ -736,17 +745,12 @@ function iniciar() {
   if (retoma) { S.t0 += performance.now() - pausa; S.v = 0; proximoAlvo(); farol.visible = S.alvo < ALVOS.length; }
   else largada();
   pausa = null;
-  // retomada fora do recorte: o ladrilho da bici sai no primeiro quadro (passo, garantir); aqui não, porque o duplo clique
-  // costuma levar a bici para outro lugar logo em seguida
-  if (aqui) garantir(aqui.x, aqui.z);
-  if (aqui && !bloqueado(aqui.x, aqui.z)) { Object.assign(S, aqui, { v: 0 }); S.y = piso(S.x, S.z).y; }
   const melhor = lerMelhor();
   $('jogo-ajuda').innerHTML = t('W/S ou ↑/↓ pedala e freia · A/D ou ←/→ vira · espaço pula · arrastar olha em volta · B campainha · V câmera · Esc sai (o botão retoma) · cuidado com bondes e carros',
     'W/S or ↑/↓ pedal and brake · A/D or ←/→ steer · space jumps · drag to look around · B bell · V camera · Esc exits (the button resumes) · mind trams and cars',
     'W/S oder ↑/↓ treten und bremsen · A/D oder ←/→ lenken · Leertaste springt · ziehen zum Umschauen · B Klingel · V Kamera · Esc beendet (der Knopf macht weiter) · Achtung vor Trams und Autos') +
     (melhor ? `<br>${t('melhor tempo', 'best time', 'Bestzeit')}: ${mmss(melhor)}` : '');
-  if (aqui) mensagem(t('E-bike aqui', 'E-bike right here', 'E-Bike genau hier'), t(`siga a seta até ${ALVOS[S.alvo]?.n ?? 'a chegada'}`, `follow the arrow to ${ALVOS[S.alvo]?.n ?? 'the finish'}`, `folgen Sie dem Pfeil zu ${ALVOS[S.alvo]?.n ?? 'dem Ziel'}`), 2200);
-  else if (retoma) mensagem(t('De volta à e-bike', 'Back on the e-bike', 'Zurück auf dem E-Bike'), `${S.alvo}/${ALVOS.length} · ${mmss(performance.now() - S.t0)}`, 1800);
+  if (retoma) mensagem(t('De volta à e-bike', 'Back on the e-bike', 'Zurück auf dem E-Bike'), `${S.alvo}/${ALVOS.length} · ${mmss(performance.now() - S.t0)}`, 1800);
   else mensagem(t('E-bike vermelha na Mittlere Brücke', 'Red e-bike on the Mittlere Brücke', 'Rotes E-Bike auf der Mittleren Brücke'),
     t(`Passe pelos ${ALVOS.length} lugares; siga a seta e a luz dourada.`, `Ride through all ${ALVOS.length} places; follow the arrow and the golden light.`, `Fahren Sie alle ${ALVOS.length} Orte an; folgen Sie dem Pfeil und dem goldenen Licht.`), 3800);
   saltoCamera(S.x, S.y, S.z);
@@ -1040,7 +1044,7 @@ for (const b of hud.querySelectorAll('.toque button')) {
 }
 $('jogo-sair').addEventListener('click', parar);
 $('jogo-abrir').addEventListener('click', iniciar);
-// para a vista de rua (cidade.js): o ponto está fora de qualquer prédio, com folga de f metros? (monta a grade se preciso)
+// para o clique duplo (cidade.js): o ponto está fora de qualquer prédio, com folga de f metros? (monta a grade se preciso)
 const livreRua = (x, z, f = 1.5) => { if (!ocup) montarGrade(); garantir(x, z); for (const [dx, dz] of [[0, 0], [f, 0], [-f, 0], [0, f], [0, -f]]) if (bloqueado(x + dx, z + dz)) return false; return true; };
 // farol e lanterna na intensidade n (0 a 1), no lugar das âncoras da bici
 function luzesBici(n) {

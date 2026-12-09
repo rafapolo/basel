@@ -255,7 +255,7 @@ uniform float uVidaT; uniform float uAnima;`)
     const alvo = new Int32Array(n), ant = new Int32Array(n), spd = new Float32Array(n), off = new Float32Array(n), esc = new Float32Array(n);
     const modo = new Uint8Array(n), seg = new Int32Array(n), sentido = new Uint8Array(n), pausa = new Float32Array(n), tx = new Float32Array(n), tz = new Float32Array(n);
     const offA = new Float32Array(n), tipoA = new Array(n), alt = new Float32Array(n), prog = new Float32Array(n), elen = new Float32Array(n), escI = new Float32Array(n).fill(1);
-    const caido = new Float32Array(n), caiX = new Float32Array(n), caiZ = new Float32Array(n); // derrubados pela e-bike ou por quem anda na vista de rua
+    const caido = new Float32Array(n), caiX = new Float32Array(n), caiZ = new Float32Array(n); // derrubados pela e-bike
     const g = grafo;
     const escolhe = (i) => {
       const v = alvo[i], a0 = g.off[v], nn = Math.min(16, g.off[v + 1] - a0);
@@ -1224,7 +1224,7 @@ uniform float uVidaT; uniform float uAnima;`)
     for (let i = 0; i < carro.n; i++) if (carro.esc[i] > 0.5 && Math.hypot(x - carro.x[i], z - carro.z[i]) < 2.2 + r) return 'carro';
     return null;
   }
-  // a e-bike do jogo e quem anda na vista de rua derrubam gente: quem anda, os ciclistas e quem está parado (os sentados ficam)
+  // a e-bike do jogo derruba gente: quem anda, os ciclistas e quem está parado (os sentados ficam)
   const atropela = (x, z, r, fx, fz) => (ligado ? ped.derruba(x, z, r, fx, fz) + bici.derruba(x, z, r + 0.3, fx, fz) + derrubaParados(x, z, r, fx, fz) : 0);
   // modelos para o cantão fora do recorte (vidacantao.js): gente vestida como a daqui (fora do grupo), carro estacionado e bonde
   function novaGente(n) {
