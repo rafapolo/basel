@@ -42,26 +42,30 @@ export async function criarRotulos({ camera, controls, altura, centro, base = 'd
   for (const it of itens) { const r = it.el.getBoundingClientRect(); it.w = r.width; it.h = r.height; }
   itens.sort((a, b) => b.prio - a.prio);
 
-  const v = new THREE.Vector3(), postos = [];
-  let tAnt = 0, oculto = false;
+  const v = new THREE.Vector3(), postos = [], ordem = itens.slice();
+  let oculto = false;
   return {
     atualizar(agora, esconder = false) {
       if (esconder !== oculto) { oculto = esconder; caixa.classList.toggle('fora', esconder); }
-      if (esconder || agora - tAnt < 50) return; // 20 vezes por segundo bastam (o esmaecimento do CSS cobre o resto)
-      tAnt = agora;
+      // todo quadro (2026-12-09): a 20 por segundo o rótulo andava em degraus atrás da câmera e tremia
+      if (esconder) return;
       const W = innerWidth, H = innerHeight, zoom = camera.position.distanceTo(controls.target);
       postos.length = 0;
-      for (const it of itens) {
+      // quem já está na tela disputa o lugar primeiro (na mesma prioridade): sem isso, dois rótulos vizinhos trocavam de
+      // lugar a cada quadro e piscavam
+      ordem.sort((a, b) => b.prio - a.prio || b.vis - a.vis);
+      for (const it of ordem) {
         let ok = zoom >= it.zMin && zoom <= it.zMax;
         if (ok) {
           v.copy(it.p).project(camera);
           ok = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
           if (ok) {
             const x = (v.x * 0.5 + 0.5) * W, y = (-v.y * 0.5 + 0.5) * H;
-            const b = [x - it.w / 2 - 6, y - it.h / 2 - 3, x + it.w / 2 + 6, y + it.h / 2 + 3];
+            const f = it.vis ? 0 : 8; // folga a mais para entrar do que para ficar
+            const b = [x - it.w / 2 - 6 - f, y - it.h / 2 - 3 - f, x + it.w / 2 + 6 + f, y + it.h / 2 + 3 + f];
             // cantos com a interface: nada debaixo do cabeçalho nem do painel
             ok = b[1] > 70 && b[3] < H - 40 && !postos.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
-            if (ok) { postos.push(b); it.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`; }
+            if (ok) { postos.push(it.vis ? b : [b[0] + f, b[1] + f, b[2] - f, b[3] - f]); it.el.style.transform = `translate3d(${(x - it.w / 2).toFixed(2)}px, ${(y - it.h / 2).toFixed(2)}px, 0)`; }
           }
         }
         if (ok !== it.vis) { it.vis = ok; it.el.classList.toggle('on', ok); }
