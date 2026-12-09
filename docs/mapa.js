@@ -62,7 +62,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap; // o PCFSoftShadowMap saiu do three 0.187
 renderer.shadowMap.autoUpdate = false; // a luz não muda: a sombra é desenhada uma vez (e quando algo liga ou desliga)
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); addEventListener('pointerup', () => location.reload(), { once: true }); });
 const FUNDO = new THREE.Color('#f1efea');

@@ -415,9 +415,11 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
   ceu.render = () => {
     if (!csmPronto) ligarCSM(); else ligarNovos(performance.now());
     cena.background = null; // o céu é desenhado à parte
-    if (composer) composer.render();
-    else { renderer.autoClear = false; renderer.clear(); renderer.render(cenaCeu, camera); renderer.clearDepth(); renderer.render(cena, camera); renderer.autoClear = true; }
-    cena.background = fundo;
+    // try/finally: um erro no meio (shader que não compila) deixava o fundo nulo para sempre e o laço caía a cada quadro
+    try {
+      if (composer) composer.render();
+      else { renderer.autoClear = false; renderer.clear(); renderer.render(cenaCeu, camera); renderer.clearDepth(); renderer.render(cena, camera); renderer.autoClear = true; }
+    } finally { cena.background = fundo; }
   };
   ceu.pronto = true;
   atualizarUI(estado());

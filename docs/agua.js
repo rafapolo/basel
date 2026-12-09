@@ -464,7 +464,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       Object.assign(mat.uniforms, U); // o Reflector clona os uniformes: volta aos compartilhados
       // a sombra já foi desenhada neste quadro; o desenho espelhado a reaproveita
       const antes = malha.onBeforeRender;
-      malha.onBeforeRender = (r, s, c) => { const a = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false; antes(r, s, c); r.shadowMap.autoUpdate = a; };
+      malha.onBeforeRender = (r, s, c) => { const a = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false; antes.call(malha, r, s, c); r.shadowMap.autoUpdate = a; };
       const rt = malha.getRenderTarget();
       ceu.reflexoRT = rt;
       addEventListener('resize', () => { rt.setSize(Math.round(innerWidth * 0.5 * pr), Math.round(innerHeight * 0.5 * pr)); });

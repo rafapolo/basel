@@ -98,7 +98,7 @@ const PR_MAX = leve ? 1.5 : 2;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: leve && devicePixelRatio < 1.5, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, PR_MAX));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = leve ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap; // o PCFSoftShadowMap saiu do three 0.187 (caía no PCF com aviso)
 // celular: o sistema derruba o contexto WebGL quando falta memória ou a aba fica no fundo; em vez de uma tela preta, recarrega
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); document.body.classList.add('sem-gl'); addEventListener('pointerup', () => location.reload(), { once: true }); }); // o iOS às vezes nunca devolve o contexto: um toque recarrega
 canvas.addEventListener('webglcontextrestored', () => location.reload());
@@ -1258,7 +1258,7 @@ ceu.ligarSombras?.();
 const prepKTX2 = orto.querKTX2() ? orto.prepararKTX2().catch(() => {}) : null;
 await renderer.compileAsync(cena, camera).catch(() => {});
 await prepKTX2;
-renderer.shadowMap.needsUpdate = true; try { ceu.render(); } catch {} // um quadro ainda atrás da abertura: compila o que sobra (sombras, G-buffer do GTAO, composer)
+renderer.shadowMap.needsUpdate = true; try { ceu.render(); } catch (e) { console.warn('primeiro quadro', e); } // um quadro ainda atrás da abertura: compila o que sobra (sombras, G-buffer do GTAO, composer)
 requestAnimationFrame(quadro);
 orto.carrega(); // tiles chegam depois da abertura
 if (FACH_FILA.length) montarFachadasRestantes(); // fachadas dos blocos de longe, em fatias ociosas

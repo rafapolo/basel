@@ -80,7 +80,7 @@ attribute vec3 aAcess;
 uniform float uVidaT; uniform float uAnima;`)
         .replace('#include <color_vertex>', `
   { float parte = aPL.x;
-    vColor = parte < 0.5 ? aPele : parte < 1.5 ? aTorso : parte < 2.5 ? aCalca : parte < 3.5 ? vec3(0.025) : parte < 4.5 ? aCabelo : aAcess; }`)
+    vColor.rgb = parte < 0.5 ? aPele : parte < 1.5 ? aTorso : parte < 2.5 ? aCalca : parte < 3.5 ? vec3(0.025) : parte < 4.5 ? aCabelo : aAcess; }`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
   // peças opcionais (cabelo comprido, chapéu, casaco, cachecol, mochila…): aOpc = 10·grupo + estilo; só aparece a peça
   // do estilo da pessoa (aEstilo: cabelo, chapéu, casaco, extra); as outras colapsam num ponto e não custam pixel
