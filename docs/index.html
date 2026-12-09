@@ -150,6 +150,13 @@
   body.sem-gl::after { content: '↻'; position: fixed; inset: 0; display: grid; place-items: center; z-index: 60; background: var(--papel); font: 48px Georgia, serif; color: var(--ouro); }
   #carregando { transition: opacity .6s, background-color .5s; }
   #carregando .caixa { display: grid; justify-items: center; gap: 14px; padding: 14px 22px; margin: 0 16px; border-radius: 8px; background: rgba(239,230,210,.86); }
+  /* o perfil de Basel desenhado em traço conforme a cidade carrega (2026-12-09, como o Living Utrecht): Rheinsprung,
+     Martinskirche, Rathaus, o Münster na Pfalz, a Mittlere Brücke e as torres da Roche */
+  #carregando .skyline { width: min(520px, 80vw); height: auto; fill: none; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; overflow: visible; }
+  #carregando .skyline .sombra { stroke: rgba(29,24,18,.12); }
+  #carregando .skyline .reno { stroke: rgba(70,110,130,.45); }
+  #carregando .skyline .tinta { stroke: var(--rubro); stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .5s ease-out; }
+  body.com-previa #carregando .skyline { width: min(300px, 70vw); } /* com a prévia atrás, o perfil segue se desenhando na caixa do pé */
   #carregando .barra { width: min(280px, 70vw); height: 4px; border-radius: 2px; background: rgba(40,30,20,.14); overflow: hidden; }
   #carregando .barra i { display: block; height: 100%; background: var(--ouro); transform: scaleX(0); transform-origin: left; transition: transform .35s ease-out; }
   #carregando small { font: 500 12px system-ui, sans-serif; font-style: normal; opacity: .6; min-height: 1.2em; }
@@ -194,6 +201,38 @@
   #tour-convite button::before { content: ""; border-left: 13px solid var(--tinta); border-top: 8px solid transparent; border-bottom: 8px solid transparent; }
   #tour-convite small { display: block; font: 500 13px Inter, sans-serif; opacity: .75; margin-top: 2px; text-align: left; }
 
+
+  /* ---------- rótulos sobre a cidade (rotulos.js, 2026-12-09): bairros em serifa, marcos em sans, o Reno em itálico ---------- */
+  #rotulos { position: fixed; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; transition: opacity .4s; }
+  #rotulos.fora { opacity: 0; }
+  .rot { position: absolute; left: 0; top: 0; white-space: nowrap; opacity: 0; transition: opacity .45s var(--ease); color: #fffaf0;
+    text-shadow: 0 1px 2px rgba(20,14,8,.75), 0 0 10px rgba(20,14,8,.45); will-change: transform, opacity; }
+  .rot.on { opacity: 1; }
+  .rot.bairro { font: 400 17px/1 'IM Fell English', Georgia, serif; letter-spacing: .02em; }
+  .rot.municipio { font-size: 21px; }
+  .rot.marco { font: 500 13px/1 Inter, system-ui, sans-serif; letter-spacing: .01em; }
+  .rot.agua { font: italic 400 19px/1 'IM Fell English', Georgia, serif; color: #dcecf2; letter-spacing: .08em; }
+  @media (prefers-reduced-motion: reduce) { .rot { transition: none; } }
+
+  /* ---------- interface enxuta (2026-12-09, como o Living Utrecht: a cidade ocupa a tela) ---------- */
+  /* as ações numa barra fina só, em vez de pílulas soltas */
+  #topo .acoes { background: rgba(239,230,210,.78); border: 1px solid var(--linha); border-radius: 999px; padding: 3px; gap: 3px; backdrop-filter: blur(6px); align-items: center; }
+  #topo .acoes .chip, #topo .acoes .btn:not(#tour-abrir):not(#jogo-abrir) { border-color: transparent; background: transparent; }
+  #topo .acoes .chip:has(input:checked) { background: var(--tinta); }
+  #topo .acoes #linguas { border-color: transparent; background: transparent; }
+  body.noite #topo .acoes { background: rgba(24,22,30,.78); border-color: rgba(232,225,208,.18); }
+  body.noite #topo .acoes .chip:not(:has(input:checked)), body.noite #topo .acoes .btn:not(#tour-abrir):not(#jogo-abrir), body.noite #topo .acoes #linguas { background: transparent; border-color: transparent; }
+  body.noite #topo .acoes .chip:has(input:checked) { background: var(--ouro); }
+  #marca { padding: 6px 12px 7px; } #marca h1 { font-size: 26px; } #marca .stab { height: 32px; }
+  /* o painel abre recolhido também no computador: só o relógio e a estação; um clique no relógio abre o resto */
+  #agora { cursor: pointer; }
+  #agora::after { content: "▾"; margin-left: 4px; font: 15px Inter, sans-serif; opacity: .55; transition: transform .2s; align-self: center; }
+  #painel.fechado #agora::after { transform: rotate(180deg); }
+  #painel.fechado { width: auto; padding: 8px 14px; }
+  #painel.fechado #sol-ctl, #painel.fechado .chaves, #painel.fechado .nota, #painel.fechado #legenda-linhas { display: none; }
+  #painel.fechado #agora { margin: 0; font-size: 34px; }
+  #creditos { opacity: .7; }
+
   @media (max-width: 640px) {
     #marca h1 { font-size: 24px; } #marca p { display: none; } #marca .stab { height: 26px; } #marca { gap: 7px; }
     #painel { left: 16px; right: 16px; width: auto; bottom: 12px; padding: 10px 12px; }
@@ -212,7 +251,7 @@
 </head>
 <body>
 <canvas id="cena"></canvas>
-<div id="carregando"><div class="caixa"><span data-i18n="carregando">Drawing the city…</span><div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><small id="carga-etapa"></small></div></div>
+<div id="carregando"><div class="caixa"><svg class="skyline" viewBox="0 0 560 140" aria-hidden="true"><path class="sombra" pathLength="1" d="M0 118H560 M8 118V98L16 90 24 98V118 M24 118V94H34V88L40 82 46 88V94H52V118 M52 118V100L62 90 72 100V118 M72 118V92L78 86 84 92V118 M84 118V102H98V118 M98 118V70H108V118 M98 70L103 46 108 70 M108 118V96L118 86 128 96V118 M128 118V100H142V118 M142 118V60H152V118 M142 60L147 48 152 60 M144 118V100H150 M152 118V90L160 84 168 90H178V118 M178 118V96L186 88 194 96V118 M196 118V104H300V118 M206 104V74H222V104 M206 74L214 30 222 74 M210 60H218 M222 104V82L240 70 268 70 286 82V104 M240 70V82 M268 70V82 M286 104V76H300V104 M286 76L293 38 300 76 M289 62H297 M300 118V96L310 88 320 96V118 M320 118V92H334V118 M334 118V98L344 90 354 98V118 M354 118V100H372V118 M372 118V94L380 88 388 94V118 M430 118V30L434 26H454L458 30V118 M434 26V18H454V26 M440 118V40 M448 118V40 M470 118V52L474 48H488L492 52V118 M474 48V42H488V48 M24 118V128 M24 128Q40 116 56 128 M56 128Q72 116 88 128 M88 128Q104 116 120 128 M120 128Q136 116 152 128 M152 128Q168 116 184 128 M184 128V118"/><path class="reno" d="M0 134Q35 130 70 134T140 134T210 134T280 134T350 134T420 134T490 134T560 134"/><path class="tinta" pathLength="1" d="M0 118H560 M8 118V98L16 90 24 98V118 M24 118V94H34V88L40 82 46 88V94H52V118 M52 118V100L62 90 72 100V118 M72 118V92L78 86 84 92V118 M84 118V102H98V118 M98 118V70H108V118 M98 70L103 46 108 70 M108 118V96L118 86 128 96V118 M128 118V100H142V118 M142 118V60H152V118 M142 60L147 48 152 60 M144 118V100H150 M152 118V90L160 84 168 90H178V118 M178 118V96L186 88 194 96V118 M196 118V104H300V118 M206 104V74H222V104 M206 74L214 30 222 74 M210 60H218 M222 104V82L240 70 268 70 286 82V104 M240 70V82 M268 70V82 M286 104V76H300V104 M286 76L293 38 300 76 M289 62H297 M300 118V96L310 88 320 96V118 M320 118V92H334V118 M334 118V98L344 90 354 98V118 M354 118V100H372V118 M372 118V94L380 88 388 94V118 M430 118V30L434 26H454L458 30V118 M434 26V18H454V26 M440 118V40 M448 118V40 M470 118V52L474 48H488L492 52V118 M474 48V42H488V48 M24 118V128 M24 128Q40 116 56 128 M56 128Q72 116 88 128 M88 128Q104 116 120 128 M120 128Q136 116 152 128 M152 128Q168 116 184 128 M184 128V118"/></svg><span data-i18n="carregando">Drawing the city…</span><div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><small id="carga-etapa"></small></div></div>
 <script>
 // barra de progresso da abertura: os bytes das malhas grandes (compacta.js) levam até 68%; as etapas de montagem
 // (cidade.js, carga.etapa) o resto. Nunca anda para trás.
@@ -225,6 +264,7 @@
     const el = document.querySelector('#carregando .barra');
     if (!el) return;
     el.firstElementChild.style.transform = `scaleX(${feito})`;
+    const sk = document.querySelector('#carregando .skyline .tinta'); if (sk) sk.style.strokeDashoffset = String(1 - feito);
     el.setAttribute('aria-valuenow', Math.round(feito * 100));
     // com a prévia (previa.js) desenhada, o véu fica transparente e a caixa desce para o pé da tela
     const a = previa ? 0 : vista ? Math.max(0.08, 1 - 0.92 * Math.min(1, (feito - 0.84) / 0.14)) : 1;
@@ -279,7 +319,7 @@ const R=Response.prototype;for(const k of['arrayBuffer','json','text','blob'])if
   <div id="legenda-linhas" hidden aria-label="linhas de bonde"></div>
   <p class="nota" data-i18n-html="nota">The city opens at Basel’s current time and date and follows the clock; changing the hour, the date or night freezes it. The season changes the trees, the clothes, the light and who is out on the Rheinbord. Click a building for its year, floors and use in the federal register (GWR). By <a href="https://extrapolo.com" target="_blank" rel="noopener">extrapolo.com</a></p>
 </aside>
-<script>{const p=document.getElementById('painel'),a=document.getElementById('agora'),m=matchMedia('(max-width: 640px)');if(m.matches){p.classList.add('fechado');a.setAttribute('role','button');a.tabIndex=0}const s=()=>a.setAttribute('aria-expanded',String(!p.classList.contains('fechado'))),t=()=>{if(!m.matches)return;p.classList.toggle('fechado');s()};a.addEventListener('click',t);a.addEventListener('keydown',e=>{if(m.matches&&(e.key==='Enter'||e.key===' ')){e.preventDefault();t()}});if(m.matches)s()}</script>
+<script>{/* recolhido ao abrir em qualquer tela (2026-12-09): o relógio abre e fecha o resto */const p=document.getElementById('painel'),a=document.getElementById('agora');p.classList.add('fechado');a.setAttribute('role','button');a.tabIndex=0;const s=()=>a.setAttribute('aria-expanded',String(!p.classList.contains('fechado'))),t=()=>{p.classList.toggle('fechado');s()};a.addEventListener('click',t);a.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();t()}});s()}</script>
 
 <article id="ficha" hidden aria-live="polite">
   <button class="x" type="button" aria-label="Fechar" data-i18n-aria="fechar">×</button>
@@ -288,7 +328,7 @@ const R=Response.prototype;for(const k of['arrayBuffer','json','text','blob'])if
   <dl id="f-dl"></dl>
 </article>
 
-<div id="creditos" data-i18n-html="creditos">Buildings and terrain © <a href="https://www.swisstopo.admin.ch">swisstopo</a> · year, floors and flats: GWR (FSO) via <a href="https://data.bs.ch">data.bs.ch</a> · streets © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · tram timetables: <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> · counts and swimming zones: <a href="https://data.bs.ch">data.bs.ch</a></div>
+<div id="creditos" data-i18n-html="creditos">Buildings and terrain © <a href="https://www.swisstopo.admin.ch">swisstopo</a> · year, floors and flats: GWR (FSO) via <a href="https://data.bs.ch">data.bs.ch</a> · streets © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · tram timetables: <a href="https://opentransportdata.swiss">opentransportdata.swiss</a> · counts, swimming zones and districts: <a href="https://data.bs.ch">data.bs.ch</a></div>
 
 <div id="tour-convite" hidden><button type="button"><span><span data-i18n="convite">Start the tour</span><small data-i18n="convite-sub">2 minutes, with sound</small></span></button></div>
 <div id="tour" hidden>

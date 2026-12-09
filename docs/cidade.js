@@ -1,6 +1,7 @@
 // Basel em 3D: prédios do swissBUILDINGS3D com o ano do GWR, relevo swissALTI3D, Reno, ruas e
 // bondes do OSM; máquina do tempo no shader (cada prédio sobe no ano de construção), cor por época,
 // noite com janelas acesas e ficha do prédio ao clicar. Dados gerados por script/predios.py.
+import './bruma.js'; // a névoa em camada (bruma.js) antes de qualquer shader compilar
 import './previa.js'; // a cidade leve da abertura, já baixando (previa.js)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -23,9 +24,10 @@ import { tarefa, Falhas } from './carga.js'; // pool de workers da carga sob dem
 import { sopa } from './carga_tarefas.js';
 import { baixa, baixaJSON, bufDe } from './rede.js'; // nova tentativa e tempo-limite por inatividade: um tropeço da rede não derruba a abertura
 import { vestirQuadrado, pontes as pontesCantao } from './ruas_cantao.js'; // ruas desenhadas no cantão (script/ruas_cantao.py)
-import { atualizarNuvens, TEMPO } from './nuvens.js';
+import { atualizarNuvens, TEMPO, criarPlacasNuvens } from './nuvens.js';
 import { vestirNeve, atualizarNeve, NEVE } from './neve.js';
 import { criarRoche } from './roche.js';
+import { criarRotulos } from './rotulos.js';
 import { criarEntorno } from './entorno.js';
 import { mascaraRios } from './rios.js';
 import { ordenarPorBloco, permutar, malhasPorBloco, soltarAposSubir, atualizarLOD } from './blocos.js';
@@ -116,7 +118,9 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.maxPolarAngle = THREE.MathUtils.degToRad(86);
 controls.minDistance = 25;
-controls.maxDistance = 2600;
+// zoom longo (2026-12-09, pedido): de 2,6 km para 12 km, acima das nuvens baixas e médias (placas em nuvens.js); o
+// alcance da câmera (near/far) acompanha a distância em degraus (ajustarAlcance)
+controls.maxDistance = 12000;
 controls.screenSpacePanning = false;
 // como num mapa (pedido de 2026-11-19): botão esquerdo arrasta o mapa, o direito gira; no toque, um dedo arrasta e dois giram e dão zoom
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
@@ -665,7 +669,7 @@ function blocosSobDemanda(agora) {
   tBlocos = agora;
   const p = camera.position, dist = (b) => Math.hypot((b.x0 + b.x1) / 2 - p.x, (b.z0 + b.z1) / 2 - p.z) - Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2;
   for (const [k, L] of [...lotes]) if (dist(L.b) > RAIO_DESCARTE) soltarBloco(k); // (o bloco guardado no lote: sem procurar no índice de 460 a cada vez)
-  if (lotes.size >= MAX_TARDIOS) return;
+  if (lotes.size >= MAX_TARDIOS || p.y > 2500) return; // do alto (zoom longo) o detalhe não se vê: não baixa
   let melhor = null, dm = RAIO_CARGA;
   for (const b of INDICE_BLOCOS) { if (INICIAIS.has(b.k) || lotes.has(b.k) || !falhos.pode(b.k, agora)) continue; const d = dist(b); if (d < dm) { dm = d; melhor = b; } }
   if (melhor) { carregando = melhor.k; carregarBloco(melhor).then(() => falhos.limpa(melhor.k), (e) => { console.warn('bloco', melhor.k, e); falhos.marca(melhor.k, e); }).finally(() => { carregando = null; }); }
@@ -819,6 +823,7 @@ function quadradosSobDemanda(agora) {
   tQ = agora;
   const p = camera.position, dist = (q) => Math.hypot(q.x0 + 500 - p.x, q.z0 + 500 - p.z) - 707;
   for (const [k, m] of quadrados) { const q = INDICE_TERRENO.quadrados.find((x) => x.k === k); if (dist(q) > 2600) { cena.remove(m); m.userData.soltar?.(); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); quadrados.delete(k); VIDA_CANTAO?.sai(k); const cg = chaoGrosso.get(k); if (cg) cg.visible = true; } }
+  if (p.y > 2500) return; // do alto (zoom longo) o relevo fino não se vê: não baixa
   let melhor = null, dm = 1600;
   for (const q of INDICE_TERRENO.quadrados) { if (quadrados.has(q.k) || !quadFalhos.pode(q.k, agora)) continue; const d = dist(q); if (d < dm) { dm = d; melhor = q; } }
   if (melhor) { carregandoQ = melhor.k; carregarQuadrado(melhor, INDICE_TERRENO).then(() => quadFalhos.limpa(melhor.k), (e) => { console.warn('quadrado', melhor.k, e); quadFalhos.marca(melhor.k, e); }).finally(() => { carregandoQ = null; }); }
@@ -1096,7 +1101,8 @@ function adaptarResolucao(dt, agora) {
   let novo = RES.pr;
   if (RES.ema > 38 && RES.pr > RES.min) { novo = Math.max(RES.min, RES.pr - 0.25); RES.baixou = agora; }
   else if (RES.ema < 20 && RES.pr < RES.max && agora - RES.baixou > 15000) novo = Math.min(RES.max, RES.pr + 0.25);
-  if (novo !== RES.pr) { RES.pr = novo; renderer.setPixelRatio(novo); redimensionar(); }
+  // completo: a tela fica na densidade dela e só a resolução interna do composer muda (ceu.js, passe final com CAS)
+  if (novo !== RES.pr) { RES.pr = novo; if (ceu.render && !leve) ceu.resInterna = novo; else renderer.setPixelRatio(novo); redimensionar(); }
 }
 
 // a câmera para o som: distância, inclinação, rumo, velocidade e giro (lidos por som.js)
@@ -1106,13 +1112,43 @@ let ant = null;
 const cDia = { hemi: new THREE.Color(0xfff6e4), hemiChao: new THREE.Color(0xb9a785), sol: new THREE.Color(0xfff0d6) };
 const cNoite = { hemi: new THREE.Color(0x4a5a86), hemiChao: new THREE.Color(0x1d1a22), sol: new THREE.Color(0x9fb3e8) };
 let tQuadro = 0;
+// near e far da câmera pela distância ao alvo, em degraus de ~25%: do alto, com near 1 m, a profundidade perdia precisão e
+// os telhados tremiam; com far fixo de 12 km o horizonte sumia acima das nuvens. A projeção nova refaz as cascatas
+let alcanceAnt = 0;
+function ajustarAlcance() {
+  const d = Math.max(camera.position.distanceTo(controls.target), camera.position.y);
+  const degrau = 1.25 ** Math.round(Math.log(Math.max(d, 400) / 400) / Math.log(1.25));
+  if (degrau === alcanceAnt) return; alcanceAnt = degrau;
+  camera.near = Math.min(30, Math.max(1, degrau * 0.6)); camera.far = Math.max(12000, degrau * 400 * 9);
+  camera.updateProjectionMatrix(); ceu.alcanceMudou?.();
+}
+const NUVENS_ALTO = criarPlacasNuvens(cena);
+// o giro da abertura (2026-12-09, como o Living Utrecht): a câmera gira ~90° em torno da cidade, em ~6 s (a volta
+// inteira levava 27 s, longa demais, pedido), e para antes se alguém tocar; nada disso com ?cam, vista no link, tour, jogo ou movimento reduzido
+const GIRO = { on: false, feito: 0, azAnt: 0 };
+let ROT = null; // rótulos (rotulos.js), montados depois da abertura
+function iniciarGiro() {
+  if (CAM || location.hash.length > 1 || q.get('tour') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  GIRO.on = true; GIRO.feito = 0; GIRO.azAnt = lerCamera().az;
+  controls.autoRotate = true; controls.autoRotateSpeed = 2.6; // ~23 s por volta inteira: 90° em ~6 s
+  controls.addEventListener('start', pararGiro, { once: true });
+}
+function pararGiro() { GIRO.on = false; controls.autoRotate = false; }
+function giro() {
+  if (!GIRO.on) return;
+  if (document.body.classList.contains('touring') || window.jogo?.ativo?.() || RUA.on) return pararGiro();
+  const az = lerCamera().az; let d = az - GIRO.azAnt; d = Math.atan2(Math.sin(d), Math.cos(d)); GIRO.azAnt = az;
+  GIRO.feito += Math.abs(d); if (GIRO.feito >= Math.PI / 2) pararGiro();
+}
 function quadro(agora) {
   requestAnimationFrame(quadro);
   const dtq = agora - (tQuadro || agora);
   andarRua(Math.min(0.05, dtq / 1000)); tQuadro = agora;
   trocarLOD(agora); blocosSobDemanda(agora); quadradosSobDemanda(agora); if (atualizarLOD(camera, agora)) renderer.shadowMap.needsUpdate = true; zoomLOD();
   adaptarResolucao(dtq, agora);
-  if (!(typeof window.tour?.ativo === "function" && window.tour.ativo()) && !window.jogo?.ativo()) controls.update();
+  giro();
+  if (!(typeof window.tour?.ativo === "function" && window.tour.ativo()) && !window.jogo?.ativo()) controls.update(controls.autoRotate ? Math.min(0.1, dtq / 1000) : undefined); // dt só no giro: com dt o amortecimento nunca assenta e o AO guardado (ceu.js) era refeito a cada quadro
+  ajustarAlcance();
   // nunca abaixo do chão nem dentro do Reno: a câmera fica ao menos 1,5 m acima do relevo (ou da água)
   { const p = camera.position;
     const h = foraREC(p.x, p.z) ? 0 : altura(p.x, p.z); // fora do recorte só há o Reno
@@ -1148,11 +1184,16 @@ function quadro(agora) {
   Object.assign(camSom, { dist: c.dist, polar: c.polar, az: c.az });
   MARC.atualiza(U.uSel.value);
   VIDA.atualizar(agora); VIDA_CANTAO?.atualizar(agora);
-  U.uApagao.value += (apagaAlvo - U.uApagao.value) * 0.06; // apaga em ~1 s, como o comando às 4h em ponto
+  U.uApagao.value += (apagaAlvo - U.uApagao.value) * 0.06;
+  if (CH?.luzNoite) { CH.luzNoite.value = U.uNoite.value * (1 - U.uApagao.value); // luz das ruas (chao.js)
+    // a máscara só é montada na primeira vez que escurece: quem visita de dia não paga os ~13 MP de canvas
+    if (CH.luzNoite.value > 0.01 && CH.montarLuzRuas) { const f = CH.montarLuzRuas; CH.montarLuzRuas = null; setTimeout(() => { try { f(); } catch (e) { console.warn('luz das ruas', e); } }, 0); } } // apaga em ~1 s, como o comando às 4h em ponto
   FAS?.atualizar(agora, camera, U.uNoite.value, U.uApagao.value);
   atualizarNuvens(agora, ceu);
   atualizarNeve(agora, ceu, cena, camera, leve);
   ceu.atualizar(agora);
+  NUVENS_ALTO.atualizar(camera, U.uNoite.value, cena.fog.color);
+  ROT?.atualizar(agora, RUA.on || document.body.classList.contains('touring') || !!window.jogo?.ativo?.() || q.get('rotulos') === '0');
   if (sol.castShadow) { // a sombra do modo leve acompanha a câmera, em passos de 8 m (sem tremer a cada quadro)
     // e cresce com a distância (2026-11-22): o quadrado fixo de 1,2 km ficava inteiro na tela vista do alto, um retângulo
     // escuro andando sobre a cidade. Em degraus de 25%, para não refazer a projeção a cada quadro
@@ -1170,10 +1211,18 @@ function quadro(agora) {
   { const m = camera.matrixWorld.elements; let mudou = false;
     for (let i = 0; i < 16; i++) if (Math.abs(m[i] - camAnt[i]) > 1e-4) { mudou = true; camAnt[i] = m[i]; }
     // perto de um bonde andando (a < 150 m do alvo, câmera a < 300 m) a sombra dele pularia 0,5 m a cada dois quadros: todo quadro
-    renderer.shadowMap.needsUpdate = mudou || (++nQuadro & 1) === 0 || (camSom.dist < 300 && VIDA.bondePerto() < 150); }
+    // (2026-12-09, o Living Utrecht) de longe (> 700 m, onde gente e carros já somem, zoomLOD) nada que faça sombra se
+    // mexe de um quadro para o outro: com a câmera parada a sombra só é refeita quando o sol anda ~0,1° ou a cidade muda
+    // (carga de blocos e quadrados, que já pedem needsUpdate)
+    const e = ceu.estado(), solMudou = Math.abs(e.altitude - solAnt[0]) + Math.abs(e.azimute - solAnt[1]) > 0.002;
+    if (solMudou || mudou) { solAnt[0] = e.altitude; solAnt[1] = e.azimute; }
+    // os bondes seguem visíveis (e com sombra) até ~2,6 km: até lá a sombra é refeita a cada 5 quadros, para não ficar parada
+    // na rua com o bonde já longe; perto (< 700 m, gente e carros), quadro sim, quadro não
+    const n = ++nQuadro, perto = camSom.dist < 700, medio = camSom.dist < 2600;
+    renderer.shadowMap.needsUpdate = renderer.shadowMap.needsUpdate || mudou || solMudou || (perto && (n & 1) === 0) || (medio && n % 5 === 0) || (camSom.dist < 300 && VIDA.bondePerto() < 150); }
   ceu.render();
 }
-const camAnt = new Float32Array(16); let nQuadro = 0;
+const camAnt = new Float32Array(16), solAnt = [0, 0]; let nQuadro = 0;
 renderer.shadowMap.autoUpdate = false;
 // entorno (entorno.js): o chão em volta e o Reno da fronteira alemã à francesa; a cidade não termina mais numa borda
 const ENTORNO = q.get('entorno') === '0' ? null : await criarEntorno({ cena, pais: mascaraPais(FRONTEIRA) }).catch(() => null);
@@ -1264,6 +1313,7 @@ orto.carrega(); // tiles chegam depois da abertura
 if (FACH_FILA.length) montarFachadasRestantes(); // fachadas dos blocos de longe, em fatias ociosas
 carga?.etapa(1, '');
 $('carregando').classList.add('fora');
+iniciarGiro();
 window.previa?.fechar(); // a cidade completa entra no lugar da prévia
 if (q.get('cantao') !== '0') setTimeout(() => carregarCantao().catch((e) => console.warn('cantão', e)), 1500); // Riehen e Bettingen, depois da abertura
 
@@ -1290,5 +1340,6 @@ window.cidade = {
   dentro: CH.dentro, origem: meta.origem_lv95, caixasDoBloco: caixasDoBlocoK, lotes: () => lotes, quadrados, fronteira: FRONTEIRA, alturaCantao: null,
   luzesBici,
 };
+criarRotulos({ camera, controls, altura, centro }).then((r) => { ROT = r; }).catch((e) => console.warn('rótulos', e));
 await import('./tour.js');
 await import('./jogo.js');

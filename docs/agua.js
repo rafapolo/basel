@@ -6,6 +6,7 @@
 import { ceu, corDoCeu } from './ceu.js';
 import { MITTLERE, vaosMittlere } from './marcos.js';
 import { cotaPonta } from './chao.js';
+import { GLSL_BRUMA } from './bruma.js';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -330,6 +331,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   const FRAG = `
     ${COMUM}
     uniform sampler2D tDiffuse; varying vec4 vUvR; varying vec3 vMundo; varying float vFora;
+    ${GLSL_BRUMA}
     float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -392,11 +394,24 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       } else {
         vec2 uv = vUvR.xy / vUvR.w + g * 0.035;
         vec4 tr = texture2D(tDiffuse, uv);
-        refl = mix(ceuR, tr.rgb, tr.a * 0.55); // reflexo das casas mais brando (Street View: na água real ele é suave e turvo)
+        // 2026-12-09 (o Living Utrecht): o espelho manda, quebrado pelas ondas; a água escura em vez de turquesa opaca
+        refl = mix(ceuR, tr.rgb, tr.a * 0.82);
+        // colunas de luz: de noite, só as luzes de verdade (janelas, postes, pontes; o que passa de ~0,5 no reflexo HDR)
+        // se esticam na direção de quem olha, em faixas verticais tremidas pelas ondas
+        if (uNoite > 0.05) {
+          vec3 col = vec3(0.0);
+          for (int k = 1; k <= 8; k++) {
+            float fk = float(k);
+            vec2 o = vec2(g.x * 0.02 * fk + sin(p.x * 0.9 + uTempo * 2.0 + fk) * 0.0015, 0.011 * fk);
+            vec3 c = texture2D(tDiffuse, uv + o).rgb;
+            col += max(c - 0.45, 0.0) * (1.0 - fk / 9.0);
+          }
+          refl += col * 0.55 * uNoite * (0.6 + 0.4 * smoothstep(0.0, 0.3, length(g)));
+        }
       }
       // corpo da água: mais claro e verde perto da margem (raso), escuro ao meio
-      vec3 corpo = mix(uRasa, uFunda, smoothstep(1.0, 22.0, dMargem)) * (0.04 + 0.96 * uLuz);
-      corpo += uHoriz * 0.04;
+      vec3 corpo = mix(uRasa, uFunda, smoothstep(1.0, 22.0, dMargem)) * (0.04 + 0.96 * uLuz) * (uRefl > 0.5 ? 0.72 : 1.0);
+      corpo += uHoriz * 0.025;
       vec3 cor = mix(corpo, refl, fres) + brilho * fres * 1.2;
       // espuma: manchas que descem a corrente, coladas nas margens e nos pilares
       vec2 pf = p * 0.8 - uFluxo * uDeriva * 1.3; // uDeriva: o tempo vezes a força da correnteza do mês
@@ -413,7 +428,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       float alfa = mix(0.62, 0.97, smoothstep(0.0, 5.0, dMargem));
       alfa = max(alfa, max(espuma, fres));
       float dist = length(vMundo - cameraPosition);
-      cor = mix(cor, uFogCor, smoothstep(uFogPerto, uFogLonge, dist));
+      cor = mix(cor, uFogCor, brumaF(dist, cameraPosition.y, vMundo.y, uFogPerto, uFogLonge)); // a mesma bruma em camada (bruma.js)
       if (vFora > 0.5) {
         // a água de fora some com a distância do recorte (80 a 650 m; longe, a faixa escura subia pela névoa do horizonte
         // como uma sombra no céu) e fora da Suíça, onde tudo é preto (como em entorno.js)

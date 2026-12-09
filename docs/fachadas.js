@@ -508,6 +508,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           parede *= 1.0 + f * (0.05 * (fhn(vec2(u, v) * 3.0) - 0.5) + 0.07 * (fhn(vec2(u, v) * 0.8 + wseed * 40.0) - 0.5));
           // reboco de depois de 1950: mais branco e cinza que o das casas antigas
           if (ep < 1.5) parede = mix(parede, vec3(dot(parede, vec3(0.3, 0.59, 0.11))), 0.4);
+          parede = mix(vec3(dot(parede, vec3(0.3, 0.59, 0.11))), parede, 0.86) * 0.97; // reboco menos pastel (a cor de maquete)
         }
         // sujeira perto do chão e sombra sob o beiral
         parede *= mix(0.80, 1.0, smoothstep(0.0, 1.6, v)) * mix(0.9, 1.0, smoothstep(0.0, 0.5, hW - v));
@@ -669,6 +670,9 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
         if (mat < 2.5) parede *= 1.0 - 0.10 * (1.0 - smoothstep(0.0, 1.4, hW - v)) * smoothstep(0.3, 0.7, fhn(vec2(u * 3.0, 1.0) + wseed));
         // lintel/cordão entre andares nas casas de reboco
         if (mat < 0.5 && fv < 0.035 && ri > 0.5 && tem < 0.5) parede *= 0.93;
+        // faixas de andar de longe (2026-12-09, o Living Utrecht): quando a janela já virou média, o prédio ainda mostra os
+        // andares como faixas, uma linha escura na laje de cada um (larga o bastante para caber num pixel)
+        if (dist < 0.9 && ri > 0.5) { float bw = clamp(lw * 1.4 / max(fh, 1.0), 0.05, 0.3); parede *= 1.0 - 0.2 * (1.0 - dist) * (1.0 - smoothstep(bw * 0.6, bw, fv)); }
         // cor por distância: de longe a janela vira uma média escura
         vec3 saida = mix(parede, cJan, tem * (0.35 + 0.65 * dist));
         if (tem > 0.5 && dist < 0.5) saida = mix(parede * 0.84, saida, dist * 2.0);

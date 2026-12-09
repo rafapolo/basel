@@ -111,7 +111,9 @@ export function criaOrtofoto(THREE, renderer, controls, base = 'data/ortofoto/')
       vec3 telha = diffuseColor.rgb * idade * clamp(0.78 + 0.55 * (lum - 0.35), 0.7, 1.15);
       float musgo = smoothstep(0.15, 0.55, -nC.z) * smoothstep(0.45, 0.8, fract(sin(dot(floor(pT * 1.3), vec2(12.9898, 78.233))) * 43758.5453));
       telha = mix(telha, vec3(0.30, 0.31, 0.21), musgo * 0.35);
-      foto = mix(foto, telha, inclinado * 0.85);
+      // 2026-12-09 (o Living Utrecht): a telha só dava a luz da foto e os telhados de longe saíam num vermelho uniforme;
+      // agora a cor da foto também entra (telhas novas, velhas, de ardósia, chapas), e a do vértice segura o tom
+      foto = mix(foto, telha, inclinado * 0.74);
       diffuseColor.rgb = mix(diffuseColor.rgb, foto, teto);
     }
   }`);

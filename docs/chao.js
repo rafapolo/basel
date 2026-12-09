@@ -147,9 +147,41 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
   };
   const [x0, z0, x1, z1] = [meta.recorte_lv95[0] - meta.origem_lv95[0], -(meta.recorte_lv95[3] - meta.origem_lv95[1]),
     meta.recorte_lv95[2] - meta.origem_lv95[0], -(meta.recorte_lv95[1] - meta.origem_lv95[1])];
+  // luz das ruas à noite (2026-12-09, o Living Utrecht): uma máscara pela classe do OSM, avenidas claras, ruas de bairro
+  // fracas, caminhos de parque quase apagados; desenhada uma vez num canvas (~1,7 m por pixel) e borrada para virar halo
+  // Vai no canal alfa de ruas_b (a imagem é RGB, o alfa estava livre): uma textura a mais estourava os 16 samplers do
+  // shader do chão com as cascatas de sombra. Montada depois da abertura (o laço em 13 MP levava segundos): até lá a
+  // textura é a ruas_b pura, e o uniform troca de valor sem recompilar
+  function montarLuzRuas() {
+    const W = imB.naturalWidth, H = imB.naturalHeight, k = 4, w = Math.ceil(W / k), h = Math.ceil(H / k);
+    // as linhas num canvas 4 vezes menor; o halo é um blur nesse canvas pequeno
+    const cp = document.createElement('canvas'); cp.width = w; cp.height = h;
+    const gp = cp.getContext('2d'), sx = w / (x1 - x0), sz = h / (z1 - z0);
+    const NIVEL = { primary: [1, 16], secondary: [0.9, 14], tertiary: [0.75, 12], primary_link: [0.8, 10], secondary_link: [0.7, 10], motorway_link: [0.7, 10],
+      unclassified: [0.5, 9], residential: [0.45, 9], living_street: [0.4, 8], pedestrian: [0.55, 10], road: [0.4, 8], service: [0.22, 6],
+      footway: [0.12, 4], path: [0.06, 3], cycleway: [0.15, 4], steps: [0.12, 3], platform: [0.5, 6] };
+    gp.fillStyle = '#000'; gp.fillRect(0, 0, w, h); gp.lineCap = gp.lineJoin = 'round'; gp.globalCompositeOperation = 'lighten';
+    for (const l of ruas?.linhas || []) {
+      const n = NIVEL[l.t]; if (!n || l.c.length < 4) continue;
+      const v = Math.round(255 * n[0]); gp.strokeStyle = `rgb(${v},${v},${v})`; gp.lineWidth = Math.max(1, n[1] * sx);
+      gp.beginPath(); for (let i = 0; i < l.c.length; i += 2) { const px = (l.c[i] - x0) * sx, pz = (l.c[i + 1] - z0) * sz; i ? gp.lineTo(px, pz) : gp.moveTo(px, pz); } gp.stroke();
+    }
+    const cb = document.createElement('canvas'); cb.width = w; cb.height = h; const gb = cb.getContext('2d', { willReadFrequently: true });
+    gb.filter = 'blur(1.5px)'; gb.drawImage(cp, 0, 0);
+    const luz = gb.getImageData(0, 0, w, h).data;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(imB, 0, 0);
+    const px = g.getImageData(0, 0, W, H).data;
+    for (let y = 0, i = 3; y < H; y++) { const ly = Math.min(h - 1, (y / k) | 0) * w; for (let x = 0; x < W; x++, i += 4) px[i] = luz[(ly + ((x / k) | 0)) * 4]; }
+    const t = new THREE.DataTexture(px, W, H, THREE.RGBAFormat);
+    t.flipY = false; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.anisotropy = 8; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
+    t.onUpdate = () => { t.image.data = null; }; // depois de subir para a GPU, solta os 54 MB do JS (perder o contexto recarrega a página)
+    const velha = U.uRuasB.value; U.uRuasB.value = t; velha.dispose();
+  }
   const U = {
     uRuasA: { value: mk(imA) }, uRuasB: { value: mk(imB) }, uRuasRet: { value: new THREE.Vector4(x0, z0, 1 / (x1 - x0), 1 / (z1 - z0)) },
-    uRuasOn: { value: 1 },
+    uRuasOn: { value: 1 }, uLuzNoite: { value: 0 },
   };
 
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
@@ -161,6 +193,7 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec2 vChaoP; varying float vChaoY; uniform sampler2D uRuasA; uniform sampler2D uRuasB; uniform vec4 uRuasRet; uniform float uRuasOn;
+uniform float uLuzNoite;
 float hsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hsh(i), hsh(i + vec2(1, 0)), f.x), mix(hsh(i + vec2(0, 1)), hsh(i + vec2(1, 1)), f.x), f.y); }
@@ -246,6 +279,11 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
       // encosta íngreme (as margens do Reno sob a Pfalz e o Rheinsprung, os taludes): a foto aérea, vista de cima, esticava
       // num borrão verde na parede; ali vira muro de arrimo em blocos de arenito e calcário, com hera aqui e ali
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  if (uLuzNoite > 0.01) { // luz das ruas: sódio quente nas avenidas, LED mais frio e fraco nas de bairro
+    vec2 uvL = (vChaoP - uRuasRet.xy) * uRuasRet.zw;
+    float l = texture2D(uRuasB, uvL).a * step(0.0, uvL.x) * step(uvL.x, 1.0) * step(0.0, uvL.y) * step(uvL.y, 1.0);
+    totalEmissiveRadiance += mix(vec3(0.55, 0.5, 0.42), vec3(1.0, 0.66, 0.32), smoothstep(0.5, 0.9, l)) * l * l * 1.4 * uLuzNoite;
+  }
   { vec3 nW = inverseTransformDirection(normal, viewMatrix);
     float ingreme = 1.0 - smoothstep(0.5, 0.78, nW.y);
     if (ingreme > 0.01) {
@@ -417,5 +455,5 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     for (const q of [j * GX + i, j * GX + i + 1, (j + 1) * GX + i, (j + 1) * GX + i + 1]) if (grade[q] === VAZIO) return null;
     return altura(x, z);
   };
-  return { malha, altura, alturaBorda, dentro, grupo, ruas: (on) => { U.uRuasOn.value = on ? 1 : 0; grupo.visible = on; }, estat: { nv, nt } };
+  return { malha, altura, alturaBorda, dentro, grupo, ruas: (on) => { U.uRuasOn.value = on ? 1 : 0; grupo.visible = on; }, estat: { nv, nt }, luzNoite: U.uLuzNoite, montarLuzRuas };
 }

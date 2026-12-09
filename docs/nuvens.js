@@ -155,3 +155,50 @@ if (new URLSearchParams(location.search).get('tempo') === 'trovoada') {
   NUV.uNuvBaixa.value = 0.95; NUV.uNuvMedia.value = 0.8; NUV.uNuvCob.value = 0.95;
 }
 window.nuvens = NUV; // depuração e tour
+
+// ---------- placas de nuvens, vistas de cima (2026-12-09) ----------
+// Com o zoom longo a câmera passa da camada baixa (1,2 km) e da média (3,5 km). No céu (ceu.js) cada camada só existe como o
+// ponto onde o raio de visão a encontra, olhando para cima; acima dela, a cúpula para de desenhá-la e entra esta placa, uma
+// por camada, com o mesmo ruído no mesmo lugar do mundo (a nuvem não pula na troca). A placa anda com a câmera em passos
+// de 2 km (o ruído é do mundo, então ela não desliza) e some quando a câmera está abaixo da camada.
+// Iluminação: topo branco onde a nuvem é densa, base acinzentada nas bordas ralas, um pouco de sol (Lambert com a normal
+// tirada do gradiente da densidade) e a noite apagando tudo; a bruma azul da distância por cima.
+export function criarPlacasNuvens(cena) {
+  const camadas = [{ y: 1200, f: 'camadaBaixa', de: 950, lado: 60000 }, { y: 3500, f: 'camadaMedia', de: 3300, lado: 90000 }];
+  const placas = camadas.map((c) => {
+    const U = { ...NUV, uNoite: { value: 0 }, uVis: { value: 0 }, uFog: { value: new THREE.Color() } };
+    const m = new THREE.ShaderMaterial({
+      uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+      vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: `uniform float uNoite, uVis; uniform vec3 uFog; varying vec3 vW;
+${GLSL_NUVEM}
+      void main() {
+        float d = ${c.f}(vW.xz);
+        if (d < 0.01) discard;
+        float e = 40.0, dx = ${c.f}(vW.xz + vec2(e, 0.0)) - d, dz = ${c.f}(vW.xz + vec2(0.0, e)) - d;
+        vec3 n = normalize(vec3(-dx * 3.0, 1.0, -dz * 3.0));
+        float sol = max(dot(n, normalize(uSolDir)), 0.0) * uNuvDia;
+        vec3 cor = mix(vec3(0.84, 0.86, 0.9), vec3(1.0, 0.98, 0.95), smoothstep(0.2, 1.0, d)) * (0.7 + 0.4 * sol); // vista de cima a nuvem é o lado iluminado: borda rala clara, não cinza
+        cor *= 1.0 - 0.9 * uNoite;
+        float dist = length(vW - cameraPosition);
+        cor = mix(cor, uFog, clamp(1.0 - exp(-dist / 45000.0), 0.0, 0.85));
+        gl_FragColor = vec4(cor, smoothstep(0.0, 0.6, d) * 0.95 * uVis);
+        #include <colorspace_fragment>
+      }`,
+    });
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(c.lado, c.lado).rotateX(-Math.PI / 2), m);
+    p.position.y = c.y; p.renderOrder = 5; p.frustumCulled = false; p.visible = false; p.name = 'nuvens ' + c.y;
+    cena.add(p);
+    return { p, U, c };
+  });
+  return {
+    atualizar(camera, noite, corFog) {
+      for (const { p, U, c } of placas) {
+        const v = THREE.MathUtils.smoothstep(camera.position.y, c.de, c.y - 50);
+        p.visible = v > 0.001; if (!p.visible) continue;
+        U.uVis.value = v; U.uNoite.value = noite; U.uFog.value.copy(corFog);
+        p.position.x = Math.round(camera.position.x / 2000) * 2000; p.position.z = Math.round(camera.position.z / 2000) * 2000;
+      }
+    },
+  };
+}

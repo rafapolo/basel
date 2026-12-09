@@ -1,6 +1,8 @@
 // Luz e céu de Basel: sol real (fórmulas do SunCalc) para a data e a hora locais, céu físico (Preetham, o
-// `Sky` do three.js), névoa tirada do mesmo céu, tone mapping ACES com exposição que se ajusta devagar,
+// `Sky` do three.js), névoa tirada do mesmo céu, tone mapping AgX com exposição que se ajusta devagar,
 // sombras em cascata (CSM), oclusão de ambiente (GTAO) e bloom só de noite. Modo leve: sem CSM, GTAO e bloom.
+// Desde 2026-12-09 (a imagem do Living Utrecht): AgX no lugar do ACES (menos saturado, cara de maquete), AO mais forte,
+// bruma em camada (bruma.js) e, no fim, um passe de cor e nitidez (CAS) que leva a imagem da resolução interna à da tela.
 //
 // API para outros módulos (árvores, Reno…): `import { ceu } from './ceu.js'` (ou `window.ceu`):
 //   ceu.estado()                  → { data, hora, altitude, azimute, dir, noite, dia, luz:{cor,intensidade}, nascer, poente }
@@ -148,6 +150,38 @@ const ceu = {
 };
 window.ceu = ceu;
 
+// ---------- passe final: cor de maquete e nitidez (2026-12-09) ----------
+// Vem depois do OutputPass (a imagem já em sRGB, na resolução interna) e desenha na tela: amostra com filtro linear e aplica o
+// CAS (contrast-adaptive sharpening, da AMD), que devolve a nitidez da ampliação sem halo; depois a cor: um pouco menos de
+// saturação, sombras levemente quentes, um S suave e uma vinheta discreta, como a imagem do Living Utrecht.
+const GRADE = { sat: 1.0, nitidez: 0.55, vinheta: 0.2 };
+function criarPasseFinal(ShaderPass) {
+  const p = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2(1 / 1024, 1 / 768) }, uSat: { value: GRADE.sat }, uNit: { value: GRADE.nitidez }, uVin: { value: GRADE.vinheta }, uNoite: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uTexel; uniform float uSat, uNit, uVin, uNoite; varying vec2 vUv;
+    vec3 px(vec2 o) { return texture2D(tDiffuse, vUv + o * uTexel).rgb; }
+    void main() {
+      vec3 a = px(vec2(0, -1)), b = px(vec2(-1, 0)), c = px(vec2(0)), d = px(vec2(1, 0)), e = px(vec2(0, 1));
+      // CAS: o peso negativo dos vizinhos cai onde o contraste local já é alto (nada de halo nas bordas dos telhados)
+      vec3 mn = min(min(min(a, b), min(d, e)), c), mx = max(max(max(a, b), max(d, e)), c);
+      vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
+      vec3 w = -amp * mix(0.125, 0.2, uNit);
+      vec3 col = clamp((c + (a + b + d + e) * w) / (1.0 + 4.0 * w), 0.0, 1.0);
+      // cor
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l), col, uSat);
+      col += vec3(0.022, 0.008, -0.012) * (1.0 - smoothstep(0.0, 0.55, l)) * (1.0 - uNoite); // sombras quentes de dia
+      col = pow(col, vec3(1.1));                                                               // meios-tons um pouco mais densos (o AgX lava)
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.5);                                      // S: contraste de maquete
+      vec2 q = vUv - 0.5; col *= 1.0 - uVin * smoothstep(0.25, 0.85, dot(q, q) * 2.2);
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+  });
+  p.material.toneMapped = false;
+  return p;
+}
+
 // ---------- cena: céu, luzes, sombras e pós-processamento ----------
 ceu.semAO = [];
 export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNormal, leve = false, pixelMax = 1.5 }) {
@@ -166,7 +200,8 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     ceu.definirHora(a.hora, { vivo: true });
   }, 20000);
   const fundo = cena.background;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // AgX só com o passe final (cor e contraste, criarPasseFinal); o modo leve, sem composer, fica no ACES, que já tem o S
+  renderer.toneMapping = leve ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1;
 
   // céu: cena à parte, desenhada antes (a cúpula do Sky fica sempre no fundo)
@@ -194,13 +229,14 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
       float solV = pow(max(dot(direction, vSunDirection), 0.0), 8.0);
       vec3 brilho = vec3(1.0, 0.85, 0.65) * solV * lumC, noiteK = vec3(1.0 - 0.85 * uNoite);
       vec2 dH = direction.xz / max(direction.y, 0.02);
-      float a = camadaAlta(cameraPosition.xz + dH * 9000.0) * smoothstep(0.03, 0.25, direction.y);
+      float a = camadaAlta(cameraPosition.xz + dH * max(9000.0 - cameraPosition.y, 0.0)) * smoothstep(0.03, 0.25, direction.y) * step(cameraPosition.y, 8800.0);
       retColor = mix(retColor, (vec3(lumC * 1.6 + 0.2) + brilho * 1.4) * noiteK, a * 0.75);       // cirros: finos e brancos
-      float m = camadaMedia(cameraPosition.xz + dH * 3500.0) * smoothstep(0.02, 0.2, direction.y);
+      float m = camadaMedia(cameraPosition.xz + dH * max(3500.0 - cameraPosition.y, 0.0)) * smoothstep(0.02, 0.2, direction.y) * (1.0 - smoothstep(3000.0, 3400.0, cameraPosition.y));
       retColor = mix(retColor, (vec3(lumC * 1.75 + 0.14) * mix(vec3(1.0), vec3(0.8, 0.82, 0.86), m) + brilho) * noiteK, m * 0.85);
-      float d = camadaBaixa(cameraPosition.xz + dH * 1200.0) * smoothstep(0.02, 0.16, direction.y);
+      // acima de uma camada, ela não está mais no céu: quem a desenha é a placa de nuvens (nuvens.js), vista de cima
+      float d = camadaBaixa(cameraPosition.xz + dH * max(1200.0 - cameraPosition.y, 0.0)) * smoothstep(0.02, 0.16, direction.y) * (1.0 - smoothstep(900.0, 1150.0, cameraPosition.y));
       vec3 corN = vec3(lumC * 1.9 + 0.12) * mix(vec3(1.0), vec3(0.62, 0.65, 0.7), smoothstep(0.3, 1.0, d) * (0.5 + 0.5 * uNuvBaixa)) + brilho;
-      corN *= 1.0 - 0.5 * mapaNuv(cameraPosition.xz + dH * 1200.0).a; // onde o radar vê chuva: nuvem de chuva, cinza-chumbo
+      corN *= 1.0 - 0.5 * mapaNuv(cameraPosition.xz + dH * max(1200.0 - cameraPosition.y, 0.0)).a; // onde o radar vê chuva: nuvem de chuva, cinza-chumbo
       retColor = mix(retColor, corN * noiteK, d * 0.94);
       // o disco do sol onde ele está (e.dir): ~1,1° (o dobro do real, para se ver na tela) e um halo, atrás das nuvens; o
       // disco do Preetham (0,5°) sumia no tone mapping e na bruma
@@ -219,14 +255,15 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
   const vRoda = new THREE.Vector3(), dirLuz = new THREE.Vector3(), lua = new THREE.Vector3(-0.35, 0.8, 0.45).normalize(), luaCor = new THREE.Color(0x8fa6e6);
   const hemiDia = { c: new THREE.Color(0xfff6e4), g: new THREE.Color(0xb9a785) }, hemiNoite = { c: new THREE.Color(0x4a5a86), g: new THREE.Color(0x1d1a22) };
   const contra = new THREE.DirectionalLight(0xffffff, 0), corContra = new THREE.Color(0xffd9a8); cena.add(contra);
-  let luzes = [sol], csm = null, composer = null, gtao = null, bloom = null, expo = 1, fundoOculto = false, csmPronto = false;
+  let luzes = [sol], csm = null, composer = null, gtao = null, bloom = null, passeFinal = null, expo = 1, fundoOculto = false, csmPronto = false;
 
   if (leve) {
     sol.shadow.mapSize.set(2048, 2048);
   } else {
-    const [{ CSM }, { EffectComposer }, { RenderPass }, { GTAOPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all([
+    const [{ CSM }, { EffectComposer }, { RenderPass }, { GTAOPass }, { UnrealBloomPass }, { OutputPass }, { ShaderPass }] = await Promise.all([
       import('three/addons/csm/CSM.js'), import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/RenderPass.js'),
       import('three/addons/postprocessing/GTAOPass.js'), import('three/addons/postprocessing/UnrealBloomPass.js'), import('three/addons/postprocessing/OutputPass.js'),
+      import('three/addons/postprocessing/ShaderPass.js'),
     ]);
     sol.castShadow = false; sol.visible = false;
     csm = new CSM({ camera, parent: cena, cascades: 3, maxFar: 1800, mode: 'practical', shadowMapSize: 2048, shadowBias: -0.0004,
@@ -243,9 +280,10 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     const passeCena = new RenderPass(cena, camera);
     passeCena.clear = false; passeCena.clearDepth = true;
     gtao = new GTAOPass(cena, camera, w, h);
-    gtao.updateGtaoMaterial({ radius: 6, distanceExponent: 1.5, thickness: 6, scale: 1.1, samples: 8, distanceFallOff: 1, screenSpaceRadius: false });
+    // mais forte (2026-12-09): becos, pátios e o pé das paredes escuros, cada quarteirão se destaca (o Living Utrecht)
+    gtao.updateGtaoMaterial({ radius: 7, distanceExponent: 1.4, thickness: 6, scale: 1.45, samples: 8, distanceFallOff: 1, screenSpaceRadius: false });
     gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1, rings: 2, samples: 8 }); // 6 amostras ou 1 anel: < 1 ms a menos girando (ruído), não compensa
-    gtao.blendIntensity = 0.9;
+    gtao.blendIntensity = 1;
     // o G-buffer do GTAO desenhava a cena inteira de novo, gente, detalhes e confete inclusive (milhões de triângulos que
     // quase não fazem sombra de contato): os objetos em ceu.semAO ficam fora desse passe
     { const orig = gtao._renderOverride.bind(gtao), esc = [];
@@ -281,7 +319,8 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     if (patchNormal) { gtao.normalMaterial.onBeforeCompile = patchNormal; gtao.normalMaterial.customProgramCacheKey = () => 'gtao-ano'; }
     bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0, 0.55, 0.9);
     composer.addPass(passeCeu); composer.addPass(passeCena); if (q.get('dbg') !== 'nogtao') composer.addPass(gtao); composer.addPass(bloom); composer.addPass(new OutputPass());
-    ceu.aoMeia = () => { const sz = composer.renderTarget1; gtao.setSize(Math.round(sz.width / 2), Math.round(sz.height / 2)); };
+    passeFinal = criarPasseFinal(ShaderPass); if (q.get('dbg') !== 'semfinal') composer.addPass(passeFinal);
+    ceu.aoMeia = () => { const sz = composer.renderTarget1; gtao.setSize(Math.round(sz.width / 2), Math.round(sz.height / 2)); passeFinal.uniforms.uTexel.value.set(1 / sz.width, 1 / sz.height); };
     ceu.aoMeia();
     csm.update();
   }
@@ -377,7 +416,8 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     expo += (alvoExpo - expo) * (1 - Math.exp(-dt / 1.2));
     renderer.toneMappingExposure = expo;
     if (bloom) { bloom.strength = 0.75 * n; bloom.enabled = n > 0.03; }
-    if (gtao) { gtao.blendIntensity = 0.9 - 0.3 * n; gtao.enabled = camera.position.y < 1100; } // de muito alto a sombra de contato não se vê: poupa o passe inteiro (~8 ms)
+    if (passeFinal) passeFinal.uniforms.uNoite.value = n;
+    if (gtao) { gtao.blendIntensity = 1 - 0.3 * n; gtao.enabled = camera.position.y < 1600; } // de muito alto a sombra de contato não se vê: poupa o passe inteiro (~8 ms)
   }
 
   // controles na página (hora, data, modo leve)
@@ -408,9 +448,12 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
   }
 
   ceu.atualizar = atualizar;
+  ceu.alcanceMudou = () => { if (csm) csm.updateFrustums(); };
   ceu.ligarSombras = () => { if (!csmPronto) ligarCSM(); }; // antes do compileAsync da abertura (cidade.js)
   ceu.redimensionar = (w, h) => {
-    if (composer) { composer.setPixelRatio(Math.min(renderer.getPixelRatio(), pixelMax)); composer.setSize(w, h); ceu.aoMeia(); csm.updateFrustums(); }
+    // resolução interna (2026-12-09): a tela fica sempre na densidade dela; só o composer desenha menos pixels, e o passe
+    // final (CAS) amplia e devolve a nitidez. cidade.js (adaptarResolucao) baixa e sobe ceu.resInterna
+    if (composer) { composer.setPixelRatio(Math.min(ceu.resInterna ?? renderer.getPixelRatio(), pixelMax)); composer.setSize(w, h); ceu.aoMeia(); csm.updateFrustums(); }
   };
   ceu.render = () => {
     if (!csmPronto) ligarCSM(); else ligarNovos(performance.now());
