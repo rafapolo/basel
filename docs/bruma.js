@@ -25,17 +25,20 @@ let feito = false;
 export function instalarBruma() {
   if (feito) return; feito = true;
   const C = THREE.ShaderChunk;
+  // vai a posição na vista (linear: a interpolação entre os vértices é exata) e a distância sai por pixel. A distância
+  // calculada no vértice e interpolada errava em triângulo grande: no campo de fundo (40 km, dois triângulos) e nos
+  // gramados e áreas grandes do OSM, perto da câmera ela valia quilômetros e a bruma pintava losangos brancos (2026-12-09)
   C.fog_pars_vertex = `#ifdef USE_FOG
-  varying float vFogDepth; varying float vFogY;
+  varying vec3 vFogPos; varying float vFogY;
 #endif`;
   // altura do ponto no mundo sem a matriz inversa: mvPosition volta ao mundo pela transposta da rotação da vista
   C.fog_vertex = `#ifdef USE_FOG
-  vFogDepth = length(mvPosition.xyz);
+  vFogPos = mvPosition.xyz;
   vFogY = (transpose(mat3(viewMatrix)) * (mvPosition.xyz - viewMatrix[3].xyz)).y;
 #endif`;
   C.fog_pars_fragment = `#ifdef USE_FOG
   uniform vec3 fogColor;
-  varying float vFogDepth; varying float vFogY;
+  varying vec3 vFogPos; varying float vFogY;
   #ifdef FOG_EXP2
     uniform float fogDensity;
   #else
@@ -45,9 +48,9 @@ export function instalarBruma() {
 #endif`;
   C.fog_fragment = `#ifdef USE_FOG
   #ifdef FOG_EXP2
-    float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+    float fogD = length(vFogPos), fogFactor = 1.0 - exp(-fogDensity * fogDensity * fogD * fogD);
   #else
-    float fogFactor = brumaF(vFogDepth, cameraPosition.y, vFogY, fogNear, fogFar);
+    float fogFactor = brumaF(length(vFogPos), cameraPosition.y, vFogY, fogNear, fogFar);
   #endif
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
 #endif`;

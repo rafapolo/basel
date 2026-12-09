@@ -121,6 +121,11 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
     const geoDisco = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     const matDisco = new THREE.MeshBasicMaterial({ map: tx, color: new THREE.Color(1.0, 0.62, 0.28), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: true,
       polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    // luz aditiva: a névoa apaga a poça em vez de pintá-la com a cor da névoa (somada, a cor da bruma virava um quadrado
+    // branco de 11 m em cada poste visto de longe, 2026-12-09)
+    matDisco.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
+  gl_FragColor.rgb *= 1.0 - brumaF(length(vFogPos), cameraPosition.y, vFogY, fogNear, fogFar);
+#endif`); };
     const discos = lamp.map((l) => {
       const off = l[3] === 1 ? 1.7 : 0, x = l[0] + Math.sin(l[2]) * off, z = l[1] + Math.cos(l[2]) * off;
       return { x, z, y: noChao(x, z, l[4]) + 0.12, s: 11 };
