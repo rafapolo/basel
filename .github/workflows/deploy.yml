@@ -94,3 +94,12 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+      # cantography.ch/basel/ é montado pelo deploy do rafapolo/cantography: avisa para ele refazer com este commit.
+      # CANTOGRAPHY_TOKEN: PAT fine-grained só do repositório cantography, com Contents: read and write; sem ele o passo é pulado
+      - name: Redeploy cantography.ch/basel
+        env:
+          GH_TOKEN: ${{ secrets.CANTOGRAPHY_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "sem CANTOGRAPHY_TOKEN: cantography.ch/basel não foi avisado"; exit 0; fi
+          gh api repos/rafapolo/cantography/dispatches -f event_type=basel
