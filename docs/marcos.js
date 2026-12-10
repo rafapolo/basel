@@ -472,9 +472,11 @@ class Marco {
     const k = (yCumeeira - yBeiral) / ((b1 - b0) / 2), yb = yBeiral - beiral * k;
     this.plano(matT, [[a0 - 0.3, yb, bb0], [a1 + 0.3, yb, bb0], [a1 + 0.3, yCumeeira, bm], [a0 - 0.3, yCumeeira, bm]], esc);
     this.plano(matT, [[a1 + 0.3, yb, bb1], [a0 - 0.3, yb, bb1], [a0 - 0.3, yCumeeira, bm], [a1 + 0.3, yCumeeira, bm]], esc);
-    for (const a of [a0, a1]) {
+    // frontão de a0 voltado para −a, o de a1 para +a: na mesma ordem dos vértices o de a1 ficava de costas e sumia no
+    // culling, e o Münster visto do leste parecia sem telhado (a nave e o transepto ocos contra o céu, 2026-12-10)
+    for (const [a, bi, bf] of [[a0, b0, b1], [a1, b1, b0]]) {
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute([a, yBeiral, b0, a, yBeiral, b1, a, yCumeeira, bm], 3));
+      g.setAttribute('position', new THREE.Float32BufferAttribute([a, yBeiral, bi, a, yBeiral, bf, a, yCumeeira, bm], 3));
       g.computeVertexNormals(); this.add(matP, g, { sx: 4 });
     }
   }
