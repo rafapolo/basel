@@ -4,7 +4,7 @@ Basel's old town in 3D, building by building, as it is now: at Basel's current t
 The idea comes from [View of Delft](https://delft.meuleman.org/) (Wouter Meuleman), but the code, the look and the
 mechanics are our own. It is not a copy of his interface.
 
-**Live:** https://rafapolo.github.io/basel/ (GitHub Pages, served from the `docs/` folder on `main`).
+**Live:** https://cantography.ch/basel/ (built and deployed by rafapolo/cantography's workflow; also at https://rafapolo.github.io/basel/).
 
 ## Sources (surveyed on 2026-11-05)
 
