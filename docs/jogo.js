@@ -180,6 +180,29 @@ function pintaCentro(g) {
   for (const [x, z, r] of O.canteiros ?? []) { const R2 = 1.04 * r; for (let dz = -R2; dz <= R2; dz += 0.4) for (let dx = -R2; dx <= R2; dx += 0.4) if (dx * dx + dz * dz <= R2 * R2) pinta(g, x + dx, z + dz); }
   for (const [ax, az, bx, bz] of O.guarda ?? []) pintaLinha(g, ax, az, bx, bz);
 }
+// mobiliário desenhado na cena (2026-12-15, pedido: "postes são obstáculos, seja realista"): postes do bonde (chao.js) e de
+// luz, bancos, lixeiras, frades, fontes, colunas de cartaz, relógios, mesas de café e pilares de bicicletário (detalhes.js),
+// lidos das instâncias de cada malha (posição e giro), e os troncos das árvores (arvores.js). Meia largura e meio
+// comprimento de cada um, no sistema do objeto; [0, 0] é uma célula só (um poste)
+const MOBILIA = {
+  postes: [0, 0], lixeiras: [0, 0], frades: [0, 0], relogios: [0, 0], correio: [0, 0], 'bandeiras-mastros': [0, 0], 'bicicletario-pilares': [0, 0],
+  bancos: [0.85, 0.22], 'colunas-cartaz': [0.55, 0.55], fontanarios: [1.25, 1.25], mesas: [0.45, 0.45],
+};
+const mobFora = new Set(); // células do mobiliário além da grade do recorte (postes do bonde no cantão): os ladrilhos não os têm
+const chaveMob = (x, z) => (Math.floor(x) + 60000) * 120000 + Math.floor(z) + 60000;
+function pintaMobilia(g) {
+  const p1 = (x, z) => { if (cel(x, z) >= 0) pinta(g, x, z); else mobFora.add(chaveMob(x, z)); };
+  C.cena.traverse((o) => {
+    const tam = o.isInstancedMesh && MOBILIA[o.name]; if (!tam) return;
+    const e = o.instanceMatrix.array;
+    for (let i = 0; i < o.count; i++) {
+      const b = i * 16; if (!e[b] && !e[b + 8] && !e[b + 10]) continue; // instância apagada (escala zero)
+      const x = e[b + 12], z = e[b + 14];
+      if (!tam[0]) p1(x, z); else pintaRet(g, x, z, Math.atan2(e[b + 8], e[b]), -tam[0], tam[0], -tam[1], tam[1]);
+    }
+  });
+  for (const [x, z] of C.arvores?.posicoes?.() ?? []) p1(x, z);
+}
 // vidacantao.js (Q.obst do quadrado, em dm): carros parados (4,3 × 1,9 m), bancos, abrigos (fundo e laterais) e, numa
 // célula, postes, lixeiras, semáforos e paradas. Bater neles não acaba a corrida, como nos carros parados do centro
 const TAM_OB = { p: 4, b: 4, l: 3, s: 4, pa: 5, ab: 4, c: 5 };
@@ -480,6 +503,7 @@ function* construirGrade() {
       s += L;
     }
   }
+  pintaMobilia(G); // depois das pontes: os postes da catenária no tabuleiro também barram
   for (const [pos, nt, caixas] of filaG) { for (const cx of caixas) pintaPoligono(G, cx, 0); rasterizar(G, pos, nt); }
   filaG.length = 0;
   ocup = oc; hPonte = hp; FOLGAS.grade = performance.now();
@@ -508,6 +532,7 @@ const cel = (x, z) => { const i = Math.floor(x - G.x0), j = Math.floor(z - G.z0)
 const bloqueado = (x, z) => {
   const q = cel(x, z); if (q >= 0) return ocup[q] === 1;
   const T = ladrilho(x, z); if (!T) return true;
+  if (mobFora.size && mobFora.has(chaveMob(x, z))) return true;
   const l = Math.floor(z - T.z0) * LADO + Math.floor(x - T.x0);
   if (T.hp) {
     if (sobreTabuleiro(T, l, x, z) != null) return false;

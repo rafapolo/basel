@@ -369,6 +369,7 @@ void main() {
   return {
     grupo, patchNormal, estat: () => estat, config: meta.conferencia,
     reposicionar() { for (const a of arv) a.y = chao(a); atualizarLOD(true); },
+    posicoes: () => arv.map((a) => [a.x, a.z]), // os troncos barram a e-bike (jogo.js)
     visivel(on) { grupo.visible = on; },
   };
 }
