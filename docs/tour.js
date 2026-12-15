@@ -232,7 +232,8 @@ function cenas() {
     } },
     // 8 · dados abertos: sobe e volta para a Mittlere Brücke, onde a e-bike espera (2026-12-15: o tour acaba nela)
     { dur: 7000, run: async () => {
-      mover({ alvo: [25, 10, -204], dist: 90, polar: rad(66), az: rad(150) }, 7000, { arco: 1.2 });
+      // termina numa vista aberta da ponte, de lado e do alto (2026-12-15: o arco alto que acabava a 90 m parecia voar por cima dela)
+      mover({ alvo: [25, 10, -204], dist: 340, polar: rad(60), az: rad(150) }, 7000, { arco: 0.25 });
       await legenda(t('Basel · dados abertos', 'Basel · open data', 'Basel · offene Daten'), t(
         'swisstopo, o registro federal de prédios via data.bs.ch, o OpenStreetMap e o tempo de agora. Clique em qualquer prédio.',
         'swisstopo, the federal building register via data.bs.ch, OpenStreetMap and today’s weather. Click any building.',
