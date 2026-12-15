@@ -736,6 +736,7 @@ function iniciar(opcoes = {}) {
   const demo = opcoes.demo === true;
   if (ativo || (!demo && window.tour?.ativo())) return;
   if (demo) pausa = null;
+  S.demo = demo ? 1 : 0; // na demo do tour não há batida nem pergunta do Reno (a bici seguiria parada até o fim)
   if (!ocup) montarGrade();
   criarBiciSeFalta();
   bici.visible = farol.visible = true;
@@ -791,7 +792,8 @@ let pausa = null; // instante em que se saiu no meio da corrida (para retomar e 
 function parar() {
   if (!ativo) return;
   ativo = false;
-  pausa = S.fim || S.morto ? null : performance.now();
+  pausa = S.fim || S.morto || S.demo ? null : performance.now(); // a demo do tour parada no Esc não vira corrida para retomar
+  S.demo = 0;
   cancelAnimationFrame(raf);
   hud.hidden = true;
   document.body.classList.remove('jogando');
@@ -934,7 +936,7 @@ function passo(agora) {
   else if (Math.abs(S.v) > 0.5) { if (Math.abs(S.v) > 3) { S.tremor = 0.35; campainha(); } S.v = -S.v * 0.2; }
   else S.v = 0;
   // Reno, bonde ou carro: fim da corrida (morrer() mostra o aviso; largada() vem 1,8 s depois)
-  if (!S.morto && !S.nado && !S.pergunta && agora - S.t0 > 2000) { // 2 s de folga na largada
+  if (!S.morto && !S.nado && !S.pergunta && !S.demo && agora - S.t0 > 2000) { // 2 s de folga na largada
     if (naAgua(S.x, S.z) && !S.nado) perguntarRio();
     else { const v = window.vida?.bate(S.x + fx * 0.4, S.z + fz * 0.4, 0.45); if (v) morrer(agora, v); }
   }
@@ -1035,6 +1037,7 @@ function pular() { if (ativo && !S.nado && !S.pergunta && !S.morto && S.h === 0)
 function suaVez() {
   if (!ativo) return;
   for (const k of Object.keys(tecla)) tecla[k] = false;
+  S.demo = 0;
   S.t0 = performance.now();
   mensagem(t('Sua vez!', 'Your turn!', 'Du bist dran!'),
     t(`Passe pelos ${ALVOS.length} lugares; siga a seta e a luz dourada.`, `Ride through all ${ALVOS.length} places; follow the arrow and the golden light.`, `Fahren Sie alle ${ALVOS.length} Orte an; folgen Sie dem Pfeil und dem goldenen Licht.`), 3800);

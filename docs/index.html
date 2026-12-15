@@ -243,7 +243,9 @@
   #painel.fechado #agora::after { transform: rotate(180deg); }
   #painel.fechado { width: auto; padding: 8px 14px; }
   /* a etiqueta da estação numa linha só ("autumn · live · 2 °C" quebrava o "°C" com o painel aberto) */
-  #estacao.tag { white-space: nowrap; flex-shrink: 0; }
+  /* janela estreita (abaixo de ~450 px): a etiqueta encolhe e corta com reticências, em vez de sair do painel */
+  #estacao.tag { white-space: nowrap; flex-shrink: 1; min-width: 0; }
+  #estacao.tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   @media (min-width: 641px) { #painel:not(.fechado) { width: 320px; } #painel:not(.fechado) #agora { font-size: 48px; } }
   #painel.fechado #sol-ctl, #painel.fechado .chaves, #painel.fechado .nota, #painel.fechado #legenda-linhas { display: none; }
   #painel.fechado #agora { margin: 0; font-size: 34px; }
