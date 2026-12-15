@@ -1184,6 +1184,7 @@ const MOD_FAS = await import('./fasnacht.js'), FAS = MOD_FAS.criarFasnacht({ cen
 const CENTRO = q.get('detalhes') !== '0' && q.get('centro') !== '0' ? await import('./centro.js').then((m) => m.criarCentro({ cena, altura, ceu, U, leve, cotaPonte: MARC.cotaPonte, estacionados: VIDA.estacionados, nivelReno: AGUA.nivel })).catch((e) => { console.warn('centro', e); return null; }) : null;
 const BARREIRAS = q.get('detalhes') !== '0' && q.get('barreiras') !== '0' ? await import('./barreiras.js').then((m) => m.criarBarreiras({ cena, altura, ceu, leve, cotaPonte: MARC.cotaPonte })).catch((e) => { console.warn('barreiras', e); return null; }) : null;
 const ARTE = q.get('detalhes') !== '0' && q.get('arte') !== '0' ? await import('./arte.js').then((m) => m.criarArte({ cena, altura, ceu, U, leve, cotaPonte: MARC.cotaPonte })).catch((e) => { console.warn('arte', e); return null; }) : null;
+const PORTAS = q.get('detalhes') !== '0' && q.get('portas') !== '0' ? await import('./portas.js').then((m) => m.criarPortas({ cena, altura, ceu, U, leve, cotaPonte: MARC.cotaPonte })).catch((e) => { console.warn('portas', e); return null; }) : null; // portas.js: portas nos nós entrance=* do OSM; ?portas=0 desliga
 if (q.get('vida') === '0') VIDA.ligar(false);
 // fora do G-buffer do GTAO: tudo o que entrou na cena desde os detalhes (postes, bancos, gente, bondes, Cliques, o Reno de
 // fora), menos as torres da Roche, que fazem sombra de contato de verdade
