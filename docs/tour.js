@@ -260,7 +260,8 @@ function cenas() {
       await em(7000);
       if (!toque) legenda(t('E-bike · 45 km/h', 'E-bike · 45 km/h', 'E-Bike · 45 km/h'), t('B toca a campainha, V troca a câmera, Esc sai.', 'B rings the bell, V switches the camera, Esc exits.', 'B klingelt, V wechselt die Kamera, Esc beendet.'));
       await em(7400); J.campainha(); await em(7750); J.campainha();
-      await em(8600); T.frente = false; await segura('tras', 8600, 9800);
+      // freia virando para o guarda-corpo de montante: para de frente ao Reno, com as torres da Roche ao fundo
+      await em(8600); T.frente = false; T.tras = true; await em(8650); T.dir = true; await em(9300); T.dir = false; await em(9800); T.tras = false;
       await em(10000);
       legenda(t('Sua vez', 'Your turn', 'Du bist dran'), t(
         'Uma corrida por 7 lugares da cidade, até a estação: siga a seta e a luz dourada.',

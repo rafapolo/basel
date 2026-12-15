@@ -802,8 +802,10 @@ function iniciar(opcoes = {}) {
 // largada: na Mittlere, do lado de Kleinbasel, virada para Grossbasel; relógio e lugares do zero
 function largada() {
   // na calçada de montante (7 m do eixo, fora dos trilhos do bonde que corre pelo meio da ponte)
-  const { A, B } = C.ponte, f = 0.62, L = Math.hypot(B[0] - A[0], B[1] - A[1]), nx = -(B[1] - A[1]) / L, nz = (B[0] - A[0]) / L;
-  Object.assign(S, { x: A[0] + (B[0] - A[0]) * f + nx * 7, z: A[1] + (B[1] - A[1]) * f + nz * 7, rumo: Math.atan2(A[0] - B[0], A[1] - B[1]), v: 0, incl: 0, alvo: 0, fim: 0, caiu: 0, morto: 0, derrubados: 0, h: 0, vh: 0, nado: 0, pergunta: 0 });
+  // na demo do tour (S.demo), perto da cabeceira de Grossbasel e rumo a Kleinbasel: ela freia no meio da ponte virada rio
+  // acima, com as torres da Roche ao fundo sobre os telhados de Kleinbasel (f = 0,14: nem poste nem a capela na frente)
+  const { A, B } = C.ponte, f = S.demo ? 0.14 : 0.62, L = Math.hypot(B[0] - A[0], B[1] - A[1]), nx = -(B[1] - A[1]) / L, nz = (B[0] - A[0]) / L;
+  Object.assign(S, { x: A[0] + (B[0] - A[0]) * f + nx * 7, z: A[1] + (B[1] - A[1]) * f + nz * 7, rumo: S.demo ? Math.atan2(B[0] - A[0], B[1] - A[1]) : Math.atan2(A[0] - B[0], A[1] - B[1]), v: 0, incl: 0, alvo: 0, fim: 0, caiu: 0, morto: 0, derrubados: 0, h: 0, vh: 0, nado: 0, pergunta: 0 });
   $('jogo-rio').hidden = true; if (boia) boia.visible = false;
   S.y = piso(S.x, S.z).y;
   S.t0 = performance.now();
@@ -996,8 +998,8 @@ function passo(agora) {
     const passos = Math.max(1, Math.ceil(Math.hypot(S.x - xAnt, S.z - zAnt) / 0.4));
     for (let p = 1; p <= passos; p++) {
       const px = xAnt + ((S.x - xAnt) * p) / passos + fx * 0.6, pz = zAnt + ((S.z - zAnt) * p) / passos + fz * 0.6;
-      k += (window.vida?.atropela(px, pz, 0.75, fx, fz) || 0) + (C.fasnacht?.()?.derruba(px, pz, 0.75, fx, fz) || 0);
-      C.locais?.derruba?.(px, pz, 0.75, fx, fz); // bicicletas estacionadas (locais.js): tombam, sem frear a e-bike
+      if (!S.demo) k += (window.vida?.atropela(px, pz, 0.75, fx, fz) || 0) + (C.fasnacht?.()?.derruba(px, pz, 0.75, fx, fz) || 0);
+      if (!S.demo) C.locais?.derruba?.(px, pz, 0.75, fx, fz); // bicicletas estacionadas (locais.js): tombam, sem frear a e-bike
     }
     if (k) {
       S.v *= 0.5; S.tremor = 0.25; S.derrubados = (S.derrubados || 0) + k; campainha();

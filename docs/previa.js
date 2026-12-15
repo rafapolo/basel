@@ -92,11 +92,12 @@ async function montar() {
   ajusta(); addEventListener('resize', ajusta);
   const UP = { uSobe: { value: 0 } }; let t0Predios = 0;
   const t0 = performance.now();
+  giroAz = (agora) => ((agora - t0) / 60000) * THREE.MathUtils.degToRad(6) * Math.min(1, (agora - t0) / 3000);
   const quadro = (agora) => {
     if (fechada) return;
     raf = requestAnimationFrame(quadro);
-    // gira 6° por minuto em volta do alvo: dá vida sem enjoar, e volta ao ângulo certo quando a cidade entra
-    esf.set(dist, polar, az + ((agora - t0) / 60000) * THREE.MathUtils.degToRad(6) * Math.min(1, (agora - t0) / 3000));
+    // gira 6° por minuto em volta do alvo: dá vida sem enjoar; a cidade entra nesse ângulo (previa.giro) e segue girando igual
+    esf.set(dist, polar, az - giroAz(agora)); azAgora = esf.theta - az; // no sentido do giro da cidade (autoRotate)
     camera.position.setFromSpherical(esf).add(alvo); camera.lookAt(alvo);
     if (t0Predios) UP.uSobe.value = Math.min(1.2, (agora - t0Predios) / SUBIDA);
     renderer.render(cena, camera);
@@ -158,7 +159,11 @@ async function montar() {
   t0Predios = performance.now();
 }
 
+// quanto a prévia já girou (rad): a cidade entra nesse mesmo ângulo, sem o salto de volta (cidade.js)
+let giroAz = () => 0, azAgora = 0;
 export const previa = {
+  giro: () => (fechada ? 0 : azAgora),
+  aberta: () => !fechada,
   fechar() {
     if (fechada) return;
     fechada = true; cancelAnimationFrame(raf);

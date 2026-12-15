@@ -37,6 +37,8 @@ THREE.DefaultLoadingManager.onStart = () => window.ocupado?.flag('three', true);
 THREE.DefaultLoadingManager.onLoad = () => window.ocupado?.flag('three', false);
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
+// a vista veio no # do link? (lido na abertura: depois a própria cidade escreve o # a cada 700 ms, e o giro nunca começava)
+const HASH_DO_LINK = /^#[-\d.]+(\/[-\d.]+){5}$/.test(location.hash);
 
 const carga = window.carga;
 carga?.etapa(0.03, t('baixando os dados…', 'downloading the data…', 'Daten werden geladen…'));
@@ -98,6 +100,9 @@ const leve = q.get('leve') === '1' || (q.get('leve') !== '0' && (matchMedia('(po
 // ponto já esconde o serrilhado); o modo leve desenha no máximo 1,5 px por ponto (eram 2: 78% a mais de pixels)
 const PR_MAX = leve ? 1.5 : 2;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: leve && devicePixelRatio < 1.5, powerPreference: 'high-performance' });
+// sem ler o log de cada shader novo (?debug=1 lê): a leitura espera a compilação acabar e travava o quadro quando chegam
+// materiais novos (cantão, ladrilhos), ~8% da CPU no perfil de 2026-12-15
+renderer.debug.checkShaderErrors = q.get('debug') === '1';
 renderer.setPixelRatio(Math.min(devicePixelRatio, PR_MAX));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap; // o PCFSoftShadowMap saiu do three 0.187 (caía no PCF com aviso)
@@ -1050,15 +1055,17 @@ const NUVENS_ALTO = criarPlacasNuvens(cena);
 const GIRO = { on: false, feito: 0, azAnt: 0 };
 let ROT = null; // rótulos (rotulos.js), montados depois da abertura
 function iniciarGiro() {
-  if (CAM || location.hash.length > 1 || q.get('tour') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  GIRO.on = true; GIRO.feito = 0; GIRO.azAnt = lerCamera().az;
-  controls.autoRotate = true; controls.autoRotateSpeed = 2.6; // ~23 s por volta inteira: 90° em ~6 s
+  if (CAM || HASH_DO_LINK || q.get('tour') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (GIRO.mexeu) return; // alguém mexeu na câmera durante o esmaecer
+  GIRO.on = true; GIRO.feito = 0; GIRO.azAnt = lerCamera().az; GIRO.t0 = performance.now();
+  controls.autoRotate = true; controls.autoRotateSpeed = 0; // acelera até 2,6 (~23 s por volta inteira) em 2,5 s, em giro()
   controls.addEventListener('start', pararGiro, { once: true });
 }
 function pararGiro() { GIRO.on = false; controls.autoRotate = false; }
 function giro() {
   if (!GIRO.on) return;
   if (document.body.classList.contains('touring') || window.jogo?.ativo?.()) return pararGiro();
+  { const k = Math.min(1, (performance.now() - GIRO.t0) / 2500); controls.autoRotateSpeed = 2.6 * k * k * (3 - 2 * k); }
   const az = lerCamera().az; let d = az - GIRO.azAnt; d = Math.atan2(Math.sin(d), Math.cos(d)); GIRO.azAnt = az;
   GIRO.feito += Math.abs(d); if (GIRO.feito >= Math.PI / 2) pararGiro();
 }
@@ -1142,7 +1149,8 @@ function quadro(agora) {
     // na rua com o bonde já longe; perto (< 700 m, gente e carros), quadro sim, quadro não
     const n = ++nQuadro, perto = camSom.dist < 700, medio = camSom.dist < 2600;
     renderer.shadowMap.needsUpdate = renderer.shadowMap.needsUpdate || mudou || solMudou || (perto && (n & 1) === 0) || (medio && n % 5 === 0) || (camSom.dist < 300 && VIDA.bondePerto() < 150); }
-  if (window.maquete?.ativa()) window.maquete.render(); else ceu.render(); // maquete (maquete.js): a mesma câmera, outra cena
+  // as matrizes da cena uma vez por quadro: cada render da cena (sombra, GTAO, composer) refazia as de 4.700 objetos (4×)
+  if (window.maquete?.ativa()) window.maquete.render(); else { cena.updateMatrixWorld(); cena.matrixWorldAutoUpdate = false; try { ceu.render(); } finally { cena.matrixWorldAutoUpdate = true; } } // maquete (maquete.js): a mesma câmera, outra cena
 }
 const camAnt = new Float32Array(16), solAnt = [0, 0]; let nQuadro = 0;
 renderer.shadowMap.autoUpdate = false;
@@ -1240,8 +1248,13 @@ carga?.etapa(1, '');
 $('carregando').classList.add('fora');
 // o painel abre quando a cidade entra (pedido de 2026-12-15), fora do telefone, onde tomava metade da tela, e se ninguém mexeu nele
 if (innerWidth > 640 && !window.painelMexido) { $('painel')?.classList.remove('fechado'); $('agora')?.setAttribute('aria-expanded', 'true'); }
-iniciarGiro();
+// a cidade entra no ângulo em que a prévia está (ela gira devagar) e fica parada no esmaecer de 1,2 s; só então o giro
+// começa, acelerando aos poucos (iniciarGiro): antes ela voltava alguns graus e já girava a ~15°/s sob a prévia
+const comPrevia = !!window.previa?.aberta?.();
+{ const g = window.previa?.giro?.() || 0; if (g && !CAM && !HASH_DO_LINK) { const v = lerCamera(); porCamera({ ...v, az: v.az + g }); controls.update(); } }
 window.previa?.fechar(); // a cidade completa entra no lugar da prévia
+controls.addEventListener('start', () => { GIRO.mexeu = true; }, { once: true });
+setTimeout(iniciarGiro, comPrevia ? 1250 : 0);
 if (q.get('cantao') !== '0') setTimeout(() => carregarCantao().catch((e) => console.warn('cantão', e)), 1500); // Riehen e Bettingen, depois da abertura
 
 // ---------- estatística para o tour (contada dos dados) ----------
