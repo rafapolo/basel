@@ -742,7 +742,8 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
   if (uNoite > 0.01 && (fachJan > 0.0 || fachLetr > 0.0)) {
     // vitrine: luz quente de loja (#ffd9a0), mais fraca que a de casa (o vidro é grande e o bloom estourava em branco); letras do letreiro acesas; Morgestraich: tudo apagado
     vec3 corLuz = mix(vec3(1.0, 0.72, 0.38), ${L('#ffd9a0')}, fachLoja);
-    totalEmissiveRadiance += (corLuz * fachJan * fachAcesa * mix(1.5, 0.75, fachLoja) + vec3(0.9, 0.85, 0.75) * fachLetr) * uNoite * (1.0 - uApagao);
+    // janelas e vitrines 40% mais fracas (2026-12-15): de cima viravam blocos brancos com halo de bloom
+    totalEmissiveRadiance += (corLuz * fachJan * fachAcesa * mix(0.9, 0.45, fachLoja) + vec3(0.55, 0.51, 0.45) * fachLetr) * uNoite * (1.0 - uApagao);
   }`;
 
   return {

@@ -286,7 +286,7 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     float l = texture2D(uRuasB, uvL).a * step(0.0, uvL.x) * step(uvL.x, 1.0) * step(0.0, uvL.y) * step(uvL.y, 1.0);
     // de perto quem ilumina é cada poste (luz-postes.js): aqui fica só um fundo fraco, e a máscara volta inteira de longe
     float longeL = mix(0.3, 1.0, smoothstep(59.0, 96.0, length(vViewPosition)));
-    totalEmissiveRadiance += mix(vec3(0.55, 0.5, 0.42), vec3(1.0, 0.66, 0.32), smoothstep(0.5, 0.9, l)) * l * l * 1.4 * uLuzNoite * longeL;
+    totalEmissiveRadiance += mix(vec3(0.55, 0.5, 0.42), vec3(1.0, 0.66, 0.32), smoothstep(0.5, 0.9, l)) * l * l * 0.85 * uLuzNoite * longeL; // 1,4 → 0,85 (2026-12-15): de cima o asfalto ficava cinza-claro, nevoento
   }
   { vec3 nW = inverseTransformDirection(normal, viewMatrix);
     float ingreme = 1.0 - smoothstep(0.5, 0.78, nW.y);
