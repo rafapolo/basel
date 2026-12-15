@@ -113,4 +113,19 @@
     }));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', aplicar); else aplicar();
+  // ?tour=1 (2026-12-15): o convite aparece já no começo do carregamento, não só quando a cidade termina (tour.js chega
+  // no fim, às vezes depois de um minuto). Clicado antes, o tour começa sozinho quando a cidade fica pronta
+  // (window.tourPedido: 'convite' aberto, 'iniciar' clicado, null dispensado)
+  if (['1', 'pt', 'en', 'de'].includes(q.get('tour'))) {
+    window.tourPedido = 'convite';
+    const c = document.getElementById('tour-convite');
+    if (c) {
+      c.hidden = false; c.style.zIndex = 60;
+      c.addEventListener('click', (e) => {
+        if (window.tour) return; // tour.js já cuida
+        c.hidden = true; window.tourPedido = e.target.closest('button') ? 'iniciar' : null;
+      });
+      c.querySelector('button')?.focus();
+    }
+  }
 })();
