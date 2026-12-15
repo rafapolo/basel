@@ -1235,6 +1235,8 @@ orto.carrega(); // tiles chegam depois da abertura
 if (FACH_FILA.length) montarFachadasRestantes(); // fachadas dos blocos de longe, em fatias ociosas
 carga?.etapa(1, '');
 $('carregando').classList.add('fora');
+// o painel abre quando a cidade entra (pedido de 2026-12-15), fora do telefone, onde tomava metade da tela, e se ninguém mexeu nele
+if (innerWidth > 640 && !window.painelMexido) { $('painel')?.classList.remove('fechado'); $('agora')?.setAttribute('aria-expanded', 'true'); }
 iniciarGiro();
 window.previa?.fechar(); // a cidade completa entra no lugar da prévia
 if (q.get('cantao') !== '0') setTimeout(() => carregarCantao().catch((e) => console.warn('cantão', e)), 1500); // Riehen e Bettingen, depois da abertura
