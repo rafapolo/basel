@@ -64,7 +64,7 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
   const q = new THREE.Quaternion(), e = new THREE.Vector3(), esc = new THREE.Vector3(), m4 = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0);
   // itens: [{ x, y, z, r (rotação em Y), s (escala) ou sx, sy, sz, cor }]
   // dist: além disso (m) da câmera a peça some; fatiar: false para quem tem atributo por instância na geometria (letreiros)
-  const DIST = { postes: 700, 'lampadas-parede': 350, 'pocas-de-luz': 500, bancos: 300, lixeiras: 250, 'bicicletario-arcos': 350, 'bicicletario-tetos': 500, 'bicicletario-pilares': 400, fontanarios: 600, 'fontanarios-agua': 400, toldos: 600, mesas: 450, 'colunas-cartaz': 600, 'colunas-cartaz-base': 600, frades: 250, correio: 300, relogios: 500, 'guarda-sois': 600, 'bandeiras-mastros': 600, bandeiras: 600 };
+  const DIST = { postes: 700, 'lampadas-parede': 350, 'pocas-de-luz': 500, bancos: 300, lixeiras: 250, 'bicicletario-arcos': 350, 'bicicletario-tetos': 500, 'bicicletario-pilares': 400, fontanarios: 600, 'fontanarios-agua': 400, toldos: 600, mesas: 450, 'mesas-bistro': 400, 'colunas-cartaz': 600, 'colunas-cartaz-base': 600, frades: 250, correio: 300, relogios: 500, 'guarda-sois': 600, 'bandeiras-mastros': 600, bandeiras: 600 };
   function instanciar(nome, geo, mat, itens, { sombra = false, recebe = true, cores = false, fatiar = true } = {}) {
     if (!itens.length) return null;
     const im = new THREE.InstancedMesh(geo, mat, itens.length);
@@ -241,7 +241,7 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
     const pts = new THREE.Points(gg, mj); pts.frustumCulled = false; pts.name = 'jatos'; grupo.add(pts); estat.instancias += P_.length / 3;
   }
 
-  // ---------- toldos de café, mesas com guarda-sol, letreiros ----------
+  // ---------- toldos de café, mesas com e sem guarda-sol, mesas de bistrô, letreiros ----------
   // Street View: toldos azul-petróleo, verde-escuro, creme, areia, vinho; o vermelho-e-branco era de todos (2026-12-05)
   const PALETA = [0x1a6fa8, 0x3f6b4a, 0x2a4468, 0xd8cdb0, 0x7a2f3f, 0x2f7478].map(col);
   {
@@ -270,14 +270,24 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
         return [{ g: caixa(0.38, 0.04, 0.38), c: 0x45403a, m: T(x, 0.45, z, a) }, { g: caixa(0.38, 0.4, 0.03), c: 0x45403a, m: T(x + Math.sin(a) * 0.19, 0.65, z + Math.cos(a) * 0.19, a) },
           { g: cil(0.015, 0.015, 0.45, 4), c: 0x2a2a2a, m: T(x, 0.22, z) }]; }),
     ]);
-    const itens = D.mesas.map(([x, z, r, c, bid]) => ({ x, z, y: altura(x, z), r }));
+    // variante (6º campo): 0 mesa com guarda-sol, 1 mesa de bistrô (redonda, pequena, duas cadeiras), 2 mesa com cadeiras e sem guarda-sol
+    const todas = D.mesas.map(([x, z, r, c, bid, v = 0]) => ({ x, z, y: altura(x, z), r, c, v }));
+    const itens = todas.filter((m) => m.v !== 1);
     instanciar('mesas', geoMesa, material('mesa', { luz: false }), itens, { sombra: true });
+    const geoBistro = juntar([
+      { g: cil(0.3, 0.3, 0.03, 10), c: 0x3a3d3c, m: T(0, 0.74, 0) }, { g: cil(0.025, 0.025, 0.72, 6), c: 0x3a3d3c, m: T(0, 0.37, 0) },
+      { g: cil(0.17, 0.17, 0.02, 8), c: 0x3a3d3c, m: T(0, 0.01, 0) },
+      ...[0, 1].flatMap((k) => { const a = k * Math.PI + 0.9, x = Math.sin(a) * 0.5, z = Math.cos(a) * 0.5;
+        return [{ g: caixa(0.34, 0.04, 0.34), c: 0x45403a, m: T(x, 0.45, z, a) }, { g: caixa(0.34, 0.36, 0.03), c: 0x45403a, m: T(x + Math.sin(a) * 0.17, 0.64, z + Math.cos(a) * 0.17, a) },
+          { g: cil(0.015, 0.015, 0.45, 4), c: 0x2a2a2a, m: T(x, 0.22, z) }]; }),
+    ]);
+    instanciar('mesas-bistro', geoBistro, material('mesa', { luz: false }), todas.filter((m) => m.v === 1), { sombra: true });
     // guarda-sol (só de 20 de abril a 10 de outubro, pela data de ceu.estado()): mastro e lona de 8 gomos
     const geoSol = juntar([{ g: cil(0.03, 0.03, 2.5, 6), c: 0x55504a, m: T(0, 1.25, 0) }, { g: new THREE.ConeGeometry(1.35, 0.5, 8, 1, true), c: 0xffffff, m: T(0, 2.55, 0) }]);
     const matSol = material('sol', { luz: false, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
     // a cor do guarda-sol vem da instância (vertex color branca × instanceColor); mastro fica claro demais, aceitável
     const CORES_SOL = [0xefe6cf, 0xb23a2e, 0x2f6b4a, 0x2a4468, 0xd9b04a, 0xe3d9c2].map(col);
-    guardaSois = instanciar('guarda-sois', geoSol, matSol, itens.map((it, i) => ({ ...it, cor: CORES_SOL[D.mesas[i][3]] })),
+    guardaSois = instanciar('guarda-sois', geoSol, matSol, itens.filter((it) => it.v === 0).map((it) => ({ ...it, cor: CORES_SOL[it.c] })),
       { sombra: true, cores: true });
   }
   {

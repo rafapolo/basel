@@ -94,6 +94,25 @@ def andavel(x, z, lim=0.35):
     return 0 <= r < COB.shape[0] and 0 <= c < COB.shape[1] and COB[r, c] > lim
 
 
+# leito do bonde (canal azul de ruas_b.webp) e classe do piso (ruas_a: R asfalto, G paralelepípedo, B calçada), para as mesas
+TRILHO = np.asarray(Image.open(DOCS / "ruas_b.webp").convert("RGB"))[:, :, 2].astype(np.float32) / 255
+
+
+def _cel(x, z):
+    return int((z - MZ0) / 0.5), int((x - MX0) / 0.5)
+
+
+def piso_livre(x, z, r_trilho=1.5, sem_mapa=False):
+    """chão onde cabe uma mesa: dentro da máscara de rua/calçada e a mais de r_trilho m do leito do bonde.
+    sem_mapa: aceita chão fora da máscara (calçada não mapeada à frente de um café com outdoor_seating=yes).
+    O asfalto da máscara inclui trechos de calçada (largura de rua chutada), por isso a faixa de carro é tratada à parte (via_de_carro)."""
+    r, c = _cel(x, z)
+    k = int(r_trilho / 0.5) + 1
+    if not (k <= r < COB.shape[0] - k and k <= c < COB.shape[1] - k) or COB[r, c] < (0.0 if sem_mapa else 0.5):
+        return False
+    return TRILHO[r - k:r + k + 1, c - k:c + k + 1].max() < 0.05
+
+
 # ---------- relevo (só para o tabuleiro das pontes; o resto usa altura() no navegador) ----------
 import chao  # mesma grade do relevo fino (script/chao.py, centrada no meio do recorte)
 DEM, _DEM_E0, _DEM_N1 = chao.carrega_dem()
@@ -111,6 +130,21 @@ ruas = json.loads((DOCS / "ruas.json").read_text())
 LARG = {"secondary": 8, "secondary_link": 6, "tertiary": 7, "unclassified": 6, "residential": 6, "living_street": 5, "pedestrian": 6, "service": 3.5}
 linhas_rua = [(l, LineString(np.array(l["c"]).reshape(-1, 2))) for l in ruas["linhas"] if l["t"] in LARG or l["t"] in ("footway", "path", "steps", "cycleway")]
 arv_ruas = STRtree([g for _, g in linhas_rua])
+
+
+CARRO = {"primary": 8, "secondary": 8, "secondary_link": 6, "tertiary": 7, "unclassified": 6, "residential": 6}  # ruas com trânsito (largura)
+_carro = [(l, g) for l, g in ((l, LineString(np.array(l["c"]).reshape(-1, 2))) for l in ruas["linhas"] if l["t"] in CARRO)]
+arv_carro = STRtree([g for _, g in _carro])
+
+
+def na_pista(x, z, folga=0.4):
+    """True se (x, z) cai na faixa de rolamento de uma rua com trânsito (a mais próxima, largura por tipo)."""
+    pt = Point(x, z)
+    for i in arv_carro.query(pt.buffer(5), predicate="intersects"):
+        l, g = _carro[int(i)]
+        if g.distance(pt) < CARRO[l["t"]] / 2 - 0.3 + folga:
+            return True
+    return False
 
 
 def tangente_rua(x, z):
@@ -166,7 +200,7 @@ def parede_perto(x, z, maxd=8.0, exige_calcada=True):
 # ---------- fontes de dados ----------
 osm = json.loads((BRUTO / "osm_overpass.kumi.systems.json").read_text())["elements"]
 nos = pl.DataFrame([{"id": e["id"], "lon": e["lon"], "lat": e["lat"], **{k: e.get("tags", {}).get(k) for k in
-                    ("highway", "amenity", "shop", "man_made", "direction", "name")}} for e in osm if e["type"] == "node"], infer_schema_length=None)
+                    ("highway", "amenity", "shop", "man_made", "direction", "name", "outdoor_seating")}} for e in osm if e["type"] == "node"], infer_schema_length=None)
 nos = nos.with_columns(
     pl.struct("lon", "lat").map_elements(lambda s: local(s["lon"], s["lat"]), return_dtype=pl.List(pl.Float64)).alias("xz")
 ).with_columns(pl.col("xz").list.get(0).alias("x"), pl.col("xz").list.get(1).alias("z")).drop("xz")
@@ -320,14 +354,93 @@ CAT = {  # categoria → índice no atlas de letreiros (docs/detalhes.js, TEXTOS
     "telecommunication": 18, "mobile_phone": 18, "travel_agency": 19, "ticket": 19, "gift": 20,
 }
 comer = {"cafe", "restaurant", "bar", "pub", "fast_food", "ice_cream"}
-lojas = []
+# outdoor_seating por id do OSM: o arquivo antigo (Overpass kumi) e o novo (data/25-osm-extra, ODbL) se completam
+EXTRA = BRUTO.parent / "25-osm-extra/osm_extra.json"
+osm_extra = json.loads(EXTRA.read_text())["elements"] if EXTRA.exists() else []
+assento = {e["id"]: e["tags"]["outdoor_seating"] for e in osm_extra if e["type"] == "node" and "outdoor_seating" in e.get("tags", {})}
+assento.update({r["id"]: r["outdoor_seating"] for r in nos.iter_rows(named=True) if r["outdoor_seating"]})
+lojas, ids_loja = [], set()
 for r in nos.iter_rows(named=True):
     c = r["amenity"] if r["amenity"] in CAT else (r["shop"] if r["shop"] in CAT else None)
     if c:
-        lojas.append((r["x"], r["z"], c))
-toldos, mesas, letreiros = [], [], []
+        lojas.append((r["x"], r["z"], c, assento.get(r["id"])))
+        ids_loja.add(r["id"])
+# cafés e restaurantes com outdoor_seating=yes que só existem no arquivo novo entram no fim da lista (não mexem nos demais)
+n_extra = 0
+for e in osm_extra:
+    t = e.get("tags", {})
+    if e["type"] == "node" and e["id"] not in ids_loja and t.get("amenity") in comer and t.get("outdoor_seating") == "yes":
+        x, z = local(e["lon"], e["lat"])
+        if dentro(x, z, 3):
+            lojas.append((x, z, t["amenity"], "yes"))
+            n_extra += 1
+print("lojas com outdoor_seating: yes", sum(1 for l in lojas if l[3] == "yes"), "| no", sum(1 for l in lojas if l[3] == "no"), "| só no arquivo novo:", n_extra)
+
+# ---------- mesas: rng próprio, para não deslocar o sorteio das outras coisas ----------
+rng_m = np.random.default_rng(1717)
+rng_t = np.random.default_rng(18)  # cor dos toldos (antes saía do rng geral, intercalada com as mesas)
+mesas = []  # [x, z, rot, cor do guarda-sol, id do prédio, variante: 0 mesa com guarda-sol, 1 mesa de bistrô, 2 mesa com cadeiras sem guarda-sol]
+
+
+def mesa_ok(x, z, folga_predio=1.0, dmin=2.0, sem_mapa=False):
+    """mesa fora de prédio, da pista de carro e do leito do bonde, com a mesa inteira (raio de 0,8 m) sobre o piso."""
+    if not dentro(x, z, 4) or em_predio(x, z, folga_predio):
+        return False
+    if not all(piso_livre(x + dx, z + dz, sem_mapa=sem_mapa) for dx, dz in ((0, 0), (0.8, 0), (-0.8, 0), (0, 0.8), (0, -0.8))):
+        return False
+    if any(na_pista(x + dx, z + dz) for dx, dz in ((0, 0), (0.8, 0), (-0.8, 0), (0, 0.8), (0, -0.8))):
+        return False
+    return all(math.hypot(x - m[0], z - m[1]) > dmin for m in mesas)
+
+
+def variante(p_sol):
+    u = rng_m.random()
+    return 0 if u < p_sol else (1 if u < p_sol + (1 - p_sol) * 0.55 else 2)
+
+
+def poe_mesa(x, z, bid, p_sol):
+    mesas.append([round(x, 1), round(z, 1), round(float(rng_m.uniform(0, 6.28)), 2), int(rng_m.integers(0, 6)), bid, variante(p_sol)])
+
+
+# esplanadas mapeadas como área (leisure=outdoor_seating): mesas espalhadas numa grade girada com a área
+n_area = 0
+for e in osm_extra:
+    if e.get("tags", {}).get("leisure") != "outdoor_seating" or e["type"] != "way" or not e.get("geometry"):
+        continue
+    pol = shapely.Polygon([local(p["lon"], p["lat"]) for p in e["geometry"]])
+    if not pol.is_valid:
+        pol = pol.buffer(0)
+    if pol.is_empty or not dentro(*pol.centroid.coords[0], 4):
+        continue
+    ret = pol.minimum_rotated_rectangle
+    rc = list(ret.exterior.coords)
+    ux, uz = rc[1][0] - rc[0][0], rc[1][1] - rc[0][1]
+    Lu = math.hypot(ux, uz) or 1
+    ux, uz = ux / Lu, uz / Lu
+    vx, vz = -uz, ux
+    cx, cz = pol.centroid.coords[0]
+    interior = pol.buffer(-0.6) if pol.buffer(-0.6).area > 3 else pol
+    n_a = 0
+    for i in range(-14, 15):
+        for j in range(-14, 15):
+            if n_a >= 16:
+                break
+            x = cx + ux * i * 2.3 + vx * j * 2.3 + rng_m.uniform(-0.15, 0.15)
+            z = cz + uz * i * 2.3 + vz * j * 2.3 + rng_m.uniform(-0.15, 0.15)
+            if not interior.contains(Point(x, z)) or em_predio(x, z, 0.4) or any(math.hypot(x - m[0], z - m[1]) <= 2.0 for m in mesas):
+                continue
+            if not piso_livre(x, z, 1.2):  # a área vale como piso, exceto asfalto e trilho (mapa pode estar deslocado)
+                continue
+            poe_mesa(x, z, -1, 0.5)
+            n_a += 1
+    n_area += n_a
+print("mesas em áreas leisure=outdoor_seating:", n_area)
+
+toldos, letreiros = [], []
 usados_t, usados_l = [], []
-for x, z, c in lojas:
+mesas_yes = mesas_sem = 0
+hist = {}
+for x, z, c, seat in lojas:
     w = parede_perto(x, z, 9.0)
     if not w:
         continue
@@ -338,16 +451,33 @@ for x, z, c in lojas:
     letreiros.append([round(px + nx * 0.05, 1), round(pz + nz * 0.05, 1), ang(nx, nz), CAT[c], bid])
     if c in comer and not any(math.hypot(px - u[0], pz - u[1]) < 4.5 for u in usados_t):
         usados_t.append((px, pz))
-        toldos.append([round(px, 1), round(pz, 1), ang(nx, nz), int(rng.integers(0, 6)), bid])
-        # duas ou três mesas com guarda-sol à frente do café, se houver chão livre
+        toldos.append([round(px, 1), round(pz, 1), ang(nx, nz), int(rng_t.integers(0, 6)), bid])
+        if seat == "no":
+            continue
         tx, tz = -nz, nx
+        if seat == "yes":
+            # fileira paralela à fachada (2,3 m entre mesas), uma segunda fileira em quincônculo se sobrar chão; até 8 mesas
+            alvo = int(rng_m.integers(4, 9))
+            cand = [(1.8, k * 2.3) for k in (0, -1, 1, -2, 2, -3, 3)] + [(4.3, (k + 0.5) * 2.3) for k in (0, -1, 1, -2, 2)]
+            p_sol = 0.55
+        else:
+            # sem a tag: comportamento antigo, mais contido (0 a 2 mesas), quase sempre com guarda-sol
+            alvo = int(rng_m.choice([0, 1, 2], p=[0.3, 0.3, 0.4]))
+            cand = [(3.2, -1.6), (3.2, 1.6), (5.4, 0.0), (3.2, 0.0)]
+            p_sol = 0.75
         n_m = 0
-        for dist, lat in ((3.2, -1.6), (3.2, 1.6), (5.4, 0.0), (3.2, 0.0)):
+        for dist, lat in cand:
             mx, mz = px + nx * dist + tx * lat, pz + nz * dist + tz * lat
-            if n_m < 3 and andavel(mx, mz, 0.5) and not em_predio(mx, mz, 1.0) and all(math.hypot(mx - m[0], mz - m[1]) > 2.4 for m in mesas):
-                mesas.append([round(mx, 1), round(mz, 1), round(float(rng.uniform(0, 6.28)), 2), int(rng.integers(0, 6)), bid])
+            if n_m < alvo and mesa_ok(mx, mz, folga_predio=0.7 if seat == "yes" else 1.0, sem_mapa=seat == "yes"):
+                poe_mesa(mx, mz, bid, p_sol)
                 n_m += 1
-print("letreiros:", len(letreiros), "toldos:", len(toldos), "mesas:", len(mesas))
+        hist[(seat, n_m)] = hist.get((seat, n_m), 0) + 1
+        if seat == "yes":
+            mesas_yes += n_m
+        else:
+            mesas_sem += n_m
+print("histograma (tag, mesas):", sorted(hist.items(), key=str))
+print("letreiros:", len(letreiros), "toldos:", len(toldos), "mesas:", len(mesas), f"(yes: {mesas_yes}, sem tag: {mesas_sem}, áreas: {n_area})")
 
 # ---------- bandeiras de Basel nos prédios públicos ----------
 PUBLICOS = {"Museen und Bibliotheken", "Schul- und Hochschulgebäude, Forschungseinrichtungen", "Kirchen und sonstige Kultgebäude"}
