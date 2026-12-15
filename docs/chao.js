@@ -446,6 +446,69 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
       im.castShadow = true; im.name = 'postes'; grupo.add(fatiarInstancias(THREE, im, 150, 900)); // por célula, some de longe
     }
   }
+  // ---------- faixas de pedestre e setas de faixa (script/faixas.py): decalque no relevo, sem sombra ----------
+  // listras amarelas (a zebra suíça) e setas brancas, em fitas rentes ao chão com polygonOffset, por célula de 200 m
+  // (blocos.js liga e desliga pela distância). Dados à parte (faixas.json): se faltar, a cidade segue sem pintura.
+  const estatPintura = { listras: 0, setas: 0 };
+  try {
+    const rf = await fetch(base + 'faixas.json');
+    const F = rf.ok ? await rf.json() : null;
+    if (F) {
+      const AMARELO = new THREE.Color(0xe6bf1c), BRANCO = new THREE.Color(0xe9e7df), LIFT = 0.04;
+      const cel = new Map();
+      const celula = (x, z, nome) => { const k = `${nome}${Math.floor(x / 200)},${Math.floor(z / 200)}`; if (!cel.has(k)) cel.set(k, { nome, p: [] }); return cel.get(k).p; };
+      // triângulo (x, z) ×3 apoiado no relevo; a normal vai explícita para cima (o lado do enrolamento não importa)
+      const tri = (p, a, b, c) => { const cruz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (cruz > 0) [b, c] = [c, b]; for (const [x, z] of [a, b, c]) p.push(x, altura(x, z) + LIFT, z); }; // anti-horário visto de cima (normal para cima)
+      for (const [x, z, ang, n] of F.z) {
+        const ux = Math.sin(ang), uz = Math.cos(ang), wx = uz, wz = -ux, p = celula(x, z, 'z');
+        for (let k = 0; k < n; k++) {
+          const cx = x + ux * k, cz = z + uz * k;
+          // 0,5 m ao longo da travessia por 3,5 m na direção da rua, em 3 trechos para seguir o abaulamento da pista
+          for (let j = 0; j < 3; j++) {
+            const b0 = -1.75 + (3.5 * j) / 3, b1 = b0 + 3.5 / 3;
+            const A = [cx - ux * 0.25 + wx * b0, cz - uz * 0.25 + wz * b0], B = [cx + ux * 0.25 + wx * b0, cz + uz * 0.25 + wz * b0];
+            const C = [cx + ux * 0.25 + wx * b1, cz + uz * 0.25 + wz * b1], D = [cx - ux * 0.25 + wx * b1, cz - uz * 0.25 + wz * b1];
+            tri(p, A, B, C); tri(p, A, C, D);
+          }
+          estatPintura.listras++;
+        }
+      }
+      // seta: componentes em (u à direita, v à frente) a partir da base; fita de 0,22 m e ponta de 0,9 m de largura
+      const fita = (pts, larg) => pts.slice(1).map((q, i) => { const o = pts[i], dx = q[0] - o[0], dv = q[1] - o[1], L = Math.hypot(dx, dv), nx = dv / L * larg / 2, nv = -dx / L * larg / 2, ex = dx / L * 0.06, ev = dv / L * 0.06;
+        const a = [o[0] - ex - nx, o[1] - ev - nv], b = [q[0] + ex - nx, q[1] + ev - nv], c = [q[0] + ex + nx, q[1] + ev + nv], d = [o[0] - ex + nx, o[1] - ev + nv]; return [a, b, c, a, c, d]; }).flat();
+      const ponta = (e, d) => [[e[0] + d[1] * 0.45, e[1] - d[0] * 0.45], [e[0] - d[1] * 0.45, e[1] + d[0] * 0.45], [e[0] + d[0] * 0.9, e[1] + d[1] * 0.9]];
+      const R = Math.SQRT1_2;
+      const seta = (m) => {
+        const t = [];
+        if (m & 2) { t.push(...fita([[0, 0], [0, 3]], 0.22), ...ponta([0, 3], [0, 1])); }
+        for (const [bit, s] of [[1, -1], [4, 1]]) {
+          if (!(m & bit)) continue;
+          const v0 = (m & 2) ? 1.4 : 1.5, e = [s * 0.85, v0 + 0.85];
+          t.push(...fita((m & 2) ? [[0, v0], e] : [[0, 0], [0, v0], e], 0.22), ...ponta(e, [s * R, R]));
+        }
+        return t;
+      };
+      const modelos = new Map();
+      for (const [x, z, ang, m] of F.s) {
+        if (!modelos.has(m)) modelos.set(m, seta(m));
+        const fx = Math.sin(ang), fz = Math.cos(ang), rx = -fz, rz = fx, p = celula(x, z, 's');
+        const T = modelos.get(m);
+        for (let i = 0; i < T.length; i += 3) tri(p, ...[0, 1, 2].map((q) => [x + rx * T[i + q][0] + fx * T[i + q][1], z + rz * T[i + q][0] + fz * T[i + q][1]]));
+        estatPintura.setas++;
+      }
+      const mat = { z: new THREE.MeshLambertMaterial({ color: AMARELO, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }),
+        s: new THREE.MeshLambertMaterial({ color: BRANCO, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }) };
+      const grupoPintura = new THREE.Group(); grupoPintura.name = 'faixas pintadas';
+      for (const { nome, p } of cel.values()) {
+        const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+        gg.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(p.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+        gg.computeBoundingSphere();
+        const im = new THREE.InstancedMesh(gg, mat[nome], 1); im.setMatrixAt(0, new THREE.Matrix4()); im.name = nome === 'z' ? 'faixas de pedestre' : 'setas de faixa';
+        grupoPintura.add(fatiarInstancias(THREE, im, 1e6, nome === 'z' ? 280 : 220));
+      }
+      grupo.add(grupoPintura);
+    }
+  } catch (e) { console.warn('faixas.json', e); }
   // dentro(x, z): o relevo cobre o ponto? (fora do recorte a grade fica vazia e altura() devolve 0)
   const dentro = (x, z) => { if (x < REC.x0 - 0.5 || x > REC.x1 + 0.5 || z < REC.z0 - 0.5 || z > REC.z1 + 0.5) return false; const i = Math.round((x - X0) / P1), j = Math.round((z - Z0) / P1); return i >= 0 && j >= 0 && i < GX && j < GZ && grade[j * GX + i] !== VAZIO; };
   // alturaBorda(x, z): a malha do recorte, também na folga além dele; null onde ela não cobre (os quatro nós da célula)
@@ -455,5 +518,5 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     for (const q of [j * GX + i, j * GX + i + 1, (j + 1) * GX + i, (j + 1) * GX + i + 1]) if (grade[q] === VAZIO) return null;
     return altura(x, z);
   };
-  return { malha, altura, alturaBorda, dentro, grupo, ruas: (on) => { U.uRuasOn.value = on ? 1 : 0; grupo.visible = on; }, estat: { nv, nt }, luzNoite: U.uLuzNoite, montarLuzRuas };
+  return { malha, altura, alturaBorda, dentro, grupo, ruas: (on) => { U.uRuasOn.value = on ? 1 : 0; grupo.visible = on; }, estat: { nv, nt, pintura: estatPintura }, luzNoite: U.uLuzNoite, montarLuzRuas };
 }
