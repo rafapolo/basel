@@ -78,12 +78,24 @@
   #chip-noite::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(circle at 70% 32%, transparent 4.6px, currentColor 5px); }
   #chip-som::before { content: "♪"; font-size: 14px; line-height: 1; }
   #chip-som:not(:has(input:checked))::before { text-decoration: line-through; opacity: .55; }
-  @media (max-width: 640px) { /* no telefone: só os ícones, botões de 36 px para o dedo; a bici também */
+  /* abaixo de 1000 px (tablet, janela estreita, telefone): só os ícones, botões de 36 px para o dedo, e o menu numa
+     linha só (2026-12-15: quebrava em duas, com o DE na segunda, e o "2-min tour" em três) */
+  @media (max-width: 999px) {
     #jogo-abrir, #mapa-abrir { font-size: 0; padding: 0 11px; gap: 0; height: 36px; }
-    #topo .acoes { gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+    #topo .acoes { flex: none; flex-wrap: nowrap; }
     .chip { font-size: 0; gap: 0; width: 36px; height: 36px; padding: 0; justify-content: center; }
-    #tour-abrir { height: 36px; padding: 0 12px; }
+    #tour-abrir { height: 36px; padding: 0 12px; white-space: nowrap; }
     #linguas button { padding: 0 9px; height: 34px; }
+    #marca { min-width: 0; }
+  }
+  @media (max-width: 799px) { #marca p { display: none; } }
+  @media (max-width: 640px) { /* no telefone o tour também vira ícone (o ▶ dourado) */
+    #tour-abrir { font-size: 0; gap: 0; width: 36px; padding: 0; justify-content: center; }
+    #tour-abrir::before { margin-left: 3px; }
+  }
+  @media (max-width: 420px) { /* telefone estreito: a marca fica só no Baselstab, o menu cabe ao lado */
+    #marca h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #marca { padding: 7px 10px; }
   }
   #linguas { display: inline-flex; border: 1px solid var(--linha); border-radius: 999px; overflow: hidden; background: rgba(239,230,210,.9); }
   #linguas button { border: 0; background: none; padding: 7px 10px; font: 600 12px Inter, sans-serif; cursor: pointer; color: var(--suave); }
@@ -234,6 +246,7 @@
   @media (min-width: 641px) { #painel:not(.fechado) { width: 320px; } #painel:not(.fechado) #agora { font-size: 48px; } }
   #painel.fechado #sol-ctl, #painel.fechado .chaves, #painel.fechado .nota, #painel.fechado #legenda-linhas { display: none; }
   #painel.fechado #agora { margin: 0; font-size: 34px; }
+  #painel.fechado #estacao.tag { align-self: center; } /* recolhido: a etiqueta no meio da altura do relógio, não no alto */
   #creditos { opacity: .7; }
 
   @media (max-width: 640px) {
