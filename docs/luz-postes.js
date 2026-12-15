@@ -67,6 +67,8 @@ export function atualizarLuzPostes(ligada, agora = performance.now()) {
 
 const GLSL_FUNC = `
 #define LAMP_NL ${NL}
+// LUZ_K (2026-12-15): força geral de postes e faróis; em 1.0 a rua estourava de noite
+#define LUZ_K 0.55
 uniform vec4 uLamp[LAMP_NL]; uniform int uLampN; uniform float uLampNoite; uniform float uLampEsp;
 uniform vec4 uFarolP[4], uFarolD[4]; uniform int uFarolN;
 // faróis: um foco em cone à frente de cada veículo (branco frio, até ~22 m, mais largo longe) e a lanterna vermelha curta
@@ -94,7 +96,7 @@ vec4 farois(vec3 p, vec3 n, vec3 v, float pot) {
     float tras = step(dot(db.xz, u), 0.0) * (1.0 - smoothstep(2.0, 7.0, sqrt(b2))) / (1.0 + b2 / 3.0) * 0.35;
     r.rgb += vec3(1.0, 0.06, 0.03) * tras * max(dot(n, -db / max(sqrt(b2), 1e-3)), 0.0);
   }
-  return r * uLampNoite;
+  return r * uLampNoite * LUZ_K;
 }
 varying vec3 vLpW;
 // x: difusa, y: especular (expoente pot), z: luz sem direção (para quem não tem normal útil)
@@ -119,7 +121,7 @@ vec3 luzPostes(vec3 p, vec3 n, vec3 v, float pot) {
     r.y += at * pow(max(dot(rv, l), 0.0), pot);
     r.z += at;
   }
-  return r * fade * uLampNoite;
+  return r * fade * uLampNoite * LUZ_K;
 }`;
 
 // cor do sódio/LED quente dos postes da cidade velha (as cabeças em detalhes.js: #f3e6c0 acesas em laranja)

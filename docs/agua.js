@@ -518,7 +518,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   U.uPais.value = branco;
   function estender(geoFora, recorte, pais) {
     if (!malha || !geoFora) return false;
-    const a = malha.geometry.toNonIndexed(), pa = a.attributes.position.array, fa = geoFora.attributes.position.array;
+    const a = malha.geometry.index ? malha.geometry.toNonIndexed() : malha.geometry, pa = a.attributes.position.array, fa = geoFora.attributes.position.array;
     const n0 = pa.length / 3, n1 = fa.length / 3, pos = new Float32Array((n0 + n1) * 3), fora = new Float32Array(n0 + n1);
     pos.set(pa); fora.set(a.attributes.aFora.array);
     for (let i = 0; i < n1; i++) { pos[(n0 + i) * 3] = fa[i * 3]; pos[(n0 + i) * 3 + 1] = -fa[i * 3 + 2]; fora[n0 + i] = 1; } // forma: (x, −z, 0)
