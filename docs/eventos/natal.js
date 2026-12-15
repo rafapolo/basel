@@ -123,10 +123,10 @@ export async function criar({ THREE, cena, ceu, altura, leve, ruas }) {
     const dt = Math.min(0.1, Math.max(0, agora - ult)); ult = agora;
     const n = e.noite;
     // luz: lâmpadas e vitrines mais fortes ao anoitecer (por dia ficam apagadas por trás do brilho do sol)
-    luzes.brilho(0.45 + 1.7 * n); matVitrine.color.setScalar(0.35 + 0.9 * n);
-    for (const m of lampMat) m.color.setScalar(0.4 + 1.6 * n);
-    for (const a of arvores) a.estrela.material.color.setScalar(0.7 + 1.0 * n);
-    halos.opacidade(suave(0.15, 0.8, n) * 0.55);
+    luzes.brilho(0.35 + 0.75 * n); matVitrine.color.setScalar(0.3 + 0.45 * n); // 2026-12-15: mais fracas (estouravam)
+    for (const m of lampMat) m.color.setScalar(0.35 + 0.7 * n);
+    for (const a of arvores) a.estrela.material.color.setScalar(0.6 + 0.5 * n);
+    halos.opacidade(suave(0.15, 0.8, n) * 0.25);
     // densidade de gente: baixa de manhã, cheia no fim da tarde (Feierabend), esvazia perto do fechamento
     multidao.atualizar(agora, dt, 0.28 + 0.72 * Math.exp(-(((e.hora - 17.6) / 2.8) ** 2)), n);
   }
