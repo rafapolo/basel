@@ -12,7 +12,7 @@
 import { cotaPonta } from './chao.js';
 import { fatiarInstancias } from './blocos.js';
 import { injetarNeve } from './neve.js';
-import { injetarLuzPostes } from './luz-postes.js';
+import { injetarLuzPostes, atualizarFarois } from './luz-postes.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TAU = Math.PI * 2;
@@ -1181,11 +1181,13 @@ void main() {
   const pA = { x: 0, y: 0, z: 0 }, pB = { x: 0, y: 0, z: 0 }, pC = { x: 0, y: 0, z: 0 };
   const lbound = (a, v) => { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < v) lo = m + 1; else hi = m; } return lo; };
   const bondeInfo = { perto: 1e9, vel: 0, n: 0 };
+  const farolVeic = []; // [x, y, z, ux, uz, meio comprimento, altura do farol]: bondes e carros, para os faróis (luz-postes.js)
   const modulos = []; // [x, z, ux, uz, vel] de cada módulo de bonde no quadro (o jogo testa colisão com eles)
   const MEIA_FRESTA = 4, EXTRA = (MEIA_FRESTA + 1.5 * LM + GAP) / 3; // s além das pontas (a 3 m/s, o mínimo de vIni/vFim)
   const escondido = new THREE.Matrix4().makeScale(0, 0, 0);
   function bondes(dt) {
     let nB = 0, nL = 0; const visto = new Set();
+    farolVeic.length = 0;
     modulos.length = 0;
     bondeInfo.perto = 1e9; bondeInfo.vel = 0;
     const alvoCam = controls?.target;
@@ -1225,6 +1227,7 @@ void main() {
             if (q === 1) (blt ? mBLTm : mBVBm).setMatrixAt(nn, m4);
             else (blt ? mBLT : mBVB).setMatrixAt(nn * 2 + (q ? 1 : 0), m4);
             if (dx * dx + dz * dz > 1e-6) modulos.push([pA.x, pA.z, dx / Lh, dz / Lh, e.vel]); // no fim da linha pB = pC: sem direção, ficaria de fora
+            if (q === 1 && dx * dx + dz * dz > 1e-6) farolVeic.push([pA.x, pA.y, pA.z, dx / Lh, dz / Lh, 1.5 * LM + GAP, 1.0]); // bonde inteiro: o do meio é o centro
           }
           if (tr.p.e === 'BLT') nL++; else nB++;
           if (alvoCam && !e.parada) { posS(tr, e.s, pA); const d = Math.hypot(pA.x - alvoCam.x, pA.z - alvoCam.z); if (d < bondeInfo.perto) { bondeInfo.perto = d; bondeInfo.vel = Math.abs(e.vel); } }
@@ -1428,6 +1431,11 @@ void main() {
     caidosParados(sd);
     if (imPar) { imPar.instanceMatrix.array.set(parSalvo); separarPerto(imPar, imParPerto, donoPar, R_PERTO); }
     bondes(sd);
+    { // faróis: os carros andando (a matriz dá posição e rumo) juntam-se aos bondes
+      const a = carro.im.instanceMatrix.array;
+      for (let i = 0; i < carro.im.count; i++) { const k = i * 16, ex = a[k + 8], ez = a[k + 10], L = Math.hypot(ex, ez); if (L > 0.01) farolVeic.push([a[k + 12], a[k + 13], a[k + 14], ex / L, ez / L, 2.1, 0.65]); }
+      atualizarFarois(farolVeic);
+    }
     const nAve = Math.round(NAVE * suave(-4, 8, S.alt ?? 40) * (S.noite > 0.9 ? 0 : 1));
     gaivotas(sd, nAve);
     const nNad = nadadores(sd, Math.max(nadoQuer(), nadoForcado), camera);
