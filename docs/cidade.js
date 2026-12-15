@@ -1118,6 +1118,7 @@ function quadro(agora) {
     // a máscara só é montada na primeira vez que escurece: quem visita de dia não paga os ~13 MP de canvas
     if (CH.luzNoite.value > 0.01 && CH.montarLuzRuas) { const f = CH.montarLuzRuas; CH.montarLuzRuas = null; setTimeout(() => { try { f(); } catch (e) { console.warn('luz das ruas', e); } }, 0); } } // apaga em ~1 s, como o comando às 4h em ponto
   FAS?.atualizar(agora, camera, U.uNoite.value, U.uApagao.value);
+  EVENTOS?.atualizar(agora);
   atualizarNuvens(agora, ceu);
   atualizarNeve(agora, ceu, cena, camera, leve);
   ceu.atualizar(agora);
@@ -1187,6 +1188,8 @@ const VIDA = await (await import('./vida.js')).criarVida({ THREE, cena, ceu, alt
 // gente e bondes: sempre ligados (sem chave desde 2026-11-21); ?vida=0 ainda abre sem eles, para medir
 // Fasnacht (fasnacht.js): Cliques pelas ruas do centro nos três dias reais, ou quando o tour chega em fevereiro
 const MOD_FAS = await import('./fasnacht.js'), FAS = MOD_FAS.criarFasnacht({ cena, altura, ruas, ceu }), FAS_SEG = MOD_FAS.segundaFasnacht;
+// calendário de Basel (eventos.js): mercado de Natal, Herbstmesse, 1º de agosto, Art Basel, Tattoo, cada um no seu módulo
+const EVENTOS = (await import('./eventos.js')).criarEventos({ THREE, cena, ceu, altura, camera, U, leve, ruas, locais: LOCAIS, vida: VIDA });
 { const ap = (e) => { apagaAlvo = MOD_FAS.ehMorgestraich(e.data, e.hora) ? 1 : 0; }; ap(ceu.estado()); ceu.aoMudar(ap); }
 // rua do centro pelo Street View (centro.js): abrigos de bonde, motos, vagas pintadas, canteiros, lampiões do Reno, cais, Messe
 const CENTRO = q.get('detalhes') !== '0' && q.get('centro') !== '0' ? await import('./centro.js').then((m) => m.criarCentro({ cena, altura, ceu, U, leve, cotaPonte: MARC.cotaPonte, estacionados: VIDA.estacionados, nivelReno: AGUA.nivel })).catch((e) => { console.warn('centro', e); return null; }) : null;
