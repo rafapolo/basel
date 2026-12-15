@@ -43,8 +43,9 @@
   #marca h1 { margin: 0; font: 400 30px/1 'IM Fell English', Georgia, serif; letter-spacing: .01em; }
   #marca p { margin: 3px 0 0; font-size: 12px; color: var(--suave); }
   /* anel de carregando, à direita dentro da marca (script logo depois do cabeçalho) */
-  #marca .girando { display: none; flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(29,24,18,.16); border-top-color: var(--rubro); animation: girar .8s linear infinite; }
-  #marca.ocupado .girando { display: block; }
+  /* o lugar do anel fica sempre reservado (2026-12-15): com display:none a marca crescia e empurrava o resto ao carregar */
+  #marca .girando { visibility: hidden; opacity: 0; transition: opacity .25s, visibility 0s .25s; flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgba(29,24,18,.16); border-top-color: var(--rubro); animation: girar .8s linear infinite; }
+  #marca.ocupado .girando { visibility: visible; opacity: 1; transition: opacity .25s; }
   @keyframes girar { to { transform: rotate(1turn); } }
   @keyframes pulsar { from { opacity: .25; } to { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { #marca .girando { animation: pulsar 1.2s ease-in-out infinite alternate; } }
@@ -107,7 +108,7 @@
   #agora { font: 400 54px/1 'IM Fell English', Georgia, serif; display: flex; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; margin-bottom: 8px; }
   #agora small { font: 500 12px Inter, sans-serif; color: var(--suave); }
   /* estação: etiqueta com ícone (as cores da estação, discretas) */
-  #estacao.tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px; border-radius: 999px; border: 1px solid var(--linha); font-weight: 600; color: var(--tinta); align-self: flex-start; margin-left: auto; } /* no canto de cima à direita do painel */
+  #estacao.tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px; border-radius: 999px; border: 1px solid var(--linha); font-weight: 600; color: var(--tinta); align-self: center; margin-left: auto; } /* à direita, na linha do meio do relógio e da seta (no alto ficava torta, 2026-12-15) */
   #estacao svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   #estacao.inverno { background: #e3e9f0; color: #2f4a6b; } #estacao.primavera { background: #e4efd9; color: #3d6b2a; }
   #estacao.verao { background: #f6e6b8; color: #7a5a10; } #estacao.outono { background: #f3dcc8; color: #8a4219; }
@@ -246,7 +247,6 @@
   @media (min-width: 641px) { #painel:not(.fechado) { width: 320px; } #painel:not(.fechado) #agora { font-size: 48px; } }
   #painel.fechado #sol-ctl, #painel.fechado .chaves, #painel.fechado .nota, #painel.fechado #legenda-linhas { display: none; }
   #painel.fechado #agora { margin: 0; font-size: 34px; }
-  #painel.fechado #estacao.tag { align-self: center; } /* recolhido: a etiqueta no meio da altura do relógio, não no alto */
   #creditos { opacity: .7; }
 
   @media (max-width: 640px) {
