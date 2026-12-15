@@ -615,12 +615,13 @@ uniform float uVidaT; uniform float uAnima;`)
       .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = vCorG;');
   };
   matGuarda.customProgramCacheKey = () => 'guarda-chuva';
-  const guardas = [ped.im, pedPerto].map((pessoas) => {
+  const fazGuarda = (pessoas) => {
     const g = geoGuarda.clone(); g.setAttribute('aAnim', pessoas.geometry.attributes.aAnim);
     const im = new THREE.InstancedMesh(g, matGuarda, pessoas.count);
     im.instanceMatrix = pessoas.instanceMatrix; im.frustumCulled = false; im.visible = false; im.name = 'guarda-chuvas';
     grupo.add(im); return [im, pessoas];
-  });
+  };
+  const guardas = [ped.im, pedPerto].map(fazGuarda); // e os parados (imPar), mais abaixo
   function guardaChuvas(dt) {
     const ch = window.chuva?.agora?.() ?? 0;
     uGuarda.value = lim(uGuarda.value + (ch > 0.08 ? 1 : -1) * dt / 2.5, 0, 1); // abrem e fecham em ~2,5 s
@@ -781,6 +782,7 @@ uniform float uVidaT; uniform float uAnima;`)
     for (const k in LUG) LUG[k] = ord.map((i) => LUG[k][i]);
   }
   const imPar = nLug ? malhaInst(geoGente(false), matG, nLug, false) : null;
+  if (imPar) guardas.push(fazGuarda(imPar)); // quem espera o bonde ou conversa na esquina também abre o seu
   const parSalvo = new Float32Array(nLug * 16); // as matrizes de verdade dos parados (separarPerto zera as de perto na malha de longe)
   const imParPerto = nLug ? malhaInst(geoGente(true), matG, leve ? 80 : 250, false) : null, donoPar = new Int32Array(imParPerto?.count ?? 0).fill(-1);
   const imSent = SENT.length ? malhaInst(geoSentado(), matG, SENT.length, false) : null;

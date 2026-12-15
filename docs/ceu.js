@@ -371,7 +371,11 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     document.body.classList.toggle('noite', n > 0.5);
 
     // luz: sol de dia, lua azulada de noite (a troca acontece com as duas quase apagadas)
-    const lunar = e.altitude < 0, intens = lunar ? 0.55 * smooth(-3, -12, e.altitudeGraus) : e.luz.intensidade;
+    // céu fechado (2026-12-15): na chuva o sol quase some e a luz vira a difusa do céu, sem sombra dura; com nuvem baixa
+    // cobrindo quase tudo (o Hochnebel do inverno), o sol também perde força
+    const chv = window.chuva?.agora?.() ?? 0, baixa = window.nuvens?.uNuvBaixa?.value ?? 0;
+    const encoberto = Math.min(1, 0.8 * chv + 0.45 * Math.max(0, (baixa - 0.65) / 0.35));
+    const lunar = e.altitude < 0, intens = (lunar ? 0.55 * smooth(-3, -12, e.altitudeGraus) : e.luz.intensidade) * (1 - encoberto);
     dirLuz.copy(lunar ? lua : e.dir);
     if (!lunar && dirLuz.y < 0.07) { dirLuz.y = 0.07; dirLuz.normalize(); } // sol rasante: não deixa a sombra esticar ao infinito
     const cor = lunar ? luaCor : e.luz.cor;
@@ -384,7 +388,7 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     }
     else { sol.position.copy(sol.target.position).addScaledVector(dirLuz, 3000); sol.color.copy(cor); sol.intensity = intens; }
     hemi.color.copy(hemiDia.c).lerp(hemiNoite.c, n); hemi.groundColor.copy(hemiDia.g).lerp(hemiNoite.g, n);
-    hemi.intensity = 0.35 + 0.8 * e.dia + 0.2 * n;
+    hemi.intensity = (0.35 + 0.8 * e.dia + 0.2 * n) * (1 + 0.45 * encoberto);
     // contraluz fraca do lado oposto ao sol (separa telhados e paredes na sombra), como na sim do tocador
     contra.position.set(-dirLuz.x, 0.45, -dirLuz.z).normalize().multiplyScalar(800);
     contra.color.copy(hemiNoite.c).lerp(corContra, e.dia); contra.intensity = 0.5 * e.dia + 0.15 * n;
