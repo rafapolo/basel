@@ -94,13 +94,52 @@ uniform float uVidaT; uniform float uAnima;`)
     float est = mod(floor(aAnim.z / pow(4.0, grupoO - 1.0)), 4.0);
     if (abs(est - valO) > 0.5) transformed = vec3(0.0);
   }
-  if (uAnima > 0.5 && aPL.y != 0.0 && aAnim.y > 0.05) {
-    float braco = aPL.x < 1.5 ? 1.0 : 0.0;
-    float a = sin(uVidaT * aAnim.y * 4.6 + aAnim.x) * min(0.62, aAnim.y * 0.44) * aPL.y * (braco > 0.5 ? -0.8 : 1.0);
-    float piv = braco > 0.5 ? 1.48 : 0.9;
-    float yy = transformed.y - piv, zz = transformed.z;
-    transformed.y = piv + yy * cos(a) - zz * sin(a);
-    transformed.z = yy * sin(a) + zz * cos(a);
+  // passada (2026-12-15, aprendida do hsl-3d): perna em coxa e canela com joelho (cinemática inversa de duas barras); no
+  // apoio o pé recua junto com o chão e não patina, no balanço volta pelo ar; o quadril desce no apoio duplo. A cadência
+  // casa com a velocidade (aAnim.y, m/s): um ciclo = 2π / (4,6·1,09) ≈ 1,25 m de chão, 55% dele com o pé no chão.
+  // aPL.y: sinal = lado; |1| = coxa ou braço (gira no quadril / ombro); |2| = canela e sapato (vão com o joelho)
+  if (uAnima > 0.5 && aAnim.y > 0.05) {
+    float fase = uVidaT * aAnim.y * 5.02 + aAnim.x;
+    float bob = -0.03 * (0.5 + 0.5 * cos(2.0 * fase)); // mais baixo quando os dois pés tocam o chão
+    float ladoV = sign(aPL.y), segV = abs(aPL.y);
+    bool perna = segV > 0.5 && (aPL.x > 1.5 && aPL.x < 3.5);
+    if (segV > 0.5 && !perna) { // braço: pêndulo do ombro, oposto à perna do mesmo lado
+      float a = -cos(fase + (ladoV > 0.0 ? 3.14159 : 0.0)) * min(0.5, aAnim.y * 0.36);
+      float yy = transformed.y - 1.48, zz = transformed.z;
+      transformed.z = zz * cos(a) - yy * sin(a);
+      transformed.y = 1.48 + yy * cos(a) + zz * sin(a);
+    } else if (perna) {
+      const float L1 = 0.42, L2 = 0.40, QUADRIL = 0.9, JOELHO = 0.48, TORNOZELO = 0.08, APOIO = 0.55;
+      float u = fract(fase / 6.28318 + (ladoV > 0.0 ? 0.5 : 0.0));
+      float e = 0.344 * min(1.0, aAnim.y / 0.9); // meio passo (m): no apoio o pé vai de +e a −e enquanto o corpo anda
+      float fz, fy;
+      if (u < APOIO) { float k = u / APOIO; fz = e * (1.0 - 2.0 * k); fy = 0.06 * smoothstep(0.65, 1.0, k); } // calcanhar sobe no fim
+      else { float k = (u - APOIO) / (1.0 - APOIO); fz = -e + 2.0 * e * smoothstep(0.0, 1.0, k); fy = 0.09 * sin(3.14159 * k); }
+      vec2 alvo = vec2(fz, (TORNOZELO + fy) - (QUADRIL + bob)); // do quadril ao tornozelo (z frente, y cima)
+      float D = clamp(length(alvo), 0.2, L1 + L2 - 0.002);
+      float th = atan(alvo.x, -alvo.y); // ângulo da reta quadril–tornozelo (para a frente)
+      float al = acos(clamp((L1 * L1 + D * D - L2 * L2) / (2.0 * L1 * D), -1.0, 1.0));
+      float fiC = th + al; // coxa (o joelho vai para a frente)
+      vec2 joelho = vec2(sin(fiC), -cos(fiC)) * L1;
+      vec2 dk = alvo * (D / max(length(alvo), 1e-4)) - joelho;
+      float fiS = atan(dk.x, -dk.y); // canela
+      if (segV < 1.5) {
+        float yy = transformed.y - QUADRIL, zz = transformed.z;
+        transformed.z = zz * cos(fiC) - yy * sin(fiC);
+        transformed.y = QUADRIL + bob + yy * cos(fiC) + zz * sin(fiC);
+      } else if (aPL.x < 2.5) {
+        float yy = transformed.y - JOELHO, zz = transformed.z;
+        transformed.z = joelho.x + zz * cos(fiS) - yy * sin(fiS);
+        transformed.y = QUADRIL + bob + joelho.y + yy * cos(fiS) + zz * sin(fiS);
+      } else { // sapato: segue o tornozelo, quase na horizontal (a ponta só inclina com o calcanhar no fim do apoio)
+        vec2 tor = joelho + dk;
+        float pe = -0.6 * fy * step(u, APOIO) / 0.06 * 0.35;
+        float yy = transformed.y - TORNOZELO, zz = transformed.z;
+        transformed.z = tor.x + zz * cos(pe) - yy * sin(pe);
+        transformed.y = QUADRIL + bob + tor.y + yy * cos(pe) + zz * sin(pe);
+      }
+    }
+    if (segV < 0.5 || !perna) transformed.y += bob; // tronco, cabeça e braços descem junto com o quadril
   }`);
     };
     m.customProgramCacheKey = () => 'vida-gente';
@@ -450,8 +489,10 @@ uniform float uVidaT; uniform float uAnima;`)
   const geoGente = (roupa = true) => {
     const partes = [];
     for (const l of [-1, 1]) {
-      partes.push({ g: mat4(cil(0.075, 0.06, 0.82, roupa ? 5 : 4), l * 0.085, 0.46, 0), parte: 2, lado: l });
-      partes.push({ g: mat4(new THREE.BoxGeometry(0.1, 0.07, 0.25), l * 0.085, 0.045, 0.05), parte: 3, lado: l });
+      // perna em duas peças (coxa 0,90→0,48 m, canela 0,48→0,05 m) para dobrar no joelho; canela e sapato: lado ±2
+      partes.push({ g: mat4(cil(0.078, 0.066, 0.44, roupa ? 5 : 4), l * 0.085, 0.69, 0), parte: 2, lado: l });
+      partes.push({ g: mat4(cil(0.064, 0.056, 0.44, roupa ? 5 : 4), l * 0.085, 0.27, 0), parte: 2, lado: 2 * l });
+      partes.push({ g: mat4(new THREE.BoxGeometry(0.1, 0.07, 0.25), l * 0.085, 0.045, 0.05), parte: 3, lado: 2 * l });
       partes.push({ g: mat4(cil(0.042, 0.036, 0.5, roupa ? 5 : 4), l * 0.235, 1.21, 0), parte: 1, lado: l });
       partes.push({ g: mat4(new THREE.SphereGeometry(0.045, 4, roupa ? 3 : 2), l * 0.235, 0.9, 0), parte: 0, lado: l });
     }
