@@ -2,7 +2,7 @@
 // bondes do OSM; máquina do tempo no shader (cada prédio sobe no ano de construção), cor por época,
 // noite com janelas acesas e ficha do prédio ao clicar. Dados gerados por script/predios.py.
 import './bruma.js'; // a névoa em camada (bruma.js) antes de qualquer shader compilar
-import './previa.js'; // a cidade leve da abertura, já baixando (previa.js)
+import { metaPredios } from './previa.js'; // a cidade em maquete da abertura, já baixando (previa.js); predios.json vem de lá
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { iniciarCeu } from './ceu.js';
@@ -74,7 +74,7 @@ async function baixarBlocosIniciais() {
 let binTerreno = baixaBin('data/terreno.v2.bin'); // em paralelo com os prédios: a barra da abertura conta os dois
 const binCaixas = baixa('data/caixas.bin').then(bufDe).catch(() => null); // prédios em bloco: os de longe (abaixo)
 let [meta, ruas, bin, rel, RETOQUES, FRONTEIRA] = await Promise.all([
-  baixaJSON('data/predios.json'),
+  metaPredios, // baixado uma vez só, em previa.js (a prévia pinta os prédios pelo ano)
   baixaJSON('data/ruas.json'),
   BLOCOS_ON ? baixarBlocosIniciais() : baixaBin('data/predios.v2.bin'),
   baixa('data/relevo.bin').then(bufDe),

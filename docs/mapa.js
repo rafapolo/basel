@@ -11,6 +11,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { decodifica, baixaBin } from './compacta.js';
 import { ordenarPorBloco, permutar, malhasPorBloco } from './blocos.js';
 import { criarChao } from './chao.js';
+import { EPOCAS, SEM_REGISTRO } from './epocas.js'; // cores das épocas, as mesmas da prévia da cidade (previa.js)
 
 // texturas do three (TextureLoader, KTX2) também acendem o anel de carregando da marca
 THREE.DefaultLoadingManager.onStart = () => window.ocupado?.flag('three', true);
@@ -282,7 +283,7 @@ const USO = {
   'Sonstige Hochbauten, anderweitig nicht genannt': ['outro', 'other', 'outro'],
 };
 const uso = (cls) => (USO[cls] ? t(USO[cls][0], USO[cls][1], cls) : cls);
-const SEM = '#cfcbc2'; // sem registro: cinza, desenhado igual mas sem cor
+const SEM = SEM_REGISTRO; // sem registro: cinza, desenhado igual mas sem cor
 const sem = () => ({ k: 'sem', rot: t('sem registro', 'no record', 'nicht erfasst'), cor: SEM });
 // cada atributo: classes na ordem da legenda (com a cor) e classe(p) → índice da classe
 let ATRIB_ANO_B = null; // as épocas, para a linha do tempo
@@ -292,16 +293,16 @@ const ATRIB = {
     // Reforma de 1529; a Revolução Helvética de 1798; a derrubada das muralhas, aprovada em 1859; a Primeira Guerra; o
     // pós-guerra até a crise do petróleo de 1973; Schweizerhalle (1986) e a Basel dos arquitetos; e as torres da Roche
     const B = [
-      [-Infinity, 1356, t('antes de 1356', 'before 1356', 'vor 1356'), t('a cidade medieval, até o terremoto', 'the medieval town, up to the earthquake', 'die mittelalterliche Stadt bis zum Erdbeben'), '#4a1410'],
-      [1356, 1529, '1356–1528', t('reconstrução, Concílio (1431) e universidade (1460)', 'rebuilt; the Council (1431) and the university (1460)', 'Wiederaufbau, Konzil (1431) und Universität (1460)'), '#7a1f17'],
-      [1529, 1798, '1529–1797', t('da Reforma às guildas, à seda e às fitas', 'from the Reformation to guilds, silk and ribbons', 'von der Reformation zu Zünften, Seide und Bändern'), '#a8321f'],
-      [1798, 1859, '1798–1858', t('Revolução Helvética, o cantão (1833) e o trem (1844)', 'Helvetic Revolution, the canton (1833) and the railway (1844)', 'Helvetik, der Kanton (1833) und die Eisenbahn (1844)'), '#cf5427'],
-      [1859, 1914, '1859–1913', t('as muralhas caem: química, Belle Époque', 'the walls come down: chemicals, Belle Époque', 'die Mauern fallen: Chemie, Belle Époque'), '#e8843a'],
-      [1914, 1946, '1914–1945', t('guerras e entreguerras: cooperativas e Neues Bauen', 'wars and interwar: housing co-ops and Neues Bauen', 'Kriege und Zwischenkriegszeit: Genossenschaften, Neues Bauen'), '#f2b65a'],
-      [1946, 1974, '1946–1973', t('o boom do pós-guerra, até a crise do petróleo', 'the post-war boom, up to the oil crisis', 'der Nachkriegsboom bis zur Ölkrise'), '#e6d98f'],
-      [1974, 1991, '1974–1990', t('a cidade velha protegida, Schweizerhalle (1986)', 'the old town protected, Schweizerhalle (1986)', 'die geschützte Altstadt, Schweizerhalle (1986)'), '#9fcca0'],
-      [1991, 2009, '1991–2008', t('Basel dos arquitetos: Herzog & de Meuron, Novartis Campus', 'architects’ Basel: Herzog & de Meuron, Novartis Campus', 'Architektenstadt: Herzog & de Meuron, Novartis Campus'), '#58a3b4'],
-      [2009, Infinity, t('desde 2009', 'since 2009', 'seit 2009'), t('as torres da Roche, Erlenmatt, a cidade adensada', 'the Roche towers, Erlenmatt, a denser city', 'die Roche-Türme, Erlenmatt, die dichtere Stadt'), '#2c6c9e'],
+      [-Infinity, 1356, t('antes de 1356', 'before 1356', 'vor 1356'), t('a cidade medieval, até o terremoto', 'the medieval town, up to the earthquake', 'die mittelalterliche Stadt bis zum Erdbeben'), EPOCAS[0][1]],
+      [1356, 1529, '1356–1528', t('reconstrução, Concílio (1431) e universidade (1460)', 'rebuilt; the Council (1431) and the university (1460)', 'Wiederaufbau, Konzil (1431) und Universität (1460)'), EPOCAS[1][1]],
+      [1529, 1798, '1529–1797', t('da Reforma às guildas, à seda e às fitas', 'from the Reformation to guilds, silk and ribbons', 'von der Reformation zu Zünften, Seide und Bändern'), EPOCAS[2][1]],
+      [1798, 1859, '1798–1858', t('Revolução Helvética, o cantão (1833) e o trem (1844)', 'Helvetic Revolution, the canton (1833) and the railway (1844)', 'Helvetik, der Kanton (1833) und die Eisenbahn (1844)'), EPOCAS[3][1]],
+      [1859, 1914, '1859–1913', t('as muralhas caem: química, Belle Époque', 'the walls come down: chemicals, Belle Époque', 'die Mauern fallen: Chemie, Belle Époque'), EPOCAS[4][1]],
+      [1914, 1946, '1914–1945', t('guerras e entreguerras: cooperativas e Neues Bauen', 'wars and interwar: housing co-ops and Neues Bauen', 'Kriege und Zwischenkriegszeit: Genossenschaften, Neues Bauen'), EPOCAS[5][1]],
+      [1946, 1974, '1946–1973', t('o boom do pós-guerra, até a crise do petróleo', 'the post-war boom, up to the oil crisis', 'der Nachkriegsboom bis zur Ölkrise'), EPOCAS[6][1]],
+      [1974, 1991, '1974–1990', t('a cidade velha protegida, Schweizerhalle (1986)', 'the old town protected, Schweizerhalle (1986)', 'die geschützte Altstadt, Schweizerhalle (1986)'), EPOCAS[7][1]],
+      [1991, 2009, '1991–2008', t('Basel dos arquitetos: Herzog & de Meuron, Novartis Campus', 'architects’ Basel: Herzog & de Meuron, Novartis Campus', 'Architektenstadt: Herzog & de Meuron, Novartis Campus'), EPOCAS[8][1]],
+      [2009, Infinity, t('desde 2009', 'since 2009', 'seit 2009'), t('as torres da Roche, Erlenmatt, a cidade adensada', 'the Roche towers, Erlenmatt, a denser city', 'die Roche-Türme, Erlenmatt, die dichtere Stadt'), EPOCAS[9][1]],
     ];
     ATRIB_ANO_B = B;
     const classes = B.map(([, , rot, sub, cor]) => ({ rot, sub, cor })).concat(sem());
