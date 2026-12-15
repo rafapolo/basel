@@ -819,6 +819,17 @@ function criarBoia() {
   const touca = new THREE.Mesh(new THREE.SphereGeometry(0.128, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), m(0xb3161c)); touca.position.set(0, 0.11, 0.115);
   const ombro = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.12, 0.4), m(0x1c2a46)); ombro.position.set(0, -0.04, -0.12);
   for (const o of [peixe, rabo, cabeca, touca, ombro]) { o.castShadow = true; g.add(o); }
+  // pernas (2026-12-15): presas no quadril, atrás do tronco e meio afundadas; batem como quem nada de peito para baixo
+  // (passo() as anima: rápido com as setas apertadas, devagar à deriva)
+  const pele = m(0xe0b894), maio = m(0x1c2a46), pernas = [];
+  const quadril = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.26), maio); quadril.position.set(0, -0.1, -0.42); g.add(quadril);
+  for (const lado of [-1, 1]) {
+    const perna = new THREE.Group(); perna.position.set(lado * 0.09, -0.12, -0.52);
+    const coxa = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.4, 3, 8).rotateX(Math.PI / 2), pele); coxa.position.z = -0.26;
+    const pe = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.04, 0.2), pele); pe.position.set(0, -0.03, -0.58);
+    perna.add(coxa, pe); perna.rotation.x = 0.18; g.add(perna); pernas.push(perna);
+  }
+  g.userData.pernas = pernas;
   g.visible = false; return g;
 }
 function perguntarRio() {
@@ -929,7 +940,11 @@ function passo(agora) {
   // dela): salta para a célula livre mais perto, até 4 m; senão ficava presa para sempre (livre() pede o lugar atual livre)
   if (!S.nado && bloqueado(S.x, S.z)) desencalhar();
   const frente = 0.7 * Math.sign(S.v || 1);
-  const livre = (x, z) => !bloqueado(x + fx * frente, z + fz * frente) && !bloqueado(x, z);
+  // de cima de uma ponte não se sai pela lateral (2026-12-15: o pulo passava o guarda-corpo e caía no Reno): fora do
+  // tabuleiro e mais de 1,5 m abaixo dele é parede; as cabeceiras, rentes ao chão, seguem livres
+  const p0b = S.nado ? null : piso(S.x, S.z), naPonte = p0b?.ponte;
+  const despenca = (x, z) => { if (!naPonte) return false; const p = piso(x, z); return !p.ponte && p.y < p0b.y - 1.5; };
+  const livre = (x, z) => !bloqueado(x + fx * frente, z + fz * frente) && !bloqueado(x, z) && !despenca(x, z) && !despenca(x + fx * frente, z + fz * frente);
   if (livre(nx, nz)) { S.x = nx; S.z = nz; }
   else if (livre(nx, S.z)) { S.x = nx; S.v *= 1 - 1.5 * dt; }
   else if (livre(S.x, nz)) { S.z = nz; S.v *= 1 - 1.5 * dt; }
@@ -962,6 +977,13 @@ function passo(agora) {
   S.fase += (S.v / bici.userData.R0) * dt;
   bici.position.set(S.x, S.y + S.h, S.z);
   bici.visible = !S.nado; if (boia) { boia.visible = !!S.nado; boia.position.set(S.x, nivel + 0.02, S.z); boia.rotation.y = S.rumo; }
+  if (boia && S.nado) { // as pernas batem alternadas: com as setas, rápido e fundo; à deriva, um balanço lento
+    const nada = tecla.frente || tecla.esq || tecla.dir || tecla.tras;
+    S.chuteF = (S.chuteF || 0) + ((nada ? 1 : 0) - (S.chuteF || 0)) * Math.min(1, dt * 4); // força da pernada, suavizada
+    S.chute = (S.chute || 0) + dt * (2 + 11 * S.chuteF); // fase: ~2 rad/s à deriva, ~13 rad/s nadando
+    const amp = 0.12 + 0.38 * S.chuteF;
+    boia.userData.pernas.forEach((p, k) => { p.rotation.x = 0.18 + Math.sin(S.chute + k * Math.PI) * amp; });
+  }
   bici.rotation.set(0, 0, 0);
   bici.rotateY(S.rumo); bici.rotateX(-arfagem); bici.rotateZ(S.incl);
   for (const r of bici.userData.rodas) r.rotation.x = S.fase;
