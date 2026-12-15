@@ -27,6 +27,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely
+import shapely.ops
 from PIL import Image
 from pyproj import Transformer
 from shapely import STRtree
@@ -251,6 +252,7 @@ print("canteiros redondos:", len(canteiros))
 # ---------- lampiões de ferro junto ao Reno: no lado do rio das ruas da margem, a cada ~24 m ----------
 D = json.loads((DOCS / "detalhes.json").read_text())
 postes = np.array([[l[0], l[1]] for l in D["lampadas"]])
+D_FONTES = D["fontes"]
 MARGEM = ("Oberer Rheinweg", "Unterer Rheinweg", "Schifflände", "St. Johanns-Rheinweg", "St. Alban-Rheinweg", "Rheinsprung", "Blumenrain")
 lampioes = []
 for l, g in linhas:
@@ -328,7 +330,145 @@ for t, i in zip(tri[np.isin(tid, alvos)], tid[np.isin(tid, alvos)]):
                 pele += [round(float(w[0]), 2), round(float(w[1]), 2), round(float(w[2]), 2)]
 print("Messe: sólidos", alvos, "→", len(pele) // 9, "triângulos de pele")
 
-saida = {"abrigos": abrigos, "motos": motos, "vagas": vagas, "canteiros": canteiros, "lampioes": lampioes, "messe": pele}
+# ---------- miudezas da rua (OSM extra, Overpass `out tags geom`): máquinas, hidrantes, contêineres, recarga, painéis… ----------
+# <dados>/25-osm-extra/osm_extra.json. © OpenStreetMap, ODbL
+EXTRA = DADOS / "25-osm-extra/osm_extra.json"
+extra = [e for e in json.loads(EXTRA.read_text())["elements"] if e["type"] == "node"] if EXTRA.exists() else []
+# pegadas dos prédios (união dos triângulos por sólido, como em script/detalhes.py): nada de miudeza dentro de prédio e
+# as máquinas encostam de costas na parede mais próxima
+_q, _ids = compacta.le_predios(DOCS / "predios.v2.bin")
+_t = (_q / meta["escala"])[:, [0, 2]].reshape(-1, 3, 2)
+_tid = _ids[::3]
+_a = 0.5 * np.abs((_t[:, 1, 0] - _t[:, 0, 0]) * (_t[:, 2, 1] - _t[:, 0, 1]) - (_t[:, 2, 0] - _t[:, 0, 0]) * (_t[:, 1, 1] - _t[:, 0, 1]))
+_pol = shapely.polygons(np.concatenate([_t, _t[:, :1]], axis=1))
+_pegadas = []
+for i in np.unique(_tid):
+    sel = (_tid == i) & (_a > 1e-4)
+    if sel.any():
+        _pegadas.append(shapely.union_all(_pol[sel]).buffer(0.05))
+arv_pred = STRtree(_pegadas)
+
+
+def em_predio(x, z):
+    return len(arv_pred.query(Point(x, z), predicate="intersects")) > 0
+
+
+def parede(x, z, alcance=2.5):
+    """direção unitária (para fora da parede) da parede mais próxima até `alcance` m, ou None."""
+    pt = Point(x, z)
+    idx = arv_pred.query(pt.buffer(alcance), predicate="intersects")
+    if not len(idx):
+        return None
+    g = min((_pegadas[i] for i in idx), key=lambda p: p.distance(pt))
+    c = shapely.ops.nearest_points(g.exterior if g.geom_type == "Polygon" else g.boundary, pt)[0]
+    dx, dz = x - c.x, z - c.y
+    d = math.hypot(dx, dz)
+    return None if d < 1e-3 else (dx / d, dz / d)
+
+
+def paralelo_meio_fio(x, z):
+    """normal (para a calçada, longe da via) da rua ou do trilho mais próximo: a máquina fica de frente para quem anda."""
+    cand = []
+    for arv, gs in ((arv_tri, trilhos), (arv_carro, carro)):
+        g, d = mais_proxima(arv, gs, x, z)
+        cand.append((d, g))
+    d, g = min(cand, key=lambda c: c[0])
+    s = g.project(Point(x, z)); a, b = g.interpolate(max(0, s - 1)), g.interpolate(min(g.length, s + 1))
+    n = math.hypot(b.x - a.x, b.y - a.y) or 1
+    nx, nz = -(b.y - a.y) / n, (b.x - a.x) / n
+    p = g.interpolate(s)
+    if (x - p.x) * nx + (z - p.y) * nz < 0:
+        nx, nz = -nx, -nz
+    return nx, nz
+
+
+def orienta(x, z):
+    """ângulo da frente: de costas para a parede mais próxima, senão paralela à via, olhando para a calçada."""
+    w = parede(x, z) or paralelo_meio_fio(x, z)
+    return ang(*w)
+
+
+vistos_m = []  # todas as miudezas já postas (xz), para descartar duplicatas
+
+
+def livre(x, z, min_trilho=1.8, dup=0.8):
+    if not dentro(x, z, 3) or em_predio(x, z) or dist_trilho(x, z) < min_trilho or RENO.contains(Point(x, z)):
+        return False
+    if any(math.hypot(x - a, z - b) < dup for a, b in vistos_m):
+        return False
+    vistos_m.append((x, z))
+    return True
+
+
+bilhetes, parquimetros, maquinas, hidrantes, tampas, reciclagem, carga = [], [], [], [], [], [], []
+aluguel, paineis, postes_info, armarios, banheiros, bebedouros = [], [], [], [], [], []
+fontes_det = np.array([[f[0], f[1]] for f in D_FONTES]) if D_FONTES else np.zeros((0, 2))
+for e in extra:
+    t = e.get("tags", {})
+    x, z = local(e["lon"], e["lat"])
+    if not dentro(x, z, 3):
+        continue
+    am, em, tu, mm = t.get("amenity"), t.get("emergency"), t.get("tourism"), t.get("man_made")
+    if am == "vending_machine":
+        v = t.get("vending", "")
+        if not livre(x, z):
+            continue
+        a = orienta(x, z)
+        if v == "public_transport_tickets":
+            bilhetes.append([x, z, a])
+        elif v == "parking_tickets":
+            parquimetros.append([x, z, a])
+        elif v in ("cigarettes", "drinks", "sweets", "drinks;sweets", "snacks", "food", "e-cigarettes", "newspapers"):
+            maquinas.append([x, z, a, {"cigarettes": 0, "newspapers": 0, "e-cigarettes": 0, "drinks": 1, "drinks;sweets": 1, "sweets": 2, "snacks": 2, "food": 2}[v]])
+        else:  # sacos de fezes, câmara de ar, moeda esticada: caixa pequena, cor neutra
+            maquinas.append([x, z, a, 3])
+    elif em == "fire_hydrant":
+        sub = t.get("fire_hydrant:type", "")
+        if sub == "underground":
+            if livre(x, z, 0.5, 0.6):
+                tampas.append([x, z])
+        elif livre(x, z, 1.0, 0.6):
+            hidrantes.append([x, z])
+    elif am == "recycling":
+        if t.get("recycling_type") == "centre" or not livre(x, z, 2.2, 1.0):
+            continue
+        a = orienta(x, z)
+        n = 3 if t.get("recycling:glass_bottles") == "yes" and t.get("recycling:paper") == "yes" else (2 + int(rng.integers(0, 3)))
+        reciclagem.append([x, z, a, n])
+    elif am == "charging_station":
+        if livre(x, z, 1.5, 1.0):
+            carga.append([x, z, orienta(x, z)])
+    elif am == "bicycle_rental":
+        if livre(x, z, 2.0, 1.0):
+            aluguel.append([x, z, orienta(x, z)])
+    elif tu == "information":
+        k = t.get("information")
+        if k in ("board", "map") and livre(x, z, 1.5, 1.0):
+            paineis.append([x, z, orienta(x, z), 1 if k == "map" else 0])
+        elif k == "guidepost" and livre(x, z, 1.2, 1.0):
+            postes_info.append([x, z, round(float(rng.uniform(-3.1, 3.1)), 2), 2 + int(rng.integers(0, 3))])
+    elif mm == "street_cabinet":
+        if livre(x, z, 1.5, 1.0):
+            armarios.append([x, z, orienta(x, z)])
+    elif am == "toilets":
+        if t.get("access") in ("customers", "private", "no") or "building" in t:
+            continue
+        if livre(x, z, 2.0, 1.5):
+            banheiros.append([x, z, orienta(x, z)])
+    elif am == "drinking_water":
+        if len(fontes_det) and np.min(np.hypot(fontes_det[:, 0] - x, fontes_det[:, 1] - z)) < 5:
+            continue
+        if livre(x, z, 1.5, 1.0):
+            bebedouros.append([x, z])
+for nome, lista in (("bilhetes", bilhetes), ("parquímetros", parquimetros), ("máquinas", maquinas), ("hidrantes de coluna", hidrantes), ("tampas", tampas),
+                    ("reciclagem", reciclagem), ("recarga", carga), ("aluguel de bici", aluguel), ("painéis", paineis), ("postes de trilha", postes_info),
+                    ("armários", armarios), ("banheiros de rua", banheiros), ("bebedouros", bebedouros)):
+    print(nome + ":", len(lista))
+
+
+saida = {"abrigos": abrigos, "motos": motos, "vagas": vagas, "canteiros": canteiros, "lampioes": lampioes, "messe": pele,
+          "bilhetes": bilhetes, "parquimetros": parquimetros, "maquinas": maquinas, "hidrantes": hidrantes, "tampas": tampas, "reciclagem": reciclagem,
+          "carga": carga, "aluguel": aluguel, "paineis": paineis, "trilha": postes_info, "armarios": armarios, "banheiros": banheiros, "bebedouros": bebedouros}
 destino = DOCS / "centro.json"
 destino.write_text(json.dumps(saida, separators=(",", ":"), ensure_ascii=False))
 print("gravado", destino, round(destino.stat().st_size / 1024), "KB")

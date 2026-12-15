@@ -155,3 +155,4 @@ Conferido em swiftshader a ~1,7 m e de cima (capturas fora do repositório).
 
 Repetir as vistas a 1,7 m (posição da câmera, `controls.minDistance = 0.05`, alvo 30 cm à frente) nos mesmos pontos e
 montar uma prancha "Street View | antes | depois" (fica fora do repositório).
+- **Miudezas da rua** (`script/centro.py`, `docs/centro.js`, OSM extra `25-osm-extra`): máquinas de bilhete BVB (190), parquímetros (4), máquinas de cigarro/bebida/doce (16), hidrantes de coluna (7) e tampas de subterrâneo (33), contêineres de reciclagem (27 conjuntos), recarga (20), aluguel de bici com bicicletas (4), painéis e mapas (18), postes de trilha (56), armários (7), sanitários de rua (29); bebedouros: 0 (todos a <5 m de fonte do detalhes.json). Fora de prédio e do trilho, de costas para a parede ou paralelo à via; entram em `centroObst.canteiros` como círculos. Sem verificação visual (smoke estourou por carga da máquina).
