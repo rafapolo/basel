@@ -534,7 +534,7 @@ const caixasPorBloco = [], caixasSemMalha = [], caixaDoBloco = new Map(), caixas
   if (bc) {
     const parede = PAREDE; // a mesma de corTri()
     const telhas = TELHAS, cinza = new THREE.Color('#8c8578');
-    const porB = BLOCOS.map(() => ({ pos: [], cor: [], idx: [] }));
+    const porB = BLOCOS.map(() => ({ pos: [], cor: [], idx: [], pid: [] })); // pid: o prédio de cada vértice (a maquete pinta por ele, maquete.js)
     const porFora = new Map(); // ?blocos=1: caixas dos prédios sem malha fina, sempre à vista
     const dv = new DataView(bc), n = dv.getUint32(0, true), v2 = [];
     let o = 4;
@@ -544,7 +544,7 @@ const caixasPorBloco = [], caixasSemMalha = [], caixaDoBloco = new Map(), caixas
       if (OCULTOS.has(id)) continue;
       let b = blocoDe[id], B;
       if (b >= 0) B = porB[b];
-      else if (IDS_CARREGADOS && !IDS_CARREGADOS.has(id)) { const k = BLOCO_DE_ID.get(id) ?? 'x'; if (!porFora.has(k)) porFora.set(k, { pos: [], cor: [], idx: [] }); B = porFora.get(k); const cx = { id, y0, pts: v2.map((q) => [q.x, q.y]) }; caixasSemMalha.push(cx); if (!caixasDoBlocoK.has(k)) caixasDoBlocoK.set(k, []); caixasDoBlocoK.get(k).push(cx); } // ?blocos=1: prédio ainda sem malha fina
+      else if (IDS_CARREGADOS && !IDS_CARREGADOS.has(id)) { const k = BLOCO_DE_ID.get(id) ?? 'x'; if (!porFora.has(k)) porFora.set(k, { pos: [], cor: [], idx: [], pid: [] }); B = porFora.get(k); const cx = { id, y0, pts: v2.map((q) => [q.x, q.y]) }; caixasSemMalha.push(cx); if (!caixasDoBlocoK.has(k)) caixasDoBlocoK.set(k, []); caixasDoBlocoK.get(k).push(cx); } // ?blocos=1: prédio ainda sem malha fina
       else continue;
       const h = hash(id), p = P[id];
       const cp = p.cor ? new THREE.Color(p.cor) : parede[Math.floor(h * parede.length)];
@@ -552,24 +552,24 @@ const caixasPorBloco = [], caixasSemMalha = [], caixaDoBloco = new Map(), caixas
       for (let k = 0; k < np; k++) {
         const A = v2[k], C = v2[(k + 1) % np], i0 = B.pos.length / 3;
         B.pos.push(A.x, y0, A.y, C.x, y0, C.y, C.x, y1, C.y, A.x, y1, A.y);
-        for (let r = 0; r < 4; r++) B.cor.push(cp.r, cp.g, cp.b);
+        for (let r = 0; r < 4; r++) { B.cor.push(cp.r, cp.g, cp.b); B.pid.push(id); }
         B.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0, i0 + 2, i0 + 1, i0, i0 + 3, i0 + 2);
       }
       const i0 = B.pos.length / 3;
-      for (const q of v2) { B.pos.push(q.x, y1, q.y); B.cor.push(ct.r, ct.g, ct.b); }
+      for (const q of v2) { B.pos.push(q.x, y1, q.y); B.cor.push(ct.r, ct.g, ct.b); B.pid.push(id); }
       for (const [a0, a1, a2] of THREE.ShapeUtils.triangulateShape(v2, [])) B.idx.push(i0 + a0, i0 + a2, i0 + a1, i0 + a0, i0 + a1, i0 + a2);
     }
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     mat.onBeforeCompile = luzesDaCaixa; // à noite, janelas acesas também nas caixas (de longe e no cantão)
     for (const [k, B] of porFora) { // sempre à vista (até o bloco detalhado chegar)
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setIndex(B.idx); g.computeBoundingSphere();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setAttribute('pidM', new THREE.Float32BufferAttribute(B.pid, 1)); g.setIndex(B.idx); g.computeBoundingSphere();
       const m = new THREE.Mesh(g, mat); m.name = 'prédios em bloco (sem malha)'; m.matrixAutoUpdate = false; m.receiveShadow = true; m.castShadow = true; cena.add(m); caixaDoBloco.set(k, m);
     }
     porB.forEach((B, b) => {
       if (!B.idx.length) { caixasPorBloco.push(null); return; }
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setIndex(B.idx);
+      g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setAttribute('pidM', new THREE.Float32BufferAttribute(B.pid, 1)); g.setIndex(B.idx);
       g.computeBoundingSphere();
       const m = new THREE.Mesh(g, mat); m.name = 'prédios em bloco'; m.matrixAutoUpdate = false; m.visible = false; m.receiveShadow = true;
       cena.add(m); caixasPorBloco.push(m);
@@ -710,21 +710,21 @@ async function carregarCantao() {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pa, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(G.cor, 3)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, matChao); m.name = 'cantão (chão)'; m.receiveShadow = true; cena.add(m); chaoGrosso.set(k, m);
   }
-  const lote = (lotes, k) => { if (!lotes.has(k)) lotes.set(k, { pos: [], cor: [], idx: [] }); return lotes.get(k); };
-  const extrudar = (B, v2, y0, y1, cp, ct) => {
+  const lote = (lotes, k) => { if (!lotes.has(k)) lotes.set(k, { pos: [], cor: [], idx: [], pid: [] }); return lotes.get(k); };
+  const extrudar = (B, v2, y0, y1, cp, ct, id = -1) => { // id: o prédio (pidM, para a maquete); −1 nas plantas do OSM
     const np = v2.length;
     for (let q2 = 0; q2 < np; q2++) {
       const A = v2[q2], C = v2[(q2 + 1) % np], i0 = B.pos.length / 3;
       B.pos.push(A.x, y0, A.y, C.x, y0, C.y, C.x, y1, C.y, A.x, y1, A.y);
-      for (let t2 = 0; t2 < 4; t2++) B.cor.push(cp.r, cp.g, cp.b);
+      for (let t2 = 0; t2 < 4; t2++) { B.cor.push(cp.r, cp.g, cp.b); B.pid.push(id); }
       B.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0, i0 + 2, i0 + 1, i0, i0 + 3, i0 + 2);
     }
     const i0 = B.pos.length / 3;
-    for (const p2 of v2) { B.pos.push(p2.x, y1, p2.y); B.cor.push(ct.r, ct.g, ct.b); }
+    for (const p2 of v2) { B.pos.push(p2.x, y1, p2.y); B.cor.push(ct.r, ct.g, ct.b); B.pid.push(id); }
     for (const [a0, a1, a2] of THREE.ShapeUtils.triangulateShape(v2, [])) B.idx.push(i0 + a0, i0 + a2, i0 + a1, i0 + a0, i0 + a1, i0 + a2);
   };
   const malhaDe = (B, nome) => {
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setIndex(B.idx); g.computeBoundingSphere();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.cor, 3)); g.setAttribute('pidM', new THREE.Float32BufferAttribute(B.pid, 1)); g.setIndex(B.idx); g.computeBoundingSphere();
     // fazem sombra como os prédios do centro: sem ela, de cima, o recorte tinha sombras e o cantão ao lado não (2026-12-06)
     const m = new THREE.Mesh(g, matCaixaCantao); m.name = nome; m.matrixAutoUpdate = false; m.receiveShadow = m.castShadow = true; cena.add(m); return m;
   };
@@ -743,7 +743,7 @@ async function carregarCantao() {
       v2.length = 0; for (let k = 0; k < np; k++, o += 4) v2.push(new THREE.Vector2(d2.getInt16(o, true) / 2, d2.getInt16(o + 2, true) / 2));
       const k = BLOCO_DE_ID.get(id); if (!k) continue;
       const hh = hash(id), p = P[id], cp = PAREDE[Math.floor(hh * PAREDE.length)], ct = (p.ano ?? 0) > 1945 ? cinza : TELHAS[Math.floor(hh * TELHAS.length)];
-      extrudar(lote(lotes, k), v2, y0, y1, cp, ct);
+      extrudar(lote(lotes, k), v2, y0, y1, cp, ct, id);
       const cx = { id, y0, pts: v2.map((q) => [q.x, q.y]) }; caixasSemMalha.push(cx); if (!caixasDoBlocoK.has(k)) caixasDoBlocoK.set(k, []); caixasDoBlocoK.get(k).push(cx);
     }
     for (const [k, B] of lotes) { if (passou()) await cede(); caixaDoBloco.set(k, malhaDe(B, 'cantão (prédios em bloco)')); }
@@ -1142,7 +1142,7 @@ function quadro(agora) {
     // na rua com o bonde já longe; perto (< 700 m, gente e carros), quadro sim, quadro não
     const n = ++nQuadro, perto = camSom.dist < 700, medio = camSom.dist < 2600;
     renderer.shadowMap.needsUpdate = renderer.shadowMap.needsUpdate || mudou || solMudou || (perto && (n & 1) === 0) || (medio && n % 5 === 0) || (camSom.dist < 300 && VIDA.bondePerto() < 150); }
-  ceu.render();
+  if (window.maquete?.ativa()) window.maquete.render(); else ceu.render(); // maquete (maquete.js): a mesma câmera, outra cena
 }
 const camAnt = new Float32Array(16), solAnt = [0, 0]; let nQuadro = 0;
 renderer.shadowMap.autoUpdate = false;
@@ -1263,7 +1263,13 @@ window.cidade = {
   // e no cantão: relevo do recorte, origem LV95 dos ladrilhos, caixas e malhas dos blocos, quadrados de relevo fino, fronteira
   dentro: CH.dentro, origem: meta.origem_lv95, caixasDoBloco: caixasDoBlocoK, lotes: () => lotes, quadrados, fronteira: FRONTEIRA, alturaCantao: null,
   luzesBici,
+  // para a maquete (maquete.js): os prédios (com os do cantão, quando chegam), o recorte das ruas e o nível do Reno
+  predios: P, recorte: REC,
 };
 criarRotulos({ camera, controls, altura, centro }).then((r) => { ROT = r; }).catch((e) => console.warn('rótulos', e));
 await import('./tour.js');
 await import('./jogo.js');
+// maquete na mesma página (2026-12-15): o botão Model liga e desliga; ?maquete=1 abre nela. Carregada só na primeira vez
+const abrirMaquete = async (on) => { const M = await import('./maquete.js'); M.ligar(on); };
+$('mapa-abrir').addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); abrirMaquete(); });
+if (q.get('maquete') === '1') abrirMaquete(true);
