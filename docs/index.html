@@ -76,6 +76,8 @@
   /* lua: um círculo com outro por cima, recortado com gradiente; nota musical, riscada quando mudo */
   #chip-noite::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(circle at 70% 32%, transparent 4.6px, currentColor 5px); }
   #chip-som::before { content: "♪"; font-size: 14px; line-height: 1; }
+  /* noite e som: só o ícone; o nome fica para o leitor de tela e no title (dica ao passar o mouse) */
+  #chip-noite > span, #chip-som > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
   #chip-som:not(:has(input:checked))::before { text-decoration: line-through; opacity: .55; }
   /* abaixo de 1000 px (tablet, janela estreita, telefone): só os ícones, botões de 36 px para o dedo, e o menu numa
      linha só (2026-12-15: quebrava em duas, com o DE na segunda, e o "2-min tour" em três) */
@@ -101,6 +103,8 @@
   #linguas button[aria-pressed="true"] { background: var(--tinta); color: var(--papel); }
   body.noite #linguas { background: rgba(24,22,30,.86); border-color: rgba(232,225,208,.18); }
   body.noite #linguas button { color: #a99f8c; }
+  /* a língua escolhida fica marcada também de noite (o fundo escuro da tinta sumia no painel escuro): ouro, como os chips ligados */
+  body.noite #linguas button[aria-pressed="true"] { background: var(--ouro); color: var(--tinta); }
 
   #painel { position: fixed; right: 16px; bottom: 16px; width: 300px; z-index: 10; background: rgba(239,230,210,.92); border: 1px solid var(--linha); border-radius: 8px; padding: 14px 16px; backdrop-filter: blur(4px); }
   #agora { font: 400 54px/1 'IM Fell English', Georgia, serif; display: flex; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; margin-bottom: 8px; }
@@ -306,8 +310,8 @@
     <button id="tour-abrir" class="btn" type="button" data-i18n="tour" data-i18n-title="tour-titulo" title="A 2-minute flight through the city and along the Rhine as the year goes by, with sound">2-min tour</button>
     <button id="jogo-abrir" class="btn" type="button" data-i18n="jogo" data-i18n-title="jogo-titulo" title="A red e-bike (45 km/h) on the Mittlere Brücke: ride to seven places in town against the clock">Ride an e-bike</button>
     <a id="mapa-abrir" class="btn" href="mapa.html" data-com-lang data-i18n="maquete" data-i18n-title="maquete-titulo" title="The city as a scale model: buildings coloured by year built, floors or use">Model</a>
-    <label class="chip" id="chip-noite"><input type="checkbox" id="c-noite"><span data-i18n="noite">night</span></label>
-    <label class="chip" id="chip-som"><input type="checkbox" id="c-ambiente" checked><span data-i18n="som">sound</span></label>
+    <label class="chip" id="chip-noite" data-i18n-title="noite" title="night"><input type="checkbox" id="c-noite"><span data-i18n="noite">night</span></label>
+    <label class="chip" id="chip-som" data-i18n-title="som" title="sound"><input type="checkbox" id="c-ambiente" checked><span data-i18n="som">sound</span></label>
     <div id="linguas" role="group" aria-label="Language / Sprache"><button type="button" data-lang="en">EN</button><button type="button" data-lang="de">DE</button></div>
   </div>
 </header>
