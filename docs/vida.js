@@ -536,12 +536,58 @@ uniform float uVidaT; uniform float uAnima;`)
       { g: mat4(new THREE.SphereGeometry(0.115, 7, 4, 0, TAU, 0, Math.PI * 0.55), 0, 1.41, -0.005), parte: 4 },
     ]);
   };
-  const geoCarro = () => unir([
-    { g: mat4(new THREE.BoxGeometry(1.8, 0.62, 4.2), 0, 0.62, 0), parte: 1 },
-    { g: mat4(new THREE.BoxGeometry(1.62, 0.52, 2.2), 0, 1.18, -0.2), parte: 1 },
-    { g: mat4(new THREE.BoxGeometry(1.64, 0.38, 2.0), 0, 1.2, -0.2), parte: 3 }, // vidros
-    ...[[-1, 1.3], [1, 1.3], [-1, -1.3], [1, -1.3]].map(([a, b]) => ({ g: mat4(new THREE.CylinderGeometry(0.33, 0.33, 0.22, 8).rotateZ(Math.PI / 2), a * 0.88, 0.33, b), parte: 3 })),
-  ]);
+  // carro (2026-12-15, aprendido do hsl-3d): casca por seções horizontais de cantos redondos (soleira, cintura, capô quase
+  // plano, para-brisa e vigia inclinados, teto) no lugar das duas caixas; +z é a frente. Cada seção: [y, meia-largura,
+  // traseira, frente, raio do canto]. Da 4ª à 6ª é a estufa (vidro escuro); o teto fecha num leque
+  const SECOES_CARRO = [
+    [0.2, 0.84, -2.02, 2.04, 0.3], [0.34, 0.89, -2.12, 2.13, 0.36], [0.66, 0.9, -2.1, 2.1, 0.4], [0.84, 0.87, -2.02, 1.98, 0.42],
+    [0.9, 0.8, -1.86, 0.92, 0.36], [1.3, 0.7, -1.5, 0.02, 0.3], [1.4, 0.62, -1.34, -0.1, 0.26],
+  ];
+  function cascaCarro(passos = 3) {
+    const anel = ([y, w, tr, fr, r]) => {
+      const pts = [];
+      for (let c = 0; c < 4; c++) {
+        const sx = c < 2 ? 1 : -1, sz = c === 0 || c === 3 ? 1 : -1; // frente-direita, trás-direita, trás-esquerda, frente-esquerda
+        const cx = sx * (w - r), cz = (sz > 0 ? fr : tr) - sz * r;
+        for (let k = 0; k <= passos; k++) {
+          const a = (c * Math.PI) / 2 + (k / passos) * (Math.PI / 2); // de +z girando para +x, −z, −x
+          pts.push([cx + r * Math.sin(a), y, cz + r * Math.cos(a)]);
+        }
+      }
+      return pts;
+    };
+    const corpo = [], vidro = [];
+    const aneis = SECOES_CARRO.map(anel);
+    for (let i = 1; i < aneis.length; i++) {
+      const A = aneis[i - 1], B = aneis[i], dst = i >= 4 && i <= 5 ? vidro : corpo, n = A.length;
+      for (let j = 0; j < n; j++) {
+        const j2 = (j + 1) % n;
+        dst.push(...A[j], ...A[j2], ...B[j2], ...A[j], ...B[j2], ...B[j]);
+      }
+    }
+    const T = aneis.at(-1), c0 = SECOES_CARRO.at(-1), mz = (c0[2] + c0[3]) / 2;
+    for (let j = 0; j < T.length; j++) { const j2 = (j + 1) % T.length; corpo.push(0, c0[0] + 0.02, mz, ...T[j2], ...T[j]); }
+    const geo = (arr) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); return g; };
+    const gc = geo(corpo), gv = geo(vidro);
+    // o enrolamento dos anéis sai para dentro em metade das faces: normais para fora pelo centro (a casca é convexa por seção)
+    for (const g of [gc, gv]) {
+      const P = g.attributes.position.array, N = g.attributes.normal.array;
+      for (let k = 0; k < P.length; k += 9) {
+        const mx = (P[k] + P[k + 3] + P[k + 6]) / 3, my = (P[k + 1] + P[k + 4] + P[k + 7]) / 3 - 0.75, mzz = (P[k + 2] + P[k + 5] + P[k + 8]) / 3 - 0.1;
+        if (N[k] * mx + N[k + 1] * my + N[k + 2] * mzz < 0) { // vira o triângulo
+          for (let e = 0; e < 3; e++) { const a = k + 3 + e, b = k + 6 + e; [P[a], P[b]] = [P[b], P[a]]; }
+          for (let e = 0; e < 9; e++) N[k + e] = -N[k + e];
+        }
+      }
+      g.computeVertexNormals();
+    }
+    return { corpo: gc, vidro: gv };
+  }
+  const rodasCarro = () => [[-1, 1.32], [1, 1.32], [-1, -1.32], [1, -1.32]].map(([a, b]) => new THREE.CylinderGeometry(0.31, 0.31, 0.21, 10).rotateZ(Math.PI / 2).translate(a * 0.8, 0.31, b));
+  const geoCarro = () => { const c = cascaCarro(3); return unir([
+    { g: c.corpo, parte: 1 }, { g: c.vidro, parte: 3 },
+    ...rodasCarro().map((g) => ({ g, parte: 3 })),
+  ]); };
 
   // ---------- carros estacionados (Street View, 2026-12-05): fila no lado esquerdo das ruas residenciais e terciárias, com
   // intervalos, longe dos cruzamentos, fora da zona de pedestres e das pontes; a cor por carro, os vidros escuros ----------
@@ -566,14 +612,12 @@ uniform float uVidaT; uniform float uAnima;`)
       }
     }
     if (estacionados.length) {
-      const g = new THREE.BufferGeometry(), partes = [
-        [new THREE.BoxGeometry(1.78, 0.62, 4.25).translate(0, 0.62, 0), [1, 1, 1]],
-        [new THREE.BoxGeometry(1.6, 0.5, 2.2).translate(0, 1.17, -0.15), [1, 1, 1]],
-        [new THREE.BoxGeometry(1.62, 0.36, 2.05).translate(0, 1.19, -0.15), [0.07, 0.08, 0.09]],
-        ...[[-1, 1.3], [1, 1.3], [-1, -1.3], [1, -1.3]].map(([a, b]) => [new THREE.CylinderGeometry(0.32, 0.32, 0.2, 10).rotateZ(Math.PI / 2).translate(a * 0.86, 0.32, b), [0.06, 0.06, 0.06]]),
+      const casca = cascaCarro(2), g = new THREE.BufferGeometry(), partes = [
+        [casca.corpo, [1, 1, 1]], [casca.vidro, [0.07, 0.08, 0.09]],
+        ...rodasCarro().map((r) => [r, [0.06, 0.06, 0.06]]),
       ];
       const P = [], C = [];
-      for (const [pg, cc] of partes) { const ng = pg.toNonIndexed(); P.push(...ng.attributes.position.array); for (let k = 0; k < ng.attributes.position.count; k++) C.push(...cc); }
+      for (const [pg, cc] of partes) { const ng = pg.index ? pg.toNonIndexed() : pg; P.push(...ng.attributes.position.array); for (let k = 0; k < ng.attributes.position.count; k++) C.push(...cc); }
       g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals();
       geoEstacionado = g;
       // neve nos meses de neve (neve.js): cidade.js veste os materiais da cena uma vez só, antes da vida existir; este se veste aqui
