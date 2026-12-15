@@ -117,7 +117,13 @@ export function criarGente(THREE, grupo, n, { casacos = CASACOS, seed = 7 } = {}
   const gorro = new THREE.SphereGeometry(0.185, 8, 5, 0, TAU, 0, Math.PI * 0.55).translate(0, 1.6, 0);
   const cor = (g, c) => { const a = new Float32Array(g.attributes.position.count * 3), k = new THREE.Color(c); for (let i = 0; i < a.length; i += 3) { a[i] = k.r; a[i + 1] = k.g; a[i + 2] = k.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
   const corpoG = mergeSimples(THREE, [cor(pernas, '#26262b'), cor(casaco, '#ffffff')]);
-  const mats = [new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), new THREE.MeshStandardMaterial({ roughness: 0.7 }), new THREE.MeshStandardMaterial({ roughness: 0.95 })];
+  // à noite a gente não vira silhueta, mas também não fica branca (2026-12-15): o brilho próprio é uma fração da cor de
+  // cada um (casaco, pele, gorro), não um cinza somado igual para todos
+  const uLuzGente = { value: 0 };
+  const proprio = (m) => { m.onBeforeCompile = (sh) => { sh.uniforms.uLuzGente = uLuzGente;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLuzGente;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uLuzGente;'); }; return m; };
+  const mats = [new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), new THREE.MeshStandardMaterial({ roughness: 0.7 }), new THREE.MeshStandardMaterial({ roughness: 0.95 })].map(proprio);
   const ms = [corpoG, cabeca, gorro].map((g, k) => { const m = new THREE.InstancedMesh(g, mats[k], n); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; grupo.add(m); return m; });
   const C = new THREE.Color();
   for (let i = 0; i < n; i++) {
@@ -127,7 +133,7 @@ export function criarGente(THREE, grupo, n, { casacos = CASACOS, seed = 7 } = {}
   }
   const a0 = ms[0].instanceMatrix.array, a1 = ms[1].instanceMatrix.array, a2 = ms[2].instanceMatrix.array;
   return {
-    ms,
+    ms, uLuzGente,
     // posição, rumo (rad, +z local da pessoa), escala (crianças < 1)
     pos(i, x, y, z, rumo, esc = 1) {
       const c = Math.cos(rumo) * esc, s = Math.sin(rumo) * esc, o = i * 16;
@@ -183,7 +189,7 @@ export function criarMultidao(THREE, grupo, altura, { n, lanes, paradas, seed = 
         gente.pos(i, x, altura(x, z) + Math.abs(Math.sin(agora * 7 * g.v + g.ph)) * 0.04, z, rumo, g.esc);
       }
       gente.marcar();
-      for (const m of gente.ms) m.material.emissive.setScalar(0.015 + 0.04 * noite); // à noite a gente não vira silhueta
+      gente.uLuzGente.value = 0.1 * noite; // à noite um pouco da própria cor (ver criarGente)
     },
   };
 }
