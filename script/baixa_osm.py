@@ -26,6 +26,9 @@ CONSULTAS = {
     # paradas, ruas e caminhos, estacionamentos e as linhas de bonde (route=tram, com os trilhos em ponte)
     "data/24-cantao/osm_vida.json": '[out:json][timeout:300];area["ISO3166-2"="CH-BS"]->.a;(node["highway"~"^(street_lamp|bus_stop|traffic_signals)$"](area.a);node["amenity"~"^(bench|waste_basket)$"](area.a);node["railway"="tram_stop"](area.a);node["public_transport"="platform"](area.a););out;way["highway"~"^(secondary|tertiary|unclassified|residential|living_street|service|footway|path|pedestrian|cycleway|steps|primary|track)$"](area.a);out tags geom;way["amenity"="parking"](area.a);out tags geom;way["railway"="tram"]["bridge"](47.50,7.50,47.65,7.72);out tags;rel["route"="tram"](47.50,7.50,47.65,7.72);out geom;',
     "data/17-detalhes/osm_overpass.kumi.systems.json": (RAIZ / "data/17-detalhes/q.txt").read_text().replace("(47.5515,7.5800,47.5650,7.5990)", B2),
+    # o que ainda faltava no recorte (2026-12-15): portas, muros/cercas/sebes, mesas na calçada, faixas de pedestre,
+    # setas de faixa, arte e memoriais, e miudezas (máquinas de bilhete, hidrantes, reciclagem, recarga, informação, armários)
+    "data/25-osm-extra/osm_extra.json": f'[out:json][timeout:240];(node["entrance"]{B2};way["barrier"~"^(wall|retaining_wall|fence|hedge|city_wall)$"]{B2};nwr["outdoor_seating"="yes"]{B2};nwr["leisure"="outdoor_seating"]{B2};way["footway"="crossing"]{B2};node["highway"="crossing"]{B2};way["highway"]["turn:lanes"]{B2};way["highway"]["turn:lanes:forward"]{B2};way["highway"]["turn:lanes:backward"]{B2};nwr["tourism"="artwork"]{B2};nwr["historic"~"^(memorial|monument)$"]{B2};node["amenity"~"^(vending_machine|recycling|charging_station|bicycle_rental|toilets)$"]{B2};node["emergency"="fire_hydrant"]{B2};node["tourism"="information"]{B2};node["man_made"="street_cabinet"]{B2};);out tags geom;',
 }
 SERVIDORES = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
 
