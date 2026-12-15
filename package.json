@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "python3 -m http.server -d docs 8000",
+    "dev": "mkdir -p docs/vendor && ln -sfn ../../node_modules/three docs/vendor/three && python3 -m http.server -d docs 8000",
     "build": "bun script/build.js"
   },
   "devDependencies": {

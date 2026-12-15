@@ -4,7 +4,8 @@
 //    ou uma queda do CDN derrubava a página inteira; os import() dinâmicos viram pedaços à parte, carregados sob demanda
 //  - terser por cima do minificador do Bun (comprime um pouco mais), index.html minificado
 //  - sw.js com o cache batizado pelo commit; os scripts da página levam ?v=<commit>
-// Em desenvolvimento docs/ continua servindo sozinho (importmap para o jsDelivr): `bun run dev`.
+// Em desenvolvimento docs/ continua servindo sozinho: o importmap aponta para docs/vendor/three, um link para node_modules/three
+// criado pelo `bun run dev` (fora do git), sem CDN. As fontes moram em docs/fontes (sem Google Fonts).
 import { minify } from 'html-minifier-terser';
 import { minify as terser } from 'terser';
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
@@ -41,6 +42,7 @@ for (const f of CLASSICOS) {
 
 // ── 3. dados, e cópias .gz das malhas com zopfli quando o `uv` existe (o CI instala) ─────────────────────────────
 cpSync(join(SRC, 'data'), join(DIST, 'data'), { recursive: true });
+cpSync(join(SRC, 'fontes'), join(DIST, 'fontes'), { recursive: true }); // IM Fell English e Inter servidas daqui
 for (const f of ['favicon.svg', 'favicon-32.png', 'apple-touch-icon.png', 'og.jpg']) cpSync(join(SRC, f), join(DIST, f)); // ícones e a imagem de compartilhamento
 const MALHAS = ['data/predios.v2.bin', 'data/terreno.v2.bin'];
 // prédios por bloco de 300 m (script/predios_blocos.py): a cidade baixa só os de perto; também vão com .gz (zopfli)

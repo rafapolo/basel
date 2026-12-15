@@ -15,9 +15,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="fontes/fontes.css" rel="stylesheet">
 <style>
   /* maquete: fundo claro de papel de arquitetura, painéis da mesma família da cidade (index.html) */
   :root { --fundo: #f1efea; --papel: #fbfaf7; --papel2: #eeebe3; --tinta: #1d1812; --suave: #6b6458; --linha: rgba(29,24,18,.16); --rubro: #b3261e; --ouro: #d9a441; --ease: cubic-bezier(.4,0,.2,1); }
@@ -224,8 +222,8 @@ const R=Response.prototype;for(const k of['arrayBuffer','json','text','blob'])if
 
 <script type="importmap">
 { "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/examples/jsm/"
 } }
 </script>
 <script src="i18n.js"></script>
