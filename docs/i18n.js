@@ -1,15 +1,15 @@
 // Duas línguas no site: inglês (padrão) e alemão. O idioma vem do endereço (?lang=de, ou ?tour=de,
-// que também abre o convite do tour); o seletor EN/DE recarrega com ?lang=. Os textos em português
+// que também abre o convite do tour); o seletor EN/DE troca na hora onde a página sabe (window.linguaAoVivo, a cidade:
+// cada módulo refaz o que montou, no evento 'lingua') e recarrega com ?lang= onde não sabe. Os textos em português
 // continuam nas tabelas (primeiro elemento) mas não são mais oferecidos.
 (() => {
   const q = new URLSearchParams(location.search);
   const pedido = q.get('lang') || q.get('tour');
-  const LANG = pedido === 'de' ? 'de' : 'en';
-  window.LANG = LANG;
+  let LANG = pedido === 'de' ? 'de' : 'en', LOC;
   window.t = (pt, en, de) => (LANG === 'en' ? en : LANG === 'de' ? de : pt);
-  const LOC = { pt: 'pt-BR', en: 'en-GB', de: 'de-CH' }[LANG];
   window.fmt = (n) => n.toLocaleString(LOC);
-  document.documentElement.lang = LOC;
+  const definir = (l) => { LANG = window.LANG = l; LOC = { pt: 'pt-BR', en: 'en-GB', de: 'de-CH' }[l]; document.documentElement.lang = LOC; };
+  definir(LANG);
 
   // textos fixos da página: chave → [pt, en, de]
   const T = {
@@ -81,30 +81,36 @@
   };
   window.T = (k) => t(...T[k]);
 
-  function aplicar() {
+  function traduzir() {
     // cada página diz as chaves do próprio título e descrição (<html data-titulo="m-titulo" data-descr="m-descr">)
     const pg = document.documentElement.dataset;
     document.title = window.T(pg.titulo || 'titulo');
     const md = document.querySelector('meta[name=description]');
     if (md) md.content = window.T(pg.descr || 'descr');
     // links entre as páginas (a cidade e a maquete) levam a língua junto
-    document.querySelectorAll('a[data-com-lang]').forEach((a) => { const u = new URL(a.getAttribute('href'), location.href); if (LANG === 'de') u.searchParams.set('lang', 'de'); a.href = u.pathname.split('/').pop() + u.search + u.hash;
+    document.querySelectorAll('a[data-com-lang]').forEach((a) => { a.dataset.href0 ??= a.getAttribute('href'); const u = new URL(a.dataset.href0, location.href); if (LANG === 'de') u.searchParams.set('lang', 'de'); a.href = u.pathname.split('/').pop() + u.search + u.hash;
+      if (a.dataset.vista) return; a.dataset.vista = 1;
       // a vista da cidade (#x/y/z/distância/rumo/inclinação) vai junto para a maquete, que abre no mesmo lugar
       a.addEventListener('click', () => { if (/^#[-\d.]+(\/[-\d.]+){5}$/.test(location.hash)) a.href = a.href.split('#')[0] + location.hash; }); });
     document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = window.T(el.dataset.i18n); });
     document.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = window.T(el.dataset.i18nHtml); });
     document.querySelectorAll('[data-i18n-title]').forEach((el) => { el.title = window.T(el.dataset.i18nTitle); });
     document.querySelectorAll('[data-i18n-aria]').forEach((el) => { el.setAttribute('aria-label', window.T(el.dataset.i18nAria)); });
-    // seletor de idioma
-    document.querySelectorAll('#linguas button').forEach((b) => {
-      b.setAttribute('aria-pressed', b.dataset.lang === LANG);
-      b.addEventListener('click', () => {
-        const p = new URLSearchParams(location.search);
-        p.delete('tour');
-        if (b.dataset.lang === 'en') p.delete('lang'); else p.set('lang', b.dataset.lang);
-        location.search = p.toString();
-      });
-    });
+    document.querySelectorAll('#linguas button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.lang === LANG));
+  }
+  function aplicar() {
+    traduzir();
+    // seletor de idioma: o endereço leva a língua (para recarregar e compartilhar), sem recarregar onde a página sabe trocar
+    document.querySelectorAll('#linguas button').forEach((b) => b.addEventListener('click', () => {
+      const l = b.dataset.lang; if (l === LANG) return;
+      const p = new URLSearchParams(location.search);
+      p.delete('tour');
+      if (l === 'en') p.delete('lang'); else p.set('lang', l);
+      if (!window.linguaAoVivo) { location.search = p.toString(); return; }
+      const s = p.toString(); history.replaceState(history.state, '', location.pathname + (s ? `?${s}` : '') + location.hash);
+      definir(l); traduzir();
+      dispatchEvent(new CustomEvent('lingua', { detail: l }));
+    }));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', aplicar); else aplicar();
 })();

@@ -1273,3 +1273,6 @@ await import('./jogo.js');
 const abrirMaquete = async (on) => { const M = await import('./maquete.js'); M.ligar(on); };
 $('mapa-abrir').addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); abrirMaquete(); });
 if (q.get('maquete') === '1') abrirMaquete(true);
+// trocar a língua sem recarregar (i18n.js): os textos fixos já voltam traduzidos; aqui o que a cidade escreve na hora
+window.linguaAoVivo = true;
+addEventListener('lingua', () => { relogio(ceu.estado()); if (!$('ficha').hidden && U.uSel.value >= 0) abrirFicha(U.uSel.value); });

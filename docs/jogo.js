@@ -755,6 +755,20 @@ function proximoAlvo() {
   $('jogo-cont').textContent = `${S.alvo + 1}/${ALVOS.length}`;
 }
 
+// a linha de ajuda do rodapé (refeita quando a língua muda)
+function ajuda() {
+  const melhor = lerMelhor();
+  $('jogo-ajuda').innerHTML = t('W/S ou ↑/↓ pedala e freia · A/D ou ←/→ vira · espaço pula · arrastar olha em volta · B campainha · V câmera · Esc sai (o botão retoma) · cuidado com bondes e carros',
+    'W/S or ↑/↓ pedal and brake · A/D or ←/→ steer · space jumps · drag to look around · B bell · V camera · Esc exits (the button resumes) · mind trams and cars',
+    'W/S oder ↑/↓ treten und bremsen · A/D oder ←/→ lenken · Leertaste springt · ziehen zum Umschauen · B Klingel · V Kamera · Esc beendet (der Knopf macht weiter) · Achtung vor Trams und Autos') +
+    (melhor ? `<br>${t('melhor tempo', 'best time', 'Bestzeit')}: ${mmss(melhor)}` : '');
+}
+addEventListener('lingua', () => {
+  if (!ativo) return;
+  ajuda();
+  if (S.alvo >= ALVOS.length) $('jogo-alvo').textContent = t('chegada', 'finish', 'Ziel');
+  if (!$('jogo-rio').hidden) { S.pergunta = 0; perguntarRio(); }
+});
 // demo (fim do tour, tour.js): a corrida começa da largada mesmo com o tour ativo; o tour pedala por um tempo (tecla) e
 // depois entrega o controle (suaVez)
 function iniciar(opcoes = {}) {
@@ -775,11 +789,7 @@ function iniciar(opcoes = {}) {
   if (retoma) { S.t0 += performance.now() - pausa; S.v = 0; proximoAlvo(); farol.visible = S.alvo < ALVOS.length; }
   else largada();
   pausa = null;
-  const melhor = lerMelhor();
-  $('jogo-ajuda').innerHTML = t('W/S ou ↑/↓ pedala e freia · A/D ou ←/→ vira · espaço pula · arrastar olha em volta · B campainha · V câmera · Esc sai (o botão retoma) · cuidado com bondes e carros',
-    'W/S or ↑/↓ pedal and brake · A/D or ←/→ steer · space jumps · drag to look around · B bell · V camera · Esc exits (the button resumes) · mind trams and cars',
-    'W/S oder ↑/↓ treten und bremsen · A/D oder ←/→ lenken · Leertaste springt · ziehen zum Umschauen · B Klingel · V Kamera · Esc beendet (der Knopf macht weiter) · Achtung vor Trams und Autos') +
-    (melhor ? `<br>${t('melhor tempo', 'best time', 'Bestzeit')}: ${mmss(melhor)}` : '');
+  ajuda();
   if (demo) { /* as legendas do tour explicam */ }
   else if (retoma) mensagem(t('De volta à e-bike', 'Back on the e-bike', 'Zurück auf dem E-Bike'), `${S.alvo}/${ALVOS.length} · ${mmss(performance.now() - S.t0)}`, 1800);
   else mensagem(t('E-bike vermelha na Mittlere Brücke', 'Red e-bike on the Mittlere Brücke', 'Rotes E-Bike auf der Mittleren Brücke'),

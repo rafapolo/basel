@@ -134,7 +134,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     const f = (n, d = 1) => n.toFixed(d).replace('.', LANG === 'en' ? '.' : ',');
     rotulo.textContent = `${t('Reno', 'Rhine', 'Rhein')}: ${clima.temp != null ? f(clima.temp) + ' °C' : ''}${clima.turb != null ? ` · ${f(clima.turb)} FNU` : ''}${clima.vazao ? ` · ~${Math.round(clima.vazao / 10) * 10} m³/s` : ''} (${ceu.aoVivo ? 'data.bs.ch' : t('média do mês', 'monthly mean', 'Monatsmittel')})`;
   }
-  pintaRotulo(); document.body.appendChild(rotulo);
+  pintaRotulo(); document.body.appendChild(rotulo); addEventListener('lingua', pintaRotulo);
   // dados ao vivo; se falhar (offline), fica o instantâneo de reno.json
   const base = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets';
   Promise.all([
