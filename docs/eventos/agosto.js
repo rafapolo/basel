@@ -170,7 +170,7 @@ export function criar({ THREE, cena, altura, camera, leve, vida }) {
 
   // ---------- clarões: sprite no céu + reflexo na água + uma PointLight que ilumina de leve as fachadas ----------
   const claroes = [], N_CL = 6, cl = [];
-  const luz = leve ? null : new THREE.PointLight(0xffffff, 0, 500, 2); if (luz) { luz.visible = false; grupo.add(luz); }
+  const luz = leve ? null : new THREE.PointLight(0xffffff, 0, 500, 2); if (luz) { grupo.add(luz); }
   const matSprite = () => new THREE.SpriteMaterial({ map: texGlow, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
   for (let i = 0; i < N_CL; i++) {
     const sp = new THREE.Sprite(matSprite()), rf = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: texGlow, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
@@ -192,7 +192,7 @@ export function criar({ THREE, cena, altura, camera, leve, vida }) {
       o.rf.scale.setScalar(110 * o.f); o.rf.material.color.setRGB(o.c[0] * a * 0.22, o.c[1] * a * 0.22, o.c[2] * a * 0.22);
       soma += a * o.f;
     }
-    if (luz) { luzI += (soma * 1.5e4 - luzI) * 0.5; luz.intensity = luzI; luz.color.setRGB(luzC[0], luzC[1], luzC[2]); luz.visible = luzI > 200; }
+    if (luz) { luzI += (soma * 1.5e4 - luzI) * 0.5; luz.intensity = luzI; luz.color.setRGB(luzC[0], luzC[1], luzC[2]); }
   };
   // o estouro soa pelo ruído do ambiente (trovão: grave e abafado, com atraso pela distância)
   let ultimoSom = 0;
