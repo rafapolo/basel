@@ -357,12 +357,17 @@ if (['1', 'pt', 'en', 'de'].includes(q.get('tour'))) {
   q.delete('tour');
   if (lingua === 'en' || lingua === 'de') q.set('lang', lingua);
   history.replaceState(null, '', location.pathname + (q.size ? `?${q}` : '') + location.hash);
-  const convite = $('tour-convite');
-  convite.hidden = false;
-  const fechar = () => { convite.hidden = true; removeEventListener('keydown', tecla); };
-  const tecla = (e) => { if (e.key === 'Escape') fechar(); };
-  addEventListener('keydown', tecla);
-  convite.addEventListener('click', (e) => { fechar(); if (e.target.closest('button')) iniciar(); });
-  convite.querySelector('button').focus();
+  const convite = $('tour-convite'), pedido = window.tourPedido;
+  if (pedido === 'iniciar') { // clicado durante o carregamento (i18n.js): começa quando a cidade aparece
+    const quando = () => ($('carregando')?.classList.contains('fora') ? setTimeout(iniciar, 600) : setTimeout(quando, 200));
+    quando();
+  } else if (pedido !== null) {
+    convite.hidden = false;
+    const fechar = () => { convite.hidden = true; removeEventListener('keydown', tecla); };
+    const tecla = (e) => { if (e.key === 'Escape') fechar(); };
+    addEventListener('keydown', tecla);
+    convite.addEventListener('click', (e) => { fechar(); if (e.target.closest('button')) iniciar(); });
+    convite.querySelector('button').focus();
+  }
 }
 window.tour = { iniciar, parar, ativo: () => ativo, cena: () => cenaAtual };

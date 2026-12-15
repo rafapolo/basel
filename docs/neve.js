@@ -15,13 +15,15 @@ export const CHUVA = { uMolhado: { value: 0 }, uCeuRefl: { value: new THREE.Colo
 let chuvaAgora = 0;
 window.chuva = { agora: () => chuvaAgora, molhado: () => CHUVA.uMolhado.value };
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-// cobertura pela data (0..1): dia do ano, com o fim de dezembro valendo como antes de janeiro; fevereiro inteiro nevado,
-// derretendo na primeira semana de março
+// cobertura pela data (0..1), a média de Basel (260 m): neve no chão é rara, uns 10–15 dias por ano, quase sempre em
+// janeiro e quase nunca de manto inteiro. Pico em meados de janeiro (manchas, ~0,45), fim de dezembro e começo de
+// fevereiro só um resto nos telhados, e na Fasnacht (fim de fevereiro) nada (2026-12-15: o tour mostrava fevereiro branco)
 export function neveClima(data) {
   const [a, m, d] = data.split('-').map(Number);
   let doy = Math.round((Date.UTC(a, m - 1, d) - Date.UTC(a, 0, 0)) / 86400000);
-  if (doy > 340) doy -= 365;
-  return ss(-14, 4, doy) * (1 - ss(59, 67, doy));
+  if (doy > 300) doy -= 365;
+  const x = (doy - 14) / 21;
+  return 0.45 * Math.exp(-x * x);
 }
 
 const GLSL = `
@@ -130,7 +132,7 @@ export function atualizarNeve(agora, ceu, cena, camera, leve) {
   let chove = 0;
   if ((ceu.aoVivo || TEMPO.forcado) && TEMPO.ok) { alvo = THREE.MathUtils.clamp((TEMPO.neve || 0) / 0.04, 0, 1); cai = (TEMPO.nevando || 0) > 0 ? Math.min(1, 0.3 + TEMPO.nevando) : 0;
     if (!cai && (TEMPO.chuva || 0) > 0) { chove = 1; cai = Math.min(1, 0.35 + TEMPO.chuva / 3); } } // chuva de agora: as mesmas partículas, como gotas
-  else { alvo = neveClima(e.data); cai = alvo > 0.05 ? 0.25 + 0.75 * ss(0.3, 0.9, alvo) : 0; }
+  else { alvo = neveClima(e.data); cai = alvo > 0.15 ? 0.25 + 0.75 * ss(0.3, 0.9, alvo) : 0; }
   NEVE.uNeve.value += (alvo - NEVE.uNeve.value) * Math.min(1, dt * 1.5);
   const u = flocos.u;
   u.uDens.value += (cai - u.uDens.value) * Math.min(1, dt * 1.5);

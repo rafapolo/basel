@@ -198,9 +198,9 @@ export async function criar({ THREE, cena, ceu, altura, leve, ruas }) {
   let ult = 0, ultCor = 0;
   function atualizar(agora, e) {
     const dt = Math.min(0.1, Math.max(0, agora - ult)); ult = agora;
-    const n = e.noite, k = 0.5 + 1.6 * n;
-    bulbosMat.color.setScalar(k); luzes.brilho(0.5 + 1.6 * n); matVit.color.setScalar(0.4 + 0.9 * n);
-    halos.opacidade(suave(0.15, 0.8, n) * 0.3);
+    const n = e.noite, k = 0.4 + 0.8 * n; // 2026-12-15: mais fracas
+    bulbosMat.color.setScalar(k); luzes.brilho(0.4 + 0.8 * n); matVit.color.setScalar(0.35 + 0.5 * n);
+    halos.opacidade(suave(0.15, 0.8, n) * 0.15);
     for (const a of giram) a.g.rotation.y += a.w * dt;
     if (roda) {
       roda.ang += 0.045 * dt; roda.gi.rotation.z = roda.ang;

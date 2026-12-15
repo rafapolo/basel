@@ -14,6 +14,7 @@ import { fatiarInstancias } from './blocos.js';
 import { injetarNeve } from './neve.js';
 import { injetarLuzPostes, atualizarFarois } from './luz-postes.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { criarSemaforos, criarEmbarque, criarDesvio } from './vidatransito.js';
 
 const TAU = Math.PI * 2;
 const lim = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -26,6 +27,7 @@ export async function criarVida({ THREE, cena, ceu, altura, ruas, camera, contro
   const PT = await fetch(base + 'pontos.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
   // parques e gramados do OSM (arvores.json → verde): famílias de pé e de piquenique (2026-11-21)
   const VERDE = await fetch(base + 'arvores.json').then((r) => (r.ok ? r.json() : null)).then((a) => a?.verde ?? []).catch(() => []);
+  const SEM = await fetch(base + 'semaforos.json').then((r) => (r.ok ? r.json() : null)).catch(() => null); // script/semaforos.py
   const rnd = mulberry(1912);
   const parado = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const grupo = new THREE.Group(); grupo.name = 'vida';
@@ -302,7 +304,7 @@ uniform float uVidaT; uniform float uAnima;`)
     vTela.project(camera);
     return vTela.z < 1 && Math.abs(vTela.x) < 1.15 && Math.abs(vTela.y) < 1.15;
   };
-  function populacao({ n, grafo, geo, mat, vel, desloc, offTipo, livres = 0, sombra = true, respawnLonge = false, crianca = null, espera = null }) {
+  function populacao({ n, grafo, geo, mat, vel, desloc, offTipo, livres = 0, sombra = true, respawnLonge = false, crianca = null, espera = null, desvia = false }) {
     const im = malhaInst(geo, mat, n, sombra);
     const x = new Float32Array(n), z = new Float32Array(n), y = new Float32Array(n), hx = new Float32Array(n), hz = new Float32Array(n);
     const alvo = new Int32Array(n), ant = new Int32Array(n), spd = new Float32Array(n), off = new Float32Array(n), esc = new Float32Array(n);
@@ -312,6 +314,7 @@ uniform float uVidaT; uniform float uAnima;`)
     const saindo = new Float32Array(n); // segundos que alguém que já devia ter saído segue à vista
     const parado = new Float32Array(n); // segundos esperando (um carro diante de um bonde)
     const encosta = new Float32Array(n); // metros a mais para a direita: um bonde vem pela faixa
+    const dsv = new Float32Array(n); // desvio lateral (m, para a direita) de quem se afasta de outro ou da e-bike (vidatransito.js)
     const g = grafo;
     const escolhe = (i) => {
       const v = alvo[i], a0 = g.off[v], nn = Math.min(16, g.off[v + 1] - a0);
@@ -374,13 +377,15 @@ uniform float uVidaT; uniform float uAnima;`)
       tipoC[i] = crianca(i);
       if (tipoC[i]) { alt[i] = tipoC[i] === 1 ? 0.48 + rnd() * 0.22 : 0.65 + rnd() * 0.2; larg[i] = 0.7 + 0.3 * (alt[i] - 0.48) / 0.37; if (tipoC[i] === 2) spd[i] *= 1.1; }
     }
+    const dv = desvia ? criarDesvio({ n, x, z, hx, hz, offA, esc, dsv, tipoC, caido }) : null;
     let primeiro = true;
     const pos = { perto: 0 };
     return {
-      im, n, x, z, esc, tipoC,
+      im, n, x, z, esc, tipoC, hx, hz, offA, dsv,
       cores(fn) { for (let i = 0; i < n; i++) fn(i, im.geometry.attributes); for (const k of ['aTorso', 'aCalca', 'aPele', 'aCabelo', 'aAnim', 'aAcess']) if (im.geometry.attributes[k]) im.geometry.attributes[k].needsUpdate = true; },
       atualizar(dt, ativos, alvoCam) {
         const A = im.geometry.attributes.aAnim, a = im.instanceMatrix.array;
+        dv?.atualizar(dt, alvoCam);
         let animar = false, perto = 0, ult = -1;
         for (let i = 0; i < n; i++) {
           const quer = (tipoC[i] === 1 ? i - 1 : i) < ativos ? 1 : 0; // a criança de mão entra e sai com o adulto
@@ -400,6 +405,7 @@ uniform float uVidaT; uniform float uAnima;`)
           ult = i;
           let v = spd[i];
           if (caido[i] > 0) { caido[i] = Math.max(0, caido[i] - dt); v = 0; }
+          if (dv && dv.pausa[i] > 0) v = 0; // a campainha: quem anda cruzando a e-bike espera ela passar
           if (modo[i] === 1 && pausa[i] > 0) { pausa[i] -= dt; v = 0; if (pausa[i] <= 0) { proximoLivre(i); } }
           if (espera && dt > 0 && v > 0 && modo[i] === 0) {
             const ev = espera(x[i] - hz[i] * offA[i], z[i] + hx[i] * offA[i], hx[i], hz[i]);
@@ -407,7 +413,7 @@ uniform float uVidaT; uniform float uAnima;`)
             if (ev === 1) { // dá a vez; se o caminho não abre em 7 s (um bonde parado no ponto), volta quando ninguém vê
               v = 0;
               if ((parado[i] += dt) > 7 && !naTela(x[i], y[i], z[i])) { parado[i] = 0; const u = ant[i]; irPara(i, u); hx[i] = -hx[i]; hz[i] = -hz[i]; }
-            } else parado[i] = 0;
+            } else { parado[i] = 0; if (ev === 3) v *= 0.5; else if (ev === 4) v = 0; } // 3 e 4: semáforo (vidatransito.js), reduz ou para sem voltar
           }
           if (dt > 0 && v > 0) {
             const dx = tx[i] - x[i], dz = tz[i] - z[i], d = Math.hypot(dx, dz), passo = v * dt;
@@ -425,7 +431,7 @@ uniform float uVidaT; uniform float uAnima;`)
           if (Ld > 0.05 && v > 0) { const k = Math.min(1, dt * 7); hx[i] += (dirx / Ld - hx[i]) * k; hz[i] += (dirz / Ld - hz[i]) * k; const Lh = Math.hypot(hx[i], hz[i]) || 1; hx[i] /= Lh; hz[i] /= Lh; }
           const oAlvo = (modo[i] === 0 && offTipo ? offTipo(tipoA[i], off[i]) : off[i]) + encosta[i];
           offA[i] += lim(oAlvo - offA[i], -dt * 2.5, dt * 2.5);
-          const px = x[i] - hz[i] * offA[i], pz = z[i] + hx[i] * offA[i];
+          const px = x[i] - hz[i] * (offA[i] + dsv[i]), pz = z[i] + hx[i] * (offA[i] + dsv[i]);
           let py;
           if (modo[i] === 0) { const va = ant[i], vb = alvo[i]; py = g.Y[va] + (g.Y[vb] - g.Y[va]) * lim(prog[i], 0, 1); }
           else py = altura(px, pz) + 0.02;
@@ -450,12 +456,13 @@ uniform float uVidaT; uniform float uAnima;`)
         pos.perto = perto;
       },
       perto: () => pos.perto,
+      campainha: (x0, z0, fx, fz) => dv?.campainha(x0, z0, fx, fz) ?? 0, desvio: dv,
       // derruba quem estiver a menos de r de (x, z), caindo na direção (fx, fz); devolve quantos caíram
       derruba(x0, z0, r, fx, fz) {
         let k = 0;
         for (let i = 0; i < n; i++) {
           if (esc[i] < 0.5 || caido[i] > 0) continue;
-          const px = x[i] - hz[i] * offA[i], pz = z[i] + hx[i] * offA[i];
+          const px = x[i] - hz[i] * (offA[i] + dsv[i]), pz = z[i] + hx[i] * (offA[i] + dsv[i]);
           if (Math.hypot(px - x0, pz - z0) < r) { caido[i] = CAIDO; caiX[i] = fx; caiZ[i] = fz; k++; }
         }
         return k;
@@ -639,13 +646,14 @@ uniform float uVidaT; uniform float uAnima;`)
   const matG = matGente();
   const matC = matGente(0.45);
   const NPED = leve ? 360 : 1500, NBIKE = leve ? 160 : 650, NCARRO = leve ? 45 : 160; // carros: eram 36 na cidade inteira; bicicletas: Basel pedala muito (eram 280)
-  const ped = populacao({ n: NPED, grafo: gPed, geo: geoGente(false), mat: matG, sombra: false, vel: [0.95, 1.65], livres: Math.round(NPED * 0.34),
+  const sem = criarSemaforos({ THREE, grupo, altura, dados: SEM });
+  const ped = populacao({ n: NPED, grafo: gPed, desvia: true, espera: sem.pedestre, geo: geoGente(false), mat: matG, sombra: false, vel: [0.95, 1.65], livres: Math.round(NPED * 0.34),
     desloc: (i, r) => (r() < 0.5 ? -1 : 1) * (0.2 + r() * 0.9),
     offTipo: (t, o) => (VIA_CARRO.has(t) ? Math.sign(o) * (LARG[t] / 2 + 1.1) : o),
     // Basel tem muita criança na rua: ~18% de mão com um adulto (o índice anterior), ~7% sozinhas (escolares)
     crianca: (i) => { const h = hash01(i * 7919 + 13); return i > 0 && h < 0.18 ? 1 : h < 0.25 ? 2 : 0; } });
   // pedestres em ruas de carro andam na calçada: afasta do eixo conforme a largura (sorteado uma vez, no vértice)
-  const bici = populacao({ n: NBIKE, grafo: gBike, geo: geoBici(), mat: matC, sombra: false, vel: [3.2, 5.6], respawnLonge: true, desloc: (i, r) => 1.1 + r() * 0.5 });
+  const bici = populacao({ n: NBIKE, grafo: gBike, geo: geoBici(), mat: matC, sombra: false, vel: [3.2, 5.6], respawnLonge: true, desloc: (i, r) => 1.1 + r() * 0.5, espera: sem.veiculo });
   // carros dão a vez aos bondes (na faixa do carro, já deslocada para a direita). Devolve 0 segue, 1 para, 2 segue encostado
   // 0 segue, 1 para, 2 segue encostado à direita (um bonde ao lado ou chegando por trás na mesma faixa)
   const bondeNaFrente = (cx, cz, hx, hz) => {
@@ -670,7 +678,7 @@ uniform float uVidaT; uniform float uAnima;`)
     }
     return lado;
   };
-  const carro = populacao({ n: NCARRO, grafo: gCarro, geo: geoCarro(), mat: matC, vel: [4.5, 9], respawnLonge: true, desloc: (i, r) => 1.7 + r() * 0.3, espera: bondeNaFrente });
+  const carro = populacao({ n: NCARRO, grafo: gCarro, geo: geoCarro(), mat: matC, vel: [4.5, 9], respawnLonge: true, desloc: (i, r) => 1.7 + r() * 0.3, espera: (x, z, hx, hz) => { const e = bondeNaFrente(x, z, hx, hz); return e === 1 ? 1 : sem.veiculo(x, z, hx, hz) || e; } });
   function pintar() {
     const tor = TORSO[S.estacao];
     ped.cores((i, A) => { poe3(A.aTorso, i, sorteia(ped.tipoC[i] ? INFANTIL : tor)); poe3(A.aCalca, i, sorteia(ped.tipoC[i] && hash01(i + 3) < 0.5 ? INFANTIL : CALCA)); poe3(A.aPele, i, sorteia(PELE)); poe3(A.aCabelo, i, sorteia(CABELO)); vestir(A, i, !!ped.tipoC[i], S.estacao); });
@@ -1045,9 +1053,10 @@ void main() {
       const m = imPar.instanceMatrix.array;
       let ult = -1;
       for (let i = 0; i < nLug; i++) {
+        if (embarque.oculto(i)) { m.fill(0, i * 16, i * 16 + 16); continue; } // embarcou no bonde
         if (caidoP[i] > 0) { n++; ult = i; continue; } // no chão: caidosParados() cuida
         if (LUG.tipo[i] === 5 && LUG.lim[i] < dens[5]) { matrizCaida(m, i, LUG.x[i], LUG.y[i], LUG.z[i], LUG.hx[i], LUG.hz[i], CAIDO / 2, LUG.larg[i], LUG.alt[i]); n++; ult = i; }
-        else if (LUG.lim[i] < dens[LUG.tipo[i]]) { matriz(imPar, i, LUG.x[i], LUG.y[i], LUG.z[i], LUG.hx[i], LUG.hz[i], LUG.larg[i], LUG.alt[i], LUG.larg[i]); n++; ult = i; }
+        else if (LUG.lim[i] < dens[LUG.tipo[i]] + (LUG.tipo[i] === 3 ? embarque.reforco(i) : 0)) { matriz(imPar, i, LUG.x[i], LUG.y[i], LUG.z[i], LUG.hx[i], LUG.hz[i], LUG.larg[i], LUG.alt[i], LUG.larg[i]); n++; ult = i; }
         else m.fill(0, i * 16, i * 16 + 16);
       }
       imPar.count = ult + 1; parSalvo.set(imPar.instanceMatrix.array);
@@ -1286,6 +1295,9 @@ void main() {
     bondeInfo.n = nB + nL;
   }
 
+  // gente nos pontos: embarca e desce nos bondes parados, e se junta antes da chegada (vidatransito.js)
+  const embarque = criarEmbarque({ THREE, S, modulos, paradas: PT?.paradas, LUG, imPar, parSalvo, malha: malhaInst(geoGente(false), matG, 40, false), matriz, altura, rnd, trilhos, lbound, posS, ATR, alvo: controls?.target });
+
   // ---------- rio: máscara de água, corrente, gaivotas e nadadores ----------
   const RX0 = recorte.x0 - 10, RZ0 = recorte.z0 - 10, RP = 8, RNX = Math.ceil((recorte.x1 - recorte.x0 + 20) / RP) + 1, RNZ = Math.ceil((recorte.z1 - recorte.z0 + 20) / RP) + 1;
   const agua = new Uint8Array(RNX * RNZ);
@@ -1469,6 +1481,7 @@ void main() {
     const nBici = Math.round(NBIKE * lim(0.03 + 1.1 * fv, 0, 1) * (1 - 0.65 * chv));
     const fc = lim(0.05 + 0.6 * fv + 0.25 * suave(6, 9, h) * (1 - suave(19, 23, h)), 0, 1) * (S.dia === 'dom' ? 0.55 : 1);
     const nCarro = Math.round(NCARRO * lim(fc * (1 + 0.2 * chv), 0, 1));
+    sem.quadro(S.simT);
     ped.atualizar(sd, nPed, alvoCam); bici.atualizar(sd, nBici, alvoCam); carro.atualizar(sd, nCarro, alvoCam);
     caes?.(S.relogio);
     separarPerto(ped.im, pedPerto, donoPed, R_PERTO); guardaChuvas(sd);
@@ -1482,6 +1495,7 @@ void main() {
       for (let i = 0; i < carro.im.count; i++) { const k = i * 16, ex = a[k + 8], ez = a[k + 10], L = Math.hypot(ex, ez); if (L > 0.01) farolVeic.push([a[k + 12], a[k + 13], a[k + 14], ex / L, ez / L, 2.1, 0.65]); }
       atualizarFarois(farolVeic);
     }
+    embarque.atualizar(sd);
     const nAve = Math.round(NAVE * suave(-4, 8, S.alt ?? 40) * (S.noite > 0.9 ? 0 : 1));
     gaivotas(sd, nAve);
     const nNad = nadadores(sd, Math.max(nadoQuer(), nadoForcado), camera);
@@ -1520,7 +1534,7 @@ void main() {
     return im;
   }
   const modelos = { novaGente, CARRO, geoEstacionado, bonde: { cab: mBVB.geometry, meio: mBVBm.geometry, cabBLT: mBLT.geometry, meioBLT: mBLTm.geometry, mat: mBVB.material, LM, GAP } };
-  const api = { grupo, atualizar, ligar, info, S, bate, modulos: () => modulos, carros: () => carro, estacionados, modelos, linhasCores: (on) => { linhasCor.g.visible = on; }, coresLinhas: () => linhasCor.nums.map((l) => [l, COR_LINHA[l] ?? '#888']), fluxo: (x, z) => { const o = { x: 0, z: 0 }; fluxo(x, z, o); return o; }, forcarNado: (v) => { nadoForcado = v ? 1 : 0; }, bondePerto: () => (ligado ? bondeInfo.perto : 1e9), atropela, perfil: () => ({ ped: V.contagem.ped, velo: V.contagem.velo }), padroes: () => trilhos.map((t) => ({ l: t.p.l, e: t.p.e, cab: t.p.cab, total: t.total })), trilhos: () => trilhos, MEIA_FRESTA, ehAgua, nadadores: () => nd.filter((s) => s.esc > 0.5).map((s) => [s.x, s.z]), gaivotas: () => ave.map((v) => { const b = bandoPos[v.bando]; return [b.x + Math.cos(v.ang) * v.raio, b.z + Math.sin(v.ang) * v.raio]; }) };
+  const api = { grupo, atualizar, semaforos: sem.api, embarque: embarque.api, campainha: (x, z, fx, fz) => (ligado ? ped.campainha(x, z, fx, fz) : 0), pedestres: () => ped, bicis: () => bici, ligar, info, S, bate, modulos: () => modulos, carros: () => carro, estacionados, modelos, linhasCores: (on) => { linhasCor.g.visible = on; }, coresLinhas: () => linhasCor.nums.map((l) => [l, COR_LINHA[l] ?? '#888']), fluxo: (x, z) => { const o = { x: 0, z: 0 }; fluxo(x, z, o); return o; }, forcarNado: (v) => { nadoForcado = v ? 1 : 0; }, bondePerto: () => (ligado ? bondeInfo.perto : 1e9), atropela, perfil: () => ({ ped: V.contagem.ped, velo: V.contagem.velo }), padroes: () => trilhos.map((t) => ({ l: t.p.l, e: t.p.e, cab: t.p.cab, total: t.total })), trilhos: () => trilhos, MEIA_FRESTA, ehAgua, nadadores: () => nd.filter((s) => s.esc > 0.5).map((s) => [s.x, s.z]), gaivotas: () => ave.map((v) => { const b = bandoPos[v.bando]; return [b.x + Math.cos(v.ang) * v.raio, b.z + Math.sin(v.ang) * v.raio]; }) };
   window.vida = api;
   return api;
 }

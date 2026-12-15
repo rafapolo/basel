@@ -1107,7 +1107,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { parar(); return; }
   const k = MAPA[e.code];
   if (k) { tecla[k] = true; e.preventDefault(); }
-  if (e.code === 'KeyB' && !e.repeat) campainha();
+  if (e.code === 'KeyB' && !e.repeat) { campainha(); window.vida?.campainha?.(S.x, S.z, Math.sin(S.rumo), Math.cos(S.rumo)); } // quem está à frente sai do caminho
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) pular(); }
   if (S.pergunta && (e.code === 'KeyF' || e.code === 'Enter')) { e.preventDefault(); pegarBoia(); }
   if (S.pergunta && e.code === 'KeyR') { e.preventDefault(); voltarDoRio(); }

@@ -252,6 +252,8 @@
     bordao.f.frequency.setTargetAtTime(250 + pr * 1800, t, 0.2);
     bordao.pan.pan.setTargetAtTime(Math.sin(cam.az) * 0.5, t, 0.2);
     salaG.setTargetAtTime(0.18 + (cam.polar / (Math.PI / 2)) * 0.4, t, 0.3);
+    // Clique perto (fasnacht.js): a música abre espaço para os pífaros e tambores de verdade
+    bus.gain.setTargetAtTime(0.8 * (1 - 0.8 * Math.min(1, window.fasnachtSom || 0)), t, 0.4);
   }
 
   // ---------- API usada pelo tour ----------

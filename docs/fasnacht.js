@@ -316,22 +316,81 @@ function andarWagen(W, cam, s, agora, altura) {
   W.gl.attributes.position.needsUpdate = true;
 }
 
-// ---- som: tambor de marcha (ruído em rajadas com acento), da Clique mais perto ----
-let ac = null, ganho = null, ultCompasso = 0;
+// ---- som da Clique mais perto (2026-12-15): pífaros (Piccolo, três tocadores levemente desafinados, com sopro) numa
+// marcha em sol maior e tambores de Basel (pele com esteira + corpo, flams e rufos), a 112 bpm. É o som mais alto da
+// Fasnacht: de perto cobre tudo; no Morgestraich, com centenas de Cliques na Altstadt, fica um fundo de tambores
+// distantes em qualquer lugar do centro. O tour abaixa a música dele quando uma Clique chega perto (window.fasnachtSom).
+let ac = null, ganho = null, longe = null, sala = null, ultCompasso = 0, compasso = 0, bufPele = null, bufSopro = null;
+const PASSO_F = 60 / 112 / 4; // semicolcheia a 112 bpm
+// marcha original: [semitom sobre sol 5 (null = pausa), duração em semicolcheias], 4 compassos de 16
+const MARCHA = [
+  [[7, 3], [9, 1], [11, 2], [9, 2], [7, 2], [4, 2], [2, 4]],
+  [[4, 3], [7, 1], [9, 2], [7, 2], [4, 2], [2, 2], [0, 4]],
+  [[7, 3], [9, 1], [11, 2], [14, 2], [12, 2], [11, 2], [9, 4]],
+  [[7, 2], [11, 2], [9, 2], [7, 2], [2, 2], [4, 2], [7, 4]],
+];
+// tambor: semicolcheias de um compasso (força; 'f' flam, 'r' rufo de 4 semicolcheias)
+const TAMBOR = [[1, 'f'], 0, 0.45, 0.4, [0.8, 'f'], 0, 0.5, 0.45, [0.9, 'r'], 0, 0, 0, [1, 'f'], 0.4, 0.6, 0.5];
 function somVol(v) { if (ganho) ganho.gain.setTargetAtTime(v, ac.currentTime, 0.3); }
-function tocar() {
+function montarSom() {
+  ac ??= new AudioContext(); if (ac.state === 'suspended') ac.resume();
+  if (ganho) return;
+  const sr = ac.sampleRate;
+  const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+  ganho = ac.createGain(); ganho.gain.value = 0; ganho.connect(comp); comp.connect(ac.destination);
+  // eco curto das fachadas (a rua estreita devolve o tambor)
+  sala = ac.createConvolver(); const n = sr * 1.2, ir = ac.createBuffer(2, n, sr);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3) * 0.5; }
+  sala.buffer = ir; const sg = ac.createGain(); sg.gain.value = 0.35; sala.connect(sg); sg.connect(ganho);
+  bufPele = ac.createBuffer(1, sr * 0.18, sr); { const d = bufPele.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sr * 0.035)); }
+  bufSopro = ac.createBuffer(1, sr * 2, sr); { const d = bufSopro.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  // fundo do Morgestraich: tambores longe, abafados pelas casas (ruído em rajadas, filtrado grave)
+  longe = ac.createGain(); longe.gain.value = 0; longe.connect(ac.destination);
+}
+function golpeF(t, v, pan) {
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), p = ac.createStereoPanner();
+  s.buffer = bufPele; f.type = 'bandpass'; f.frequency.value = 1800 + Math.random() * 600; f.Q.value = 0.7; g.gain.value = 0.9 * v; p.pan.value = pan;
+  s.connect(f).connect(g).connect(p); p.connect(ganho); p.connect(sala); s.start(t);
+  const o = ac.createOscillator(), og = ac.createGain(); o.frequency.setValueAtTime(210, t); o.frequency.exponentialRampToValueAtTime(140, t + 0.08);
+  og.gain.setValueAtTime(0.7 * v, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.12); o.connect(og).connect(p); o.start(t); o.stop(t + 0.14);
+}
+function pifaroF(freq, t, dur, v) {
+  for (const [cent, pan] of [[-7, -0.35], [0, 0], [6, 0.35]]) {
+    const o = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain(), p = ac.createStereoPanner(), vib = ac.createOscillator(), vg = ac.createGain();
+    o.frequency.value = freq * 2 ** (cent / 1200); o2.frequency.value = o.frequency.value * 2; o2.type = 'sine';
+    vib.frequency.value = 5.2 + Math.random(); vg.gain.value = freq * 0.004; vib.connect(vg); vg.connect(o.frequency);
+    const g2 = ac.createGain(); g2.gain.value = 0.12; o2.connect(g2); g2.connect(g);
+    const a = 0.16 * v, ini = t + Math.random() * 0.012;
+    g.gain.setValueAtTime(0, ini); g.gain.linearRampToValueAtTime(a, ini + 0.02); g.gain.setTargetAtTime(a * 0.8, ini + 0.02, 0.1); g.gain.setTargetAtTime(0, ini + dur * 0.92, 0.025);
+    p.pan.value = pan; o.connect(g); g.connect(p); p.connect(ganho); p.connect(sala);
+    for (const x of [o, o2, vib]) { x.start(ini); x.stop(ini + dur + 0.2); }
+  }
+  // sopro: ruído agudo junto com a nota
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = bufSopro; f.type = 'bandpass'; f.frequency.value = freq * 2; f.Q.value = 2; g.gain.setValueAtTime(0.05 * v, t); g.gain.setTargetAtTime(0, t + dur * 0.9, 0.03);
+  s.connect(f).connect(g).connect(ganho); s.start(t, Math.random()); s.stop(t + dur + 0.1);
+}
+// um compasso (16 semicolcheias) de tambor e pífaro, agendado no relógio do áudio
+function tocar(pifaros = true) {
   try {
-    ac ??= new AudioContext(); if (ac.state === 'suspended') ac.resume();
-    if (!ganho) { ganho = ac.createGain(); ganho.gain.value = 0; ganho.connect(ac.destination); }
-    const t = ac.currentTime, buf = ac.createBuffer(1, ac.sampleRate * 0.06, ac.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ac.sampleRate * 0.012));
-    const passo = 60 / 112 / 4; // semicolcheias a 112 bpm (marcha de Basel)
-    const ritmo = [1, 0, 0.5, 0.4, 0.8, 0, 0.5, 0.5, 1, 0.4, 0.4, 0.4, 0.9, 0, 0.6, 0];
-    for (let k = 0; k < 16; k++) { if (!ritmo[k]) continue;
-      const s = ac.createBufferSource(), f = ac.createBiquadFilter(), gg = ac.createGain();
-      s.buffer = buf; f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.8; gg.gain.value = ritmo[k];
-      s.connect(f).connect(gg).connect(ganho); s.start(t + k * passo); }
+    montarSom();
+    const t0 = ac.currentTime + 0.05, mel = MARCHA[compasso++ % MARCHA.length];
+    TAMBOR.forEach((x, k) => { if (!x) return; const [v, tipo] = Array.isArray(x) ? x : [x], t = t0 + k * PASSO_F, pan = (k % 2 ? 0.2 : -0.2);
+      if (tipo === 'f') golpeF(t - 0.025, v * 0.4, -pan);
+      if (tipo === 'r') { const n = 14; for (let i = 0; i < n; i++) golpeF(t + (i * PASSO_F * 4) / n, v * (0.25 + 0.5 * i / n), i % 2 ? 0.2 : -0.2); }
+      else golpeF(t, v, pan); });
+    if (pifaros) { let k = 0; for (const [semi, d] of mel) { if (semi != null) pifaroF(392 * 2 ** (semi / 12), t0 + k * PASSO_F, d * PASSO_F, 1); k += d; } }
   } catch { /* sem áudio */ }
+}
+// tambores longe (Morgestraich): rajadas graves e sem ritmo único, de muitas Cliques ao mesmo tempo
+function tocarLonge(v) {
+  if (!ac || !longe || v < 0.01) return;
+  const t0 = ac.currentTime + 0.05;
+  for (let k = 0; k < 16; k++) for (let j = 0; j < 2; j++) { if (Math.random() > 0.55) continue;
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = bufPele; f.type = 'lowpass'; f.frequency.value = 500 + Math.random() * 300; g.gain.value = 0.5 + Math.random() * 0.5;
+    s.connect(f).connect(g).connect(longe); s.start(t0 + k * PASSO_F + j * 0.19 + Math.random() * 0.03); }
+  longe.gain.setTargetAtTime(v, ac.currentTime, 0.5);
 }
 
 // ruas do centro por onde as Cliques passam (nomes do OSM); cada uma vira um caminho de ida e volta
@@ -406,7 +465,7 @@ export function criarFasnacht({ cena, altura, ruas, ceu }) {
   function ligar(on) {
     if (on === ligada) return; ligada = on; rappli.visible = on; band.visible = on; varal.visible = on;
     cs.forEach((c, i) => (on ? c.marchar(caminhos[i], { inicio: i * 37, velocidade: 1.0 + (i % 3) * 0.08, idaEVolta: true }) : c.parar()));
-    if (!on) somVol(0);
+    if (!on) { somVol(0); if (longe) longe.gain.setTargetAtTime(0, ac.currentTime, 0.5); window.fasnachtSom = 0; }
   }
   // Morgestraich: às 4h saem muitas mais Cliques; uma segunda em cada rua, no outro trecho, criada só na primeira vez
   // (sem Guggenmusik e sem luz de ponto: a lanterna grande e as de cabeça brilham sozinhas no escuro)
@@ -427,9 +486,11 @@ export function criarFasnacht({ cena, altura, ruas, ceu }) {
     rappli.material.color.setScalar(1 - 0.8 * brilho); // o confete do chão não tem luz própria: no escuro, escuro
     let d = 1e9; for (const c of cs) d = Math.min(d, c.atualizar(agora, camera, brilho) ?? 1e9);
     if (extrasOn) for (const c of extras) d = Math.min(d, c.atualizar(agora, camera, brilho) ?? 1e9);
-    const prox = Math.max(0, 1 - d / 120);
-    if (prox > 0.02 && agora - ultCompasso > (60 / 112) * 4 * 1000 - 30) { ultCompasso = agora; tocar(); }
-    somVol(prox * prox * 0.35);
+    // de perto o tambor e os pífaros cobrem tudo (a 10 m, cheio; some a ~180 m); no Morgestraich, fundo de tambores longe
+    const prox = Math.max(0, 1 - d / 180), fundo = extrasOn ? 0.25 : 0;
+    if ((prox > 0.02 || fundo) && agora - ultCompasso > PASSO_F * 16 * 1000 - 30) { ultCompasso = agora; if (prox > 0.02) tocar(prox > 0.15); tocarLonge(fundo * (1 - prox)); }
+    somVol(Math.min(1, prox * 1.25) ** 1.6 * 0.95);
+    window.fasnachtSom = Math.max(prox, fundo);
   }
   const derruba = (x, z, r, fx, fz) => (ligada ? [...cs, ...(extrasOn ? extras : [])].reduce((k, c) => k + c.derruba(x, z, r, fx, fz), 0) : 0);
   return { atualizar, derruba, forcar: (v) => { forcar = v; }, forcarCortege: (v) => { forcarCortege = v; }, cortege: () => cortegeOn, cliques: cs.length, ativa: () => ligada, morgestraich: () => extrasOn, onde: () => [...cs, ...(extrasOn ? extras : [])].map((c) => c.onde()) };
