@@ -249,6 +249,16 @@ uniform float uVidaT; uniform float uAnima;`)
     a[o + 8] = -fx * cT * e; a[o + 9] = sT * e; a[o + 10] = -fz * cT * e; a[o + 11] = 0;
     a[o + 12] = px; a[o + 13] = py + 0.12 * sT; a[o + 14] = pz; a[o + 15] = 1;
   };
+  // na tela? (até 700 m, onde a gente ainda é desenhada): quem entra nasce fora dela e quem sai espera sair dela, para
+  // ninguém surgir nem sumir do nada na frente da câmera (2026-12-15)
+  const vTela = new THREE.Vector3();
+  const naTela = (px, py, pz) => {
+    if (!camera) return false;
+    vTela.set(px, py + 1, pz);
+    if (vTela.distanceToSquared(camera.position) > 700 * 700) return false;
+    vTela.project(camera);
+    return vTela.z < 1 && Math.abs(vTela.x) < 1.15 && Math.abs(vTela.y) < 1.15;
+  };
   function populacao({ n, grafo, geo, mat, vel, desloc, offTipo, livres = 0, sombra = true, respawnLonge = false, crianca = null }) {
     const im = malhaInst(geo, mat, n, sombra);
     const x = new Float32Array(n), z = new Float32Array(n), y = new Float32Array(n), hx = new Float32Array(n), hz = new Float32Array(n);
@@ -256,6 +266,7 @@ uniform float uVidaT; uniform float uAnima;`)
     const modo = new Uint8Array(n), seg = new Int32Array(n), sentido = new Uint8Array(n), pausa = new Float32Array(n), tx = new Float32Array(n), tz = new Float32Array(n);
     const offA = new Float32Array(n), tipoA = new Array(n), alt = new Float32Array(n), prog = new Float32Array(n), elen = new Float32Array(n), escI = new Float32Array(n).fill(1);
     const caido = new Float32Array(n), caiX = new Float32Array(n), caiZ = new Float32Array(n); // derrubados pela e-bike
+    const saindo = new Float32Array(n); // segundos que alguém que já devia ter saído segue à vista
     const g = grafo;
     const escolhe = (i) => {
       const v = alvo[i], a0 = g.off[v], nn = Math.min(16, g.off[v + 1] - a0);
@@ -282,7 +293,7 @@ uniform float uVidaT; uniform float uAnima;`)
     };
     const semear = (i, longe) => {
       let v = sorteiaVertice(g);
-      if (longe && controls) for (let t = 0; t < 8 && Math.hypot(g.X[v] - controls.target.x, g.Z[v] - controls.target.z) < 140; t++) v = sorteiaVertice(g);
+      if (longe && controls) for (let t = 0; t < 16 && (Math.hypot(g.X[v] - controls.target.x, g.Z[v] - controls.target.z) < 140 || naTela(g.X[v], g.Y[v], g.Z[v])); t++) v = sorteiaVertice(g);
       modo[i] = 0; alvo[i] = v; ant[i] = v; x[i] = g.X[v]; z[i] = g.Z[v]; y[i] = g.Y[v]; hx[i] = hz[i] = 0;
       const u = escolhe(i);
       if (u < 0) { alvo[i] = v; tx[i] = x[i]; tz[i] = z[i]; return; }
@@ -327,8 +338,19 @@ uniform float uVidaT; uniform float uAnima;`)
         const A = im.geometry.attributes.aAnim, a = im.instanceMatrix.array;
         let animar = false, perto = 0, ult = -1;
         for (let i = 0; i < n; i++) {
-          const quer = i < ativos ? 1 : 0;
-          if (primeiro) esc[i] = quer; else esc[i] += lim(quer - esc[i], -dt / 1.6, dt / 1.6);
+          const quer = (tipoC[i] === 1 ? i - 1 : i) < ativos ? 1 : 0; // a criança de mão entra e sai com o adulto
+          if (primeiro) esc[i] = quer;
+          else if (quer && esc[i] < 1) {
+            if (esc[i] <= 0.01) { // entra: nasce num lugar fora da tela, já inteira; se não achar (a cidade toda à vista), cresce devagar
+              let fora = false;
+              for (let t = 0; t < 12 && !fora; t++) { if (modo[i] === 1 || i < livres) semearLivre(i); else semear(i, false); fora = !naTela(x[i], y[i], z[i]); }
+              esc[i] = fora ? 1 : dt / 1.6;
+            } else esc[i] = Math.min(1, esc[i] + dt / 1.6);
+          } else if (!quer && esc[i] > 0) {
+            // sai: some quando não está à vista; à vista, segue andando (no máximo 25 s, depois encolhe devagar)
+            if (!naTela(x[i], y[i], z[i])) { esc[i] = 0; saindo[i] = 0; }
+            else if ((saindo[i] += dt) > 25) esc[i] = Math.max(0, esc[i] - dt / 1.6);
+          } else saindo[i] = 0;
           if (esc[i] <= 0.01) { a.fill(0, i * 16, i * 16 + 16); if (!quer) esc[i] = 0; continue; }
           ult = i;
           let v = spd[i];
@@ -1122,12 +1144,12 @@ uniform float uVidaT; uniform float uAnima;`)
     // em turma: metade entra junto de alguém que já está descendo (amigos de 2 a 6, a poucos metros)
     if (rnd() < 0.5) {
       const o = nd[Math.floor(rnd() * Math.max(1, i))];
-      if (o && o.vida > 5 && o.esc > 0.5) { const x = o.x + (rnd() - 0.5) * 4, z = o.z + (rnd() - 0.5) * 4; if (ehAgua(x, z)) { s.x = x; s.z = z; s.vida = o.vida; s.v = o.v; return; } }
+      if (o && o.vida > 5 && o.esc > 0.5) { const x = o.x + (rnd() - 0.5) * 4, z = o.z + (rnd() - 0.5) * 4; if (ehAgua(x, z) && !naTela(x, nivelRio, z)) { s.x = x; s.z = z; s.vida = o.vida; s.v = o.v; return; } }
     }
     for (let t = 0; t < 60; t++) {
       const c = celAgua[Math.floor(rnd() * celAgua.length)]; if (!c) return;
       const x = c[0] + (rnd() - 0.5) * RP, z = c[1] + (rnd() - 0.5) * RP;
-      if (noNado(x, z) && ehAgua(x, z) && (t > 40 || rnd() < 0.15 || pertoMargem(x, z))) { s.x = x; s.z = z; s.vida = 40 + rnd() * 160; s.v = 1 + rnd() * 0.5; return; }
+      if (noNado(x, z) && ehAgua(x, z) && (t > 50 || !naTela(x, nivelRio, z)) && (t > 40 || rnd() < 0.15 || pertoMargem(x, z))) { s.x = x; s.z = z; s.vida = 40 + rnd() * 160; s.v = 1 + rnd() * 0.5; return; }
     }
     s.vida = 0;
   }
@@ -1147,11 +1169,15 @@ uniform float uVidaT; uniform float uAnima;`)
     for (let i = 0; i < NNAD; i++) {
       const s = nd[i], a = nad.instanceMatrix.array;
       const q = i < n ? 1 : 0;
-      s.esc += lim(q - s.esc, -dt / 2, dt / 2);
+      // como os pedestres: entra fora da tela e já inteiro, sai quando ninguém está vendo (no máximo 25 s depois)
+      if (q && s.esc <= 0.01) { lancar(s, i); s.esc = s.vida > 0 && !naTela(s.x, nivelRio, s.z) ? 1 : 0.02; s.sai = 0; }
+      else if (q) s.esc = Math.min(1, s.esc + dt / 2);
+      else if (s.esc > 0) { if (!naTela(s.x, nivelRio, s.z)) s.esc = 0; else if ((s.sai = (s.sai || 0) + dt) > 25) s.esc = Math.max(0, s.esc - dt / 2); }
       if (s.esc <= 0.01) { a.fill(0, i * 16, i * 16 + 16); continue; }
       ult = i;
       // saiu da água ou da zona de nado? confere 1 em 8 quadros por nadador (5000 polígonos por quadro custavam ~1 ms)
-      if (s.vida <= 0 || ((i + quadroNad) % 8 === 0 && (!noNado(s.x, s.z) || !ehAgua(s.x, s.z)))) { lancar(s, i); if (s.vida <= 0) continue; }
+      // fim da descida ou fora da zona: volta ao rio em outro ponto, mas só quando não está à vista (fora da água, sempre)
+      if ((i + quadroNad) % 8 === 0 && (!ehAgua(s.x, s.z) || ((s.vida <= 0 || !noNado(s.x, s.z)) && !naTela(s.x, nivelRio, s.z)))) { lancar(s, i); if (s.vida <= 0) continue; }
       fluxo(s.x, s.z, fl);
       const cr = (window.cidade?.corrente?.() ?? 1) * (1.1 + s.v * 0.5); // a correnteza do mês (agua.js): cheia em junho, mansa no inverno
       s.x += fl.x * cr * dt; s.z += fl.z * cr * dt; s.vida -= dt;
