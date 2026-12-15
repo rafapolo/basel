@@ -12,6 +12,7 @@
 import { cotaPonta } from './chao.js';
 import { fatiarInstancias } from './blocos.js';
 import { injetarNeve } from './neve.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TAU = Math.PI * 2;
 const lim = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -590,6 +591,41 @@ uniform float uVidaT; uniform float uAnima;`)
   }
   pintar();
   const pedPerto = malhaInst(geoGente(true), matG, leve ? 120 : 360, false), donoPed = new Int32Array(pedPerto.count).fill(-1), R_PERTO = 110;
+  // guarda-chuvas (2026-12-15): ~70% de quem anda a pé abre um quando chove (window.chuva, neve.js). Duas malhas que usam a
+  // própria matriz e a fase (aAnim) das pessoas, a de longe (ped) e a de perto (pedPerto): o guarda-chuva vai junto sem custo
+  // na CPU. Quem leva um e a cor (muito preto e azul-marinho, alguns vermelhos, verdes e o xadrez da loja de turista) saem de
+  // um sorteio estável pela fase de cada um
+  const uGuarda = { value: 0 };
+  const geoGuarda = mergeGeometries([
+    new THREE.CylinderGeometry(0.03, 0.56, 0.22, 8, 1, true).translate(0.1, 2.03, 0.08).toNonIndexed(),
+    new THREE.ConeGeometry(0.03, 0.1, 4).translate(0.1, 2.19, 0.08).toNonIndexed(),
+    new THREE.CylinderGeometry(0.011, 0.011, 0.92, 4).translate(0.1, 1.55, 0.08).toNonIndexed(),
+  ]);
+  const matGuarda = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  matGuarda.onBeforeCompile = (sh) => {
+    sh.uniforms.uGuarda = uGuarda;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aAnim; uniform float uGuarda; varying vec3 vCorG;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+  float hG = fract(sin(aAnim.x * 91.7) * 43758.5);
+  transformed *= step(hG, 0.7) * uGuarda; // sem guarda-chuva (ou sem chuva): encolhe a nada
+  float kG = fract(hG * 13.7);
+  vCorG = kG < 0.38 ? vec3(0.05, 0.05, 0.06) : kG < 0.6 ? vec3(0.07, 0.1, 0.22) : kG < 0.72 ? vec3(0.55, 0.06, 0.07)
+    : kG < 0.82 ? vec3(0.1, 0.3, 0.16) : kG < 0.92 ? vec3(0.62, 0.6, 0.55) : vec3(0.7, 0.45, 0.08);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCorG;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = vCorG;');
+  };
+  matGuarda.customProgramCacheKey = () => 'guarda-chuva';
+  const guardas = [ped.im, pedPerto].map((pessoas) => {
+    const g = geoGuarda.clone(); g.setAttribute('aAnim', pessoas.geometry.attributes.aAnim);
+    const im = new THREE.InstancedMesh(g, matGuarda, pessoas.count);
+    im.instanceMatrix = pessoas.instanceMatrix; im.frustumCulled = false; im.visible = false; im.name = 'guarda-chuvas';
+    grupo.add(im); return [im, pessoas];
+  });
+  function guardaChuvas(dt) {
+    const ch = window.chuva?.agora?.() ?? 0;
+    uGuarda.value = lim(uGuarda.value + (ch > 0.08 ? 1 : -1) * dt / 2.5, 0, 1); // abrem e fecham em ~2,5 s
+    for (const [im, pessoas] of guardas) { im.count = pessoas.count; im.visible = uGuarda.value > 0.01; }
+  }
   // cachorros: ~9% dos adultos que andam levam um, na guia, um pouco à frente e à direita; porte e pelagem variados
   // (de salsicha a pastor), rabo e cabeça; a guia é uma linha da mão até a coleira
   const caes = (() => {
@@ -811,20 +847,20 @@ uniform float uVidaT; uniform float uAnima;`)
   function parados(agora, fp, h) {
     if (agora - tParados < 900) return; // muda pouco: uma vez por segundo
     tParados = agora;
-    const f = lim(fp, 0, 1);
+    const f = lim(fp, 0, 1), chv = window.chuva?.agora?.() ?? 0;
     // lotação de cada tipo (0..1); escalas que dão ~250–400 a mais numa tarde de verão
     // famílias nos parques: de dia (mais à tarde), muito mais no fim de semana e no verão, quase ninguém no inverno
     const dParque = 0.8 * suave(9.5, 11.5, h) * (1 - suave(18.5, 20.5, h)) * ({ verao: 1, meia: 0.6, inverno: 0.15 })[S.estacao] * (S.dia === 'util' ? 0.5 : 1) * (0.4 + 0.6 * lim(f * 1.5, 0, 1));
     const dens = [
-      0.6 * lim(0.12 + 0.95 * f, 0, 1),                                        // rodinhas
+      0.6 * lim(0.12 + 0.95 * f, 0, 1) * (1 - 0.75 * chv),                     // rodinhas (na chuva, poucas)
       0.75 * lim(0.2 + 0.9 * f, 0, 1) * (S.dia === 'util' ? 1 : 0.45) * suave(6.5, 8, h) * (1 - suave(20, 22.5, h)), // Markthalle e SBB
-      0.6 * lim(0.15 + 0.9 * f, 0, 1),                                         // parapeito da ponte
+      0.6 * lim(0.15 + 0.9 * f, 0, 1) * (1 - 0.85 * chv),                      // parapeito da ponte
       0.5 * lim(0.1 + 0.9 * f, 0, 1),                                          // paradas de bonde
-      dParque,                                                                 // famílias nos parques
+      dParque * (1 - 0.95 * chv),                                              // famílias nos parques
       0.9,                                                                     // caídos da Claraplatz: sempre lá
     ];
     // Rheinbord: tardes e começo de noite, sobretudo no verão
-    const dRio = 0.5 * lim(f * 1.2, 0, 1) * suave(10, 15, h) * (1 - 0.7 * suave(21, 24, h)) * ESTACAO_RIO[S.estacao];
+    const dRio = (1 - 0.95 * chv) * 0.5 * lim(f * 1.2, 0, 1) * suave(10, 15, h) * (1 - 0.7 * suave(21, 24, h)) * ESTACAO_RIO[S.estacao];
     if (imToalha) { const m = imToalha.instanceMatrix.array; PIQ.forEach(([x, z, a, lf], i) => { if (lf < dParque) matriz(imToalha, i, x, yToalha[i], z, Math.cos(a), Math.sin(a), 1, 1, 1); else m.fill(0, i * 16, i * 16 + 16); }); imToalha.instanceMatrix.needsUpdate = true; }
     let n = 0;
     if (imPar) {
@@ -1194,7 +1230,7 @@ uniform float uVidaT; uniform float uAnima;`)
     const auge = suave(205, 225, dia) * (1 - suave(270, 290, dia)), tarde = suave(11, 14, hora()) * (1 - suave(19, 21, hora()));
     const temp = window.nuvens?.vivo && window.TEMPO_BASEL ? lim((window.TEMPO_BASEL.temp - 18) / 12, 0.05, 1) : 1;
     const base = verao * suave(8, 11, hora()) * (1 - suave(19, 21.5, hora())) * suave(18, 30, S.alt ?? 40) * (S.dia === 'util' ? 0.85 : 1);
-    return base * (0.02 + 0.98 * auge * tarde) * temp;
+    return base * (0.02 + 0.98 * auge * tarde) * temp * (1 - (window.chuva?.agora?.() ?? 0)); // chovendo, ninguém entra no Reno
   };
   function nadadores(dt, quer, cam) {
     const n = Math.round(NNAD * quer);
@@ -1245,13 +1281,15 @@ uniform float uVidaT; uniform float uAnima;`)
     const h = hora();
     const fp = perfil(V.contagem.ped.hora[S.dia], h) * (0.55 + 0.45 * V.contagem.ped.mes[S.mes]);
     const fv = perfil(V.contagem.velo.hora[S.dia], h) * (0.45 + 0.55 * V.contagem.velo.mes[S.mes]) * (1 - 0.35 * S.noite);
-    const nPed = Math.round(NPED * lim(0.04 + 1.0 * fp, 0, 1));
-    const nBici = Math.round(NBIKE * lim(0.03 + 1.1 * fv, 0, 1));
+    // chuva (neve.js): metade da gente a pé fica em casa, dois terços das bicicletas também; carro, um pouco mais
+    const chv = window.chuva?.agora?.() ?? 0;
+    const nPed = Math.round(NPED * lim(0.04 + 1.0 * fp, 0, 1) * (1 - 0.5 * chv));
+    const nBici = Math.round(NBIKE * lim(0.03 + 1.1 * fv, 0, 1) * (1 - 0.65 * chv));
     const fc = lim(0.05 + 0.6 * fv + 0.25 * suave(6, 9, h) * (1 - suave(19, 23, h)), 0, 1) * (S.dia === 'dom' ? 0.55 : 1);
-    const nCarro = Math.round(NCARRO * fc);
+    const nCarro = Math.round(NCARRO * lim(fc * (1 + 0.2 * chv), 0, 1));
     ped.atualizar(sd, nPed, alvoCam); bici.atualizar(sd, nBici, alvoCam); carro.atualizar(sd, nCarro, alvoCam);
     caes?.(S.relogio);
-    separarPerto(ped.im, pedPerto, donoPed, R_PERTO);
+    separarPerto(ped.im, pedPerto, donoPed, R_PERTO); guardaChuvas(sd);
     parados(agora, fp, h);
     caidosParados(sd);
     if (imPar) { imPar.instanceMatrix.array.set(parSalvo); separarPerto(imPar, imParPerto, donoPar, R_PERTO); }

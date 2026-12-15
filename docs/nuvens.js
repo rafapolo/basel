@@ -92,6 +92,7 @@ async function tempoAgora() {
     const r = await fetch(u);
     if (!r.ok) return;
     const c = (await r.json()).current;
+    if (TEMPO.forcado) return; // ?tempo=…: o céu forçado manda, o de agora não entra
     NUV.uNuvCob.value = THREE.MathUtils.clamp(c.cloud_cover / 100, 0.05, 0.98);
     if (c.cloud_cover_low != null) { NUV.uNuvBaixa.value = c.cloud_cover_low / 100; NUV.uNuvMedia.value = c.cloud_cover_mid / 100; NUV.uNuvAlta.value = c.cloud_cover_high / 100; }
     // vento de onde sopra (graus) → para onde a nuvem anda, em x (leste) e z (−norte)
@@ -149,9 +150,11 @@ async function radarRegiao() {
   }
   return out;
 }
-// ?tempo=trovoada força um temporal (para ver relâmpagos e trovões sem esperar um)
-if (new URLSearchParams(location.search).get('tempo') === 'trovoada') {
-  Object.assign(TEMPO, { forcado: true, trovoada: true });
+// ?tempo=trovoada força um temporal (relâmpagos, trovões e chuva forte); ?tempo=chuva, uma chuva firme sem trovão: para ver
+// sem esperar o céu de Basel, em qualquer hora ou data
+const TEMPO_Q = new URLSearchParams(location.search).get('tempo');
+if (TEMPO_Q === 'trovoada' || TEMPO_Q === 'chuva') {
+  Object.assign(TEMPO, { forcado: true, ok: true, trovoada: TEMPO_Q === 'trovoada', chuva: TEMPO_Q === 'trovoada' ? 6 : 2.5, nevando: 0, neve: 0 });
   NUV.uNuvBaixa.value = 0.95; NUV.uNuvMedia.value = 0.8; NUV.uNuvCob.value = 0.95;
 }
 window.nuvens = NUV; // depuração e tour

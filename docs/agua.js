@@ -305,7 +305,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   // ---- superfície ----
   let mat = null, malha = null, reflexo = false, aoMudarOff = null;
   const U = {
-    uTempo: { value: 0 }, uDeriva: { value: 0 }, uDist: { value: texDist }, uDim: { value: new THREE.Vector4(JX0, JZ0, JW, JH) },
+    uTempo: { value: 0 }, uChuvaR: { value: 0 }, uDeriva: { value: 0 }, uDist: { value: texDist }, uDim: { value: new THREE.Vector4(JX0, JZ0, JW, JH) },
     uRasa: { value: cRasa }, uFunda: { value: cFunda }, uFluxo: { value: new THREE.Vector2(...FLUXO) },
     uSolDir: { value: new THREE.Vector3(0, 1, 0) }, uSolCor: { value: new THREE.Color(1, 1, 1) }, uSolI: { value: 1 },
     uZenite: { value: new THREE.Color(0.1, 0.2, 0.5) }, uHoriz: { value: new THREE.Color(0.5, 0.6, 0.7) },
@@ -315,7 +315,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     uRec: { value: new THREE.Vector4(-1e6, -1e6, 1e6, 1e6) }, uPais: { value: null }, uPaisJ: { value: 20000 },
   };
   const COMUM = `
-    uniform float uTempo, uDeriva, uLuz, uNoite, uRefl, uSolI, uFogPerto, uFogLonge;
+    uniform float uTempo, uChuvaR, uDeriva, uLuz, uNoite, uRefl, uSolI, uFogPerto, uFogLonge;
     uniform vec4 uDim; uniform vec2 uFluxo; uniform sampler2D uDist;
     uniform vec3 uRasa, uFunda, uSolDir, uSolCor, uZenite, uHoriz, uFogCor;
     uniform vec4 uRec; uniform sampler2D uPais; uniform float uPaisJ;`;
@@ -355,6 +355,20 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       g += (vec2(vn(a + 3.1) - vn(a - 3.1), vn(a + vec2(0, 3.1)) - vn(a - vec2(0, 3.1))) + 0.5 * vec2(vn(b + 1.7) - vn(b - 1.7), vn(b + vec2(0, 1.7)) - vn(b - vec2(0, 1.7)))) * 0.09 * smoothstep(1.5, 5.0, 1.8 / px);
       return g;
     }
+    // pingos de chuva (2026-12-15): em cada célula de ~0,9 m uma gota abre um anel que se espalha e some em ~0,8 s; duas
+    // camadas desencontradas. A inclinação do anel entra nas ondas; só de perto (anel menor que uns 3 px vira chiado)
+    vec2 pingos(vec2 p, float t) {
+      vec2 g = vec2(0.0);
+      for (int k = 0; k < 2; k++) {
+        vec2 q = p * 1.1 + float(k) * 17.3, c = floor(q), f = fract(q) - 0.5;
+        float h = h21(c + float(k) * 7.0);
+        vec2 d = f - (vec2(h21(c + 3.3), h21(c + 9.1)) - 0.5) * 0.5;
+        float L = length(d), ph = fract(t * 1.25 + h), rr = ph * 0.45;
+        float anel = exp(-pow((L - rr) / 0.05, 2.0)) * (1.0 - ph);
+        g += (L > 1e-3 ? d / L : vec2(0.0)) * anel * sin((L - rr) * 70.0) * 0.8;
+      }
+      return g;
+    }
     void main() {
       vec2 p = vMundo.xz;
       vec2 uvd = (p - uDim.xy) / uDim.zw;
@@ -371,6 +385,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       vec2 g = onda(p, uTempo, px);
       // ondas menores perto da margem/pilar (água abrigada) e mais agitadas ao meio
       g *= mix(0.5, 1.0, smoothstep(0.0, 14.0, dPil));
+      if (uChuvaR > 0.01) g += pingos(p, uTempo) * uChuvaR * (1.0 - smoothstep(0.06, 0.25, px));
       if (uRefl < 0.5) g *= 0.65; // sem o reflexo das casas, as ondas fortes viravam faixas regulares de céu
       vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
       vec3 V = normalize(cameraPosition - vMundo);
@@ -499,7 +514,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     const lunar = e.altitude < 0;
     U.uSolDir.value.copy(lunar ? lua : e.dir);
     U.uSolCor.value.copy(lunar ? new THREE.Color(0x8fa6e6) : e.luz.cor);
-    U.uSolI.value = lunar ? 0.5 * smooth(-3, -12, e.altitudeGraus) : e.luz.intensidade * 0.45;
+    U.uSolI.value = (lunar ? 0.5 * smooth(-3, -12, e.altitudeGraus) : e.luz.intensidade * 0.45) * (1 - 0.85 * (window.chuva?.agora?.() ?? 0)); // na chuva, sem brilho de sol
     U.uLuz.value = clamp(e.dia * 0.9 + 0.1 * smooth(0, 30, e.altitudeGraus) + (lunar ? 0.03 : 0));
     U.uNoite.value = e.noite;
     const z = corDoCeu(vTopo, U.uSolDir.value, e.noite);
@@ -509,7 +524,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   function atualizar(agora) {
     if (!malha) return;
     const dt = tAnt ? Math.min(0.1, (agora - tAnt) / 1000) : 0; tAnt = agora;
-    U.uTempo.value = agora / 1000; U.uDeriva.value += dt * fatorCorrente;
+    U.uTempo.value = agora / 1000; U.uChuvaR.value = window.chuva?.agora?.() ?? 0; U.uDeriva.value += dt * fatorCorrente;
     U.uHoriz.value.copy(cena.fog.color);
     U.uFogCor.value.copy(cena.fog.color); U.uFogPerto.value = cena.fog.near; U.uFogLonge.value = cena.fog.far;
   }

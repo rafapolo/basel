@@ -8,6 +8,12 @@ import { TEMPO } from './nuvens.js';
 // uNeveAgua: cota do Reno (cidade.js); abaixo dela não neva: com pouca neve, as manchas de ruído no leito do rio
 // apareciam através da água como placas verde-claras (2026-12-04)
 export const NEVE = { uNeve: { value: 0 }, uNeveAgua: { value: -1e4 } };
+// chuva (2026-12-15): uMolhado 0..1 molha o que olha para cima (escurece, brilha, poças nas partes planas) e seca devagar
+// depois que para; uCeuRefl é a cor do céu/horizonte que o molhado reflete (fresnel). window.chuva expõe a intensidade de
+// agora (vida.js: guarda-chuvas, menos gente, nadadores; ambiente-som.js: o barulho; agua.js: os respingos no Reno)
+export const CHUVA = { uMolhado: { value: 0 }, uCeuRefl: { value: new THREE.Color(0.55, 0.6, 0.66) } };
+let chuvaAgora = 0;
+window.chuva = { agora: () => chuvaAgora, molhado: () => CHUVA.uMolhado.value };
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // cobertura pela data (0..1): dia do ano, com o fim de dezembro valendo como antes de janeiro; fevereiro inteiro nevado,
 // derretendo na primeira semana de março
@@ -19,14 +25,14 @@ export function neveClima(data) {
 }
 
 const GLSL = `
-uniform float uNeve, uNeveAgua;
+uniform float uNeve, uNeveAgua, uMolhado; uniform vec3 uCeuRefl;
 varying float vNeveY;
 float nvHs(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743); }
 float nvRu(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(nvHs(i), nvHs(i + vec2(1, 0)), f.x), mix(nvHs(i + vec2(0, 1)), nvHs(i + vec2(1, 1)), f.x), f.y); }`;
 // mancha: expressão GLSL (0..1) que tira neve (ex.: rua limpa); xz: posição no mundo para o ruído das bordas
 export function injetarNeve(s, { xz = 'vNeveXZ', tira = '0.0', forca = '1.0' } = {}) {
-  Object.assign(s.uniforms, NEVE);
+  Object.assign(s.uniforms, NEVE, CHUVA);
   s.vertexShader = s.vertexShader
     .replace('#include <common>', `#include <common>\nvarying float vNeveY;${xz === 'vNeveXZ' ? '\nvarying vec2 vNeveXZ;' : ''}`)
     .replace('#include <project_vertex>', `#include <project_vertex>
@@ -45,6 +51,20 @@ export function injetarNeve(s, { xz = 'vNeveXZ', tira = '0.0', forca = '1.0' } =
     float nv = smoothstep(0.35, 0.75, upN + (bord - 0.5) * 0.35) * smoothstep(0.0, 0.6, uNeve * 1.25 - bord * 0.45);
     nv *= (1.0 - clamp(${tira}, 0.0, 1.0)) * ${forca} * step(uNeveAgua, vNeveY);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.92, 0.96) * (0.94 + 0.08 * bord), clamp(nv, 0.0, 1.0));
+  }
+  if (uMolhado > 0.01 && vNeveY > uNeveAgua) {
+    float upM = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+    // molhado: o plano mais que a parede (a parede só escurece um pouco, a chuva bate de lado); poças no que é bem plano
+    float wet = uMolhado * (0.3 + 0.7 * smoothstep(0.3, 0.85, upM));
+    float poca = uMolhado * smoothstep(0.93, 0.99, upM) * smoothstep(0.56, 0.74, nvRu(${xz} * 0.21) * 0.7 + nvRu(${xz} * 1.3) * 0.3);
+    diffuseColor.rgb *= 1.0 - 0.38 * wet - 0.35 * poca;
+  #ifdef STANDARD
+    roughnessFactor = mix(roughnessFactor, 0.18, wet * 0.8);
+    roughnessFactor = mix(roughnessFactor, 0.04, poca);
+  #endif
+    // reflexo do céu em ângulo rasante (fresnel), forte nas poças: sem mapa de ambiente na cena, é a cor do horizonte
+    float frM = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0) * smoothstep(0.5, 0.95, upM);
+    totalEmissiveRadiance += uCeuRefl * frM * (0.1 * wet + 0.3 * poca); // fraco: forte, a poça cinza-clara lia como neve
   }
 #include <emissivemap_fragment>`);
 }
@@ -108,7 +128,7 @@ export function atualizarNeve(agora, ceu, cena, camera, leve) {
   const e = ceu.estado();
   let alvo, cai;
   let chove = 0;
-  if (ceu.aoVivo && TEMPO.ok) { alvo = THREE.MathUtils.clamp((TEMPO.neve || 0) / 0.04, 0, 1); cai = (TEMPO.nevando || 0) > 0 ? Math.min(1, 0.3 + TEMPO.nevando) : 0;
+  if ((ceu.aoVivo || TEMPO.forcado) && TEMPO.ok) { alvo = THREE.MathUtils.clamp((TEMPO.neve || 0) / 0.04, 0, 1); cai = (TEMPO.nevando || 0) > 0 ? Math.min(1, 0.3 + TEMPO.nevando) : 0;
     if (!cai && (TEMPO.chuva || 0) > 0) { chove = 1; cai = Math.min(1, 0.35 + TEMPO.chuva / 3); } } // chuva de agora: as mesmas partículas, como gotas
   else { alvo = neveClima(e.data); cai = alvo > 0.05 ? 0.25 + 0.75 * ss(0.3, 0.9, alvo) : 0; }
   NEVE.uNeve.value += (alvo - NEVE.uNeve.value) * Math.min(1, dt * 1.5);
@@ -118,5 +138,10 @@ export function atualizarNeve(agora, ceu, cena, camera, leve) {
   u.uT.value += dt;
   u.uCam.value.copy(camera.position);
   flocos.pts.visible = u.uDens.value > 0.01;
+  // intensidade (0..1) e chão molhado: molha em ~25 s de chuva, seca em ~8 min depois que ela para
+  const intens = chove ? Math.min(1, 0.3 + (TEMPO.chuva || 0) / 4) : 0;
+  chuvaAgora += (intens - chuvaAgora) * Math.min(1, dt * 0.5);
+  CHUVA.uMolhado.value += ((chove ? 1 : 0) - CHUVA.uMolhado.value) * Math.min(1, dt / (chove ? 25 : 480));
+  if (cena.fog) CHUVA.uCeuRefl.value.copy(cena.fog.color).multiplyScalar(0.6);
 }
 window.neve = NEVE;

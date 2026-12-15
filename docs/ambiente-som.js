@@ -71,6 +71,11 @@
     bus.vento = ganho(0);
     { const fv = filtro('bandpass', 420, 0.45), gv = ganho(0.7); fonte('rosa').connect(fv).connect(gv).connect(bus.vento); lfo(0.07, 0.35, gv.gain, 0.65); lfo(0.05, 160, fv.frequency, 420); }
     bus.vento.connect(mestre);
+    // chuva (window.chuva, neve.js): chiado agudo das gotas no chão e um tamborilar grave nos telhados e toldos
+    bus.chuva = ganho(0);
+    { const fa = filtro('highpass', 1400), ga = ganho(0.55), fg = filtro('bandpass', 260, 0.6), gg = ganho(0.6);
+      fonte('rosa').connect(fa).connect(ga).connect(bus.chuva); fonte('marrom').connect(fg).connect(gg).connect(bus.chuva); lfo(0.11, 0.12, ga.gain, 0.55); }
+    bus.chuva.connect(mestre);
   }
 
   function sinoNota(f, t, g, dur = 5, pan = 0) {
@@ -130,6 +135,7 @@
     const d = alvo.bonde, vel = lim(alvo.bondeVel / 8, 0, 1);
     suavizar(bus.bonde.gain, d < 1e8 ? 0.55 * Math.exp(-d / 70) * (0.3 + 0.7 * vel) * perto : 0, 0.4);
     suavizar(bus.chiado.gain, (0.04 + 0.1 * vel) * perto, 0.5);
+    suavizar(bus.chuva.gain, 0.45 * (window.chuva?.agora?.() ?? 0) * (0.45 + 0.55 * perto), 1.5);
   }
 
   function contexto(c) {
