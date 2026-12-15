@@ -5,3 +5,4 @@ node_modules/
 tasks/done/eta_*
 dist/
 tasks/22-sobras-otimizacao.md
+.cache/
