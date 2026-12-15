@@ -730,8 +730,12 @@ function proximoAlvo() {
   $('jogo-cont').textContent = `${S.alvo + 1}/${ALVOS.length}`;
 }
 
-function iniciar() {
-  if (ativo || window.tour?.ativo()) return;
+// demo (fim do tour, tour.js): a corrida começa da largada mesmo com o tour ativo; o tour pedala por um tempo (tecla) e
+// depois entrega o controle (suaVez)
+function iniciar(opcoes = {}) {
+  const demo = opcoes.demo === true;
+  if (ativo || (!demo && window.tour?.ativo())) return;
+  if (demo) pausa = null;
   if (!ocup) montarGrade();
   criarBiciSeFalta();
   bici.visible = farol.visible = true;
@@ -750,7 +754,8 @@ function iniciar() {
     'W/S or ↑/↓ pedal and brake · A/D or ←/→ steer · space jumps · drag to look around · B bell · V camera · Esc exits (the button resumes) · mind trams and cars',
     'W/S oder ↑/↓ treten und bremsen · A/D oder ←/→ lenken · Leertaste springt · ziehen zum Umschauen · B Klingel · V Kamera · Esc beendet (der Knopf macht weiter) · Achtung vor Trams und Autos') +
     (melhor ? `<br>${t('melhor tempo', 'best time', 'Bestzeit')}: ${mmss(melhor)}` : '');
-  if (retoma) mensagem(t('De volta à e-bike', 'Back on the e-bike', 'Zurück auf dem E-Bike'), `${S.alvo}/${ALVOS.length} · ${mmss(performance.now() - S.t0)}`, 1800);
+  if (demo) { /* as legendas do tour explicam */ }
+  else if (retoma) mensagem(t('De volta à e-bike', 'Back on the e-bike', 'Zurück auf dem E-Bike'), `${S.alvo}/${ALVOS.length} · ${mmss(performance.now() - S.t0)}`, 1800);
   else mensagem(t('E-bike vermelha na Mittlere Brücke', 'Red e-bike on the Mittlere Brücke', 'Rotes E-Bike auf der Mittleren Brücke'),
     t(`Passe pelos ${ALVOS.length} lugares; siga a seta e a luz dourada.`, `Ride through all ${ALVOS.length} places; follow the arrow and the golden light.`, `Fahren Sie alle ${ALVOS.length} Orte an; folgen Sie dem Pfeil und dem goldenen Licht.`), 3800);
   saltoCamera(S.x, S.y, S.z);
@@ -1024,13 +1029,24 @@ function passo(agora) {
   controls.target.set(S.x, yH + 1, S.z); // para a cidade (LOD, gente perto da câmera) saber onde se está
 }
 
+// pulo de 0,5 m (espaço), só no chão e andando de bici
+function pular() { if (ativo && !S.nado && !S.pergunta && !S.morto && S.h === 0) S.vh = Math.sqrt(2 * 9.81 * 0.5); }
+// fim da demo do tour: solta as teclas que o tour segurava e o relógio da corrida começa agora
+function suaVez() {
+  if (!ativo) return;
+  for (const k of Object.keys(tecla)) tecla[k] = false;
+  S.t0 = performance.now();
+  mensagem(t('Sua vez!', 'Your turn!', 'Du bist dran!'),
+    t(`Passe pelos ${ALVOS.length} lugares; siga a seta e a luz dourada.`, `Ride through all ${ALVOS.length} places; follow the arrow and the golden light.`, `Fahren Sie alle ${ALVOS.length} Orte an; folgen Sie dem Pfeil und dem goldenen Licht.`), 3800);
+}
+
 addEventListener('keydown', (e) => {
   if (!ativo) return;
   if (e.key === 'Escape') { parar(); return; }
   const k = MAPA[e.code];
   if (k) { tecla[k] = true; e.preventDefault(); }
   if (e.code === 'KeyB' && !e.repeat) campainha();
-  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat && !S.nado && !S.pergunta && !S.morto && S.h === 0) { S.vh = Math.sqrt(2 * 9.81 * 0.5); } }
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) pular(); }
   if (S.pergunta && (e.code === 'KeyF' || e.code === 'Enter')) { e.preventDefault(); pegarBoia(); }
   if (S.pergunta && e.code === 'KeyR') { e.preventDefault(); voltarDoRio(); }
   if (e.code === 'KeyV' && !e.repeat) { vista = 1 - vista; if (vista === 0) olharS.copy(olhar); }
@@ -1043,7 +1059,7 @@ for (const b of hud.querySelectorAll('.toque button')) {
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { tecla[k] = false; });
 }
 $('jogo-sair').addEventListener('click', parar);
-$('jogo-abrir').addEventListener('click', iniciar);
+$('jogo-abrir').addEventListener('click', () => iniciar());
 // para o clique duplo (cidade.js): o ponto está fora de qualquer prédio, com folga de f metros? (monta a grade se preciso)
 const livreRua = (x, z, f = 1.5) => { if (!ocup) montarGrade(); garantir(x, z); for (const [dx, dz] of [[0, 0], [f, 0], [-f, 0], [0, f], [0, -f]]) if (bloqueado(x + dx, z + dz)) return false; return true; };
 // farol e lanterna na intensidade n (0 a 1), no lugar das âncoras da bici
@@ -1083,7 +1099,7 @@ function levar(x, z, rumoPedido = null) {
   saltoCamera(x, S.y, z);
   return true;
 }
-window.jogo = { iniciar, parar, levar, gradeBloco, obstaculosCantao, medeLad, montando, montarLadrilho, naAgua, rioEm, correnteFora, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua, noCantao, ladrilhos, folgas: FOLGAS };
+window.jogo = { iniciar, demo: () => iniciar({ demo: true }), suaVez, pular, campainha, parar, levar, gradeBloco, obstaculosCantao, medeLad, montando, montarLadrilho, naAgua, rioEm, correnteFora, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua, noCantao, ladrilhos, folgas: FOLGAS };
 if (new URLSearchParams(location.search).get('jogo') === '1') iniciar();
 else gradeNasFolgas(); // o primeiro duplo clique já encontra a grade pronta
 setTimeout(ladrilhosNasFolgas, 1500);

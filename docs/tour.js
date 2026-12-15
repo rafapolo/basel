@@ -189,14 +189,14 @@ function cenas() {
       mover({ alvo: [80, 6, -250], dist: 120, polar: rad(74) }, 7500, { giro: 80 });
     } },
     // 4 · Kleinbasel: Rheinbord e Clarastrasse
-    { dur: 11000, run: async () => {
+    { dur: 9000, run: async () => {
       mover({ alvo: [192, 4, -172], dist: 160, polar: rad(70), az: rad(20) }, 4000);
       await legenda('Kleinbasel · Rheinbord', t(
         'Gente sentada nos degraus do Reno; a Clarastrasse sobe da margem até a Claraplatz.',
         'People sitting on the Rhine steps; the Clarastrasse runs up from the bank to the Claraplatz.',
         'Menschen auf den Rheinstufen; die Clarastrasse führt vom Ufer hinauf zum Claraplatz.'));
       await em(4000);
-      mover({ alvo: [355, 6, -367], dist: 170, polar: rad(66) }, 7000, { giro: 55 });
+      mover({ alvo: [355, 6, -367], dist: 170, polar: rad(66) }, 5000, { giro: 45 });
     } },
     // 5 · o Reno: voo baixo rio abaixo, da Wettsteinbrücke até depois da Mittlere
     { dur: 12000, run: async () => {
@@ -210,7 +210,7 @@ function cenas() {
       mover({ alvo: [-260, 0, -430], dist: 240, polar: rad(74), az: rad(140) }, 8000);
     } },
     // 6 · Marktplatz e Rathaus
-    { dur: 13000, run: async () => {
+    { dur: 11000, run: async () => {
       window.vida?.forcarNado?.(false);
       mover({ alvo: rathaus, dist: 200, polar: rad(62), az: rad(250) }, 4500, { arco: 0.25 });
       await legenda('Marktplatz · Rathaus', t(
@@ -218,28 +218,53 @@ function cenas() {
         'The red town hall and the market square, with people standing around.',
         'Das rote Rathaus und der Marktplatz, mit Leuten, die zusammenstehen.'));
       await em(4500);
-      mover({ dist: 160 }, 8500, { giro: 90 });
+      mover({ dist: 160 }, 6500, { giro: 70 });
     } },
     // 7 · Barfüsserplatz, St. Leonhard e, mais ao sul, a estação SBB (no recorte desde 2026-11-19)
-    { dur: 13000, run: async () => {
+    { dur: 11000, run: async () => {
       mover({ alvo: barfi, dist: 190, polar: rad(64), az: rad(200) }, 4000);
       await legenda('Barfüsserplatz · Bahnhof SBB', t(
         'No Barfi os bondes se cruzam; a Steinenvorstadt e a Elisabethenstrasse descem até a estação, sempre cheia.',
         'Trams cross at the Barfi; the Steinenvorstadt and Elisabethenstrasse lead down to the station, always busy.',
         'Am Barfi kreuzen sich die Trams; Steinenvorstadt und Elisabethenstrasse führen zum Bahnhof, wo immer viel los ist.'));
       await em(4000);
-      mover({ alvo: [64, 8, 1088], dist: 230, polar: rad(62), az: rad(160) }, 9000, { arco: 0.35 }); // Centralbahnplatz
+      mover({ alvo: [64, 8, 1088], dist: 230, polar: rad(62), az: rad(160) }, 7000, { arco: 0.35 }); // Centralbahnplatz
     } },
-    // 8 · final: sobe e dá a volta na cidade enquanto anoitece; termina na vista da Pfalz
-    { dur: 13000, run: async () => {
-      mover({ alvo: [-250, 0, 250], dist: 1500, polar: rad(55) }, 7000, { giro: 160 });
+    // 8 · dados abertos: sobe e volta para a Mittlere Brücke, onde a e-bike espera (2026-12-15: o tour acaba nela)
+    { dur: 7000, run: async () => {
+      mover({ alvo: [25, 10, -204], dist: 90, polar: rad(66), az: rad(150) }, 7000, { arco: 1.2 });
       await legenda(t('Basel · dados abertos', 'Basel · open data', 'Basel · offene Daten'), t(
         'swisstopo, o registro federal de prédios via data.bs.ch, o OpenStreetMap e o tempo de agora. Clique em qualquer prédio.',
         'swisstopo, the federal building register via data.bs.ch, OpenStreetMap and today’s weather. Click any building.',
         'swisstopo, das eidgenössische Gebäuderegister via data.bs.ch, OpenStreetMap und das Wetter von heute. Klicken Sie auf ein Haus.'));
-      await em(6000);
-      C.definirNoite(true);
-      mover(C.VISTA_PFALZ, 7000, { arco: 0.15 });
+    } },
+    // 9 · a e-bike: o tour pedala sozinho mostrando os comandos (as teclas, ou os botões na tela de toque) e, no fim,
+    // entrega a bici a quem assiste (jogo.suaVez): o tour fecha com a corrida já valendo
+    { dur: 12000, run: async () => {
+      const J = window.jogo;
+      if (!J) return;
+      const toque = matchMedia('(pointer: coarse)').matches, T = J.tecla;
+      const segura = async (k, de, ate) => { await em(de); T[k] = true; await em(ate); T[k] = false; };
+      J.demo();
+      await legenda(t('E-bike · 45 km/h', 'E-bike · 45 km/h', 'E-Bike · 45 km/h'), toque
+        ? t('Uma e-bike vermelha na Mittlere Brücke: ▲ pedala, ▼ freia.', 'A red e-bike on the Mittlere Brücke: ▲ pedals, ▼ brakes.', 'Ein rotes E-Bike auf der Mittleren Brücke: ▲ tritt, ▼ bremst.')
+        : t('Uma e-bike vermelha na Mittlere Brücke: ↑ ou W pedala, ↓ ou S freia.', 'A red e-bike on the Mittlere Brücke: ↑ or W pedals, ↓ or S brakes.', 'Ein rotes E-Bike auf der Mittleren Brücke: ↑ oder W tritt, ↓ oder S bremst.'));
+      await em(800); T.frente = true;
+      await em(3200);
+      legenda(t('E-bike · 45 km/h', 'E-bike · 45 km/h', 'E-Bike · 45 km/h'), toque
+        ? t('◀ ▶ viram; cuidado com os bondes e os carros.', '◀ ▶ steer; mind the trams and cars.', '◀ ▶ lenken; Achtung vor Trams und Autos.')
+        : t('← → ou A D viram; espaço pula. Cuidado com os bondes e os carros.', '← → or A D steer; space jumps. Mind the trams and cars.', '← → oder A D lenken; Leertaste springt. Achtung vor Trams und Autos.'));
+      await segura('dir', 3600, 4000); await segura('esq', 4200, 4700);
+      await em(5600); J.pular();
+      await em(7000);
+      if (!toque) legenda(t('E-bike · 45 km/h', 'E-bike · 45 km/h', 'E-Bike · 45 km/h'), t('B toca a campainha, V troca a câmera, Esc sai.', 'B rings the bell, V switches the camera, Esc exits.', 'B klingelt, V wechselt die Kamera, Esc beendet.'));
+      await em(7400); J.campainha(); await em(7750); J.campainha();
+      await em(8600); T.frente = false; await segura('tras', 8600, 9800);
+      await em(10000);
+      legenda(t('Sua vez', 'Your turn', 'Du bist dran'), t(
+        'Uma corrida por 7 lugares da cidade, até a estação: siga a seta e a luz dourada.',
+        'A race through 7 places in town, ending at the station: follow the arrow and the golden light.',
+        'Ein Rennen durch 7 Orte der Stadt bis zum Bahnhof: folgen Sie dem Pfeil und dem goldenen Licht.'));
     } },
   ];
 }
@@ -288,10 +313,13 @@ async function iniciar() {
 }
 
 // voltar = parado no meio (som some rápido, a cidade volta ao estado de antes);
-// fim natural = cadência e a cidade fica como o tour terminou (de noite, na vista da Pfalz)
+// fim natural = cadência, e a e-bike da cena 9 fica com quem assiste (a corrida começa ali)
 function parar(voltar = true) {
   if (!ativo) return;
   ativo = false;
+  // a demo da e-bike (cena 9): parado no meio, a bici sai junto; no fim natural, a corrida fica com quem assiste
+  const jogando = window.jogo?.ativo?.();
+  if (jogando && voltar) window.jogo.parar();
   somTour.parar(!voltar);
   cancelAnimationFrame(raf); cancelAnimationFrame(anim);
   for (const p of pendentes) { clearTimeout(p.id); p.falha(new Parado()); }
@@ -304,8 +332,8 @@ function parar(voltar = true) {
   C.ceu.aoVivo = salvo.vivo;
   C.fasnacht?.()?.forcarCortege?.(null);
   window.vida?.forcarNado?.(false);
-  C.controls.enabled = true;
-  C.controls.update();
+  if (jogando && !voltar) window.jogo.suaVez();
+  else { C.controls.enabled = true; C.controls.update(); }
   $('tour').classList.remove('on');
   $('tour-cap').classList.remove('on');
   document.body.classList.remove('touring');
