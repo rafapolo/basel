@@ -851,7 +851,7 @@ AGUA.iniciar({ leve }); // superfície do Reno, depois do céu (usa o sol e a n�
 // detalhes de rua (tarefa 17): fontes, postes, bancos, toldos, bandeiras, balsas e navios; antes do 1º render, para a sombra em cascata pegar
 carga?.etapa(0.92, t('fontes, postes e bancos…', 'fountains, lamps and benches…', 'Brunnen, Laternen und Bänke…'));
 const antesDetalhes = new Set(cena.children);
-if (q.get('detalhes') !== '0') await criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, leve, nivelAgua: () => AGUA.nivel, cotaPonte: MARC.cotaPonte });
+if (q.get('detalhes') !== '0') await criarDetalhes({ THREE, cena, renderer, camera, U, altura, ceu, P, leve, nivelAgua: () => AGUA.nivel, cotaPonte: MARC.cotaPonte });
 // Markthalle (letreiro) e as bicicletas estacionadas dela e da SBB (locais.js)
 const LOCAIS = q.get('detalhes') !== '0' ? criarLocais({ cena, altura, ceu, leve }) : null;
 // flores pela estação (flores.js): vasos nos fontanários, canteiros e gramados; ?flores=0 abre sem elas

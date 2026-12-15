@@ -17,6 +17,7 @@
 //   U.uFachada          1 = materiais da fachada (reboco/pedra/concreto), 0 = cor chapada do modo "época"
 //   U.uJanelas          0..1 liga e desliga a grade de janelas, portas e vitrines
 import * as THREE from 'three';
+import { injetarLuzPostes } from './luz-postes.js';
 
 export const ganchos = { telhadoCor: 'return base;' };
 // toldos retráteis sobre as vitrines (paredes de loja, passo 2): detalhes.js lê esta lista e desenha junto com os dos cafés
@@ -706,6 +707,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
     atributos, malhas, ganchos, stats: { paredes: grupos.length, lojas: grupos.filter((g) => g.loja).length, toldos: toldosLoja.length, telhados: gTelhado.length, chamines: chamines.length, trapeiras: trapeiras.length },
     // chamado de dentro do onBeforeCompile do material dos prédios (depois de injetar do cidade.js)
     injetar(shader) {
+      injetarLuzPostes(shader); // luz dos postes nas paredes (luz-postes.js)
       shader.uniforms.uFachada = U.uFachada; shader.uniforms.uJanelas = U.uJanelas;
       shader.uniforms.uTelhaDetalhe = U.uTelhaDetalhe; shader.uniforms.uFotoTelhado = U.uFotoTelhado;
       shader.vertexShader = shader.vertexShader

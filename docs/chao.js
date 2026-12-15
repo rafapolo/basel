@@ -5,6 +5,7 @@
 // Também: meio-fio em relevo, trilhos de bonde (bitola de 1 m), fio aéreo e postes.
 // criarChao(THREE, { meta, ruas, orto, nivelReno }) -> { malha, altura, grupo, ruas(on) }
 import { decodifica, baixaBin } from './compacta.js';
+import { injetarLuzPostes } from './luz-postes.js';
 import { ordenarPorBloco, permutar, malhasPorBloco, fatiarInstancias } from './blocos.js';
 import { rebaixarEscadas } from './escadarias.js';
 
@@ -187,6 +188,7 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
+    injetarLuzPostes(s); // luz dos postes com direção e reflexo no asfalto (luz-postes.js)
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vChaoP; varying float vChaoY;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChaoP = position.xz; vChaoY = position.y;');
@@ -282,7 +284,9 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
   if (uLuzNoite > 0.01) { // luz das ruas: sódio quente nas avenidas, LED mais frio e fraco nas de bairro
     vec2 uvL = (vChaoP - uRuasRet.xy) * uRuasRet.zw;
     float l = texture2D(uRuasB, uvL).a * step(0.0, uvL.x) * step(uvL.x, 1.0) * step(0.0, uvL.y) * step(uvL.y, 1.0);
-    totalEmissiveRadiance += mix(vec3(0.55, 0.5, 0.42), vec3(1.0, 0.66, 0.32), smoothstep(0.5, 0.9, l)) * l * l * 1.4 * uLuzNoite;
+    // de perto quem ilumina é cada poste (luz-postes.js): aqui fica só um fundo fraco, e a máscara volta inteira de longe
+    float longeL = mix(0.3, 1.0, smoothstep(59.0, 96.0, length(vViewPosition)));
+    totalEmissiveRadiance += mix(vec3(0.55, 0.5, 0.42), vec3(1.0, 0.66, 0.32), smoothstep(0.5, 0.9, l)) * l * l * 1.4 * uLuzNoite * longeL;
   }
   { vec3 nW = inverseTransformDirection(normal, viewMatrix);
     float ingreme = 1.0 - smoothstep(0.5, 0.78, nW.y);

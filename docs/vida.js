@@ -12,6 +12,7 @@
 import { cotaPonta } from './chao.js';
 import { fatiarInstancias } from './blocos.js';
 import { injetarNeve } from './neve.js';
+import { injetarLuzPostes } from './luz-postes.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TAU = Math.PI * 2;
@@ -44,6 +45,7 @@ export async function criarVida({ THREE, cena, ceu, altura, ruas, camera, contro
     S.mes = m - 1; S.diaAno = m * 31 + d;
     S.estacao = m >= 11 || m <= 2 ? 'inverno' : m >= 5 && m <= 9 ? 'verao' : 'meia';
     S.noite = e.noite; S.dia01 = e.dia; S.alt = e.altitudeGraus;
+    S.solX = e.dir.x; S.solY = e.dir.y; S.solZ = e.dir.z;
   }
   lerCeu();
   let estAnt = S.estacao;
@@ -74,6 +76,7 @@ export async function criarVida({ THREE, cena, ceu, altura, ruas, camera, contro
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rugo, metalness: 0.02 });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, UV);
+      injetarLuzPostes(s, { brilho: 1.3 }); // gente, bicicleta e carro sob o poste ficam claros de um lado (luz-postes.js)
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>
 attribute vec3 aPL; attribute vec3 aTorso; attribute vec3 aCalca; attribute vec3 aPele; attribute vec3 aCabelo; attribute vec3 aAnim;
@@ -534,7 +537,7 @@ uniform float uVidaT; uniform float uAnima;`)
       geoEstacionado = g;
       // neve nos meses de neve (neve.js): cidade.js veste os materiais da cena uma vez só, antes da vida existir; este se veste aqui
       const matE = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 });
-      matE.onBeforeCompile = (sh) => injetarNeve(sh); matE.customProgramCacheKey = () => 'vida-estacionado|neve';
+      matE.onBeforeCompile = (sh) => { injetarNeve(sh); injetarLuzPostes(sh); }; matE.customProgramCacheKey = () => 'vida-estacionado|neve';
       const im = new THREE.InstancedMesh(g, matE, estacionados.length);
       const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), um = new THREE.Vector3(1, 1, 1);
       estacionados.forEach(([x, z, ux, uz, h], i) => {
@@ -784,6 +787,94 @@ uniform float uVidaT; uniform float uAnima;`)
   const parSalvo = new Float32Array(nLug * 16); // as matrizes de verdade dos parados (separarPerto zera as de perto na malha de longe)
   const imParPerto = nLug ? malhaInst(geoGente(true), matG, leve ? 80 : 250, false) : null, donoPar = new Int32Array(imParPerto?.count ?? 0).fill(-1);
   const imSent = SENT.length ? malhaInst(geoSentado(), matG, SENT.length, false) : null;
+  // ---------- sombra de contato e sombra do sol, sem shadow map (2026-12-15, aprendido do hsl-3d) ----------
+  // gente e bicicleta não entram no shadow map (1500 figuras custavam caro) e pareciam flutuar sobre a calçada. Cada uma
+  // ganha um quadrado no chão que usa a própria matriz da figura (o mesmo truque dos guarda-chuvas): uma mancha escura
+  // sob os pés (oclusão, de dia e de noite) e, de dia, a sombra do corpo esticada para o lado oposto ao sol — uma cápsula
+  // do pé até a projeção da cabeça, mais estreita em cima. Carros já fazem sombra no shadow map: ganham só a mancha.
+  const uSombra = { uSolXZ: { value: new THREE.Vector3(0, 0, 0) }, uSombraF: { value: 0.4 }, uContatoF: { value: 0.5 } };
+  function malhaSombra(dono, { alto = 1.7, raio = 0.2, compr = 0, larg = 0 }) {
+    // quadrado unitário; o vertex shader estica sobre o pé e a sombra (u ao longo do sol, v de lado)
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1], 3));
+    g.setIndex([0, 2, 1, 0, 3, 2]);
+    g.setAttribute('instanceMatrix', dono.instanceMatrix);
+    const m = new THREE.ShaderMaterial({
+      uniforms: { ...uSombra, ...UV },
+      transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      vertexShader: `
+attribute mat4 instanceMatrix;
+uniform vec3 uSolXZ; // x, z: deslocamento da sombra por metro de altura; y: 1 de dia
+varying vec2 vQ; varying float vEsc; varying vec2 vSol; varying float vDist;
+const float ALTO = ${alto.toFixed(2)}, RAIO = ${raio.toFixed(2)}, COMPR = ${compr.toFixed(2)}, LARG = ${larg.toFixed(2)};
+void main() {
+  vec3 c = instanceMatrix[3].xyz;
+  vec3 ex = instanceMatrix[0].xyz, ez = instanceMatrix[2].xyz;
+  float esc = length(instanceMatrix[1].xyz);
+  vEsc = esc;
+  if (esc < 0.01) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
+  // eixo do corpo no chão (frente da figura) e a sombra (do pé para longe do sol), em metros
+  vec2 fz = normalize(ez.xz), fx = vec2(fz.y, -fz.x);
+  vec2 sol = uSolXZ.xz * ALTO * esc * uSolXZ.y;
+  float r = max(RAIO, max(COMPR, LARG)) * esc + 0.35;
+  vec2 lo = min(vec2(0.0), sol) - r, hi = max(vec2(0.0), sol) + r;
+  vec2 w = c.xz + mix(lo, hi, position.xz);
+  vec2 d = w - c.xz;
+  vQ = vec2(dot(d, fx), dot(d, fz)) / esc; // no referencial da figura (para a mancha de contato)
+  vSol = vec2(dot(sol, fx), dot(sol, fz)) / esc;
+  vec4 mv = viewMatrix * vec4(w.x, c.y + 0.04, w.y, 1.0);
+  vDist = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}`,
+      fragmentShader: `
+uniform float uSombraF, uContatoF;
+varying vec2 vQ; varying float vEsc; varying vec2 vSol; varying float vDist;
+const float RAIO = ${raio.toFixed(2)}, COMPR = ${compr.toFixed(2)}, LARG = ${larg.toFixed(2)};
+float segDist(vec2 p, vec2 a, vec2 b, out float t) { vec2 ab = b - a; t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-5), 0.0, 1.0); return length(p - a - ab * t); }
+void main() {
+  float fade = 1.0 - smoothstep(90.0, 160.0, vDist);
+  if (fade <= 0.0) discard;
+  float a = 0.0;
+  if (COMPR > 0.0) { // veículo: retângulo arredondado sob a carroceria, mais escuro no meio
+    vec2 q = abs(vQ) - vec2(LARG, COMPR);
+    float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+    a = uContatoF * (1.0 - smoothstep(-0.35, 0.25, sd));
+  } else {
+    // contato: elipse escura sob os pés
+    a = uContatoF * (1.0 - smoothstep(0.0, 1.0, length(vQ / vec2(RAIO * 1.3, RAIO * 1.6))));
+    // sol: cápsula do pé até a cabeça projetada, afinando em cima (ombros mais largos que a cabeça)
+    if (uSombraF > 0.0) {
+      float t; float d = segDist(vQ, vec2(0.0), vSol, t);
+      float rr = RAIO * mix(1.0, 0.55, t * t);
+      a = max(a, uSombraF * (1.0 - smoothstep(rr * 0.55, rr * 1.15, d)));
+    }
+  }
+  a *= fade;
+  if (a < 0.004) discard;
+  gl_FragColor = vec4(0.02, 0.025, 0.04, a);
+}`,
+    });
+    m.name = 'sombra-vida';
+    const im = new THREE.Mesh(g, m);
+    im.frustumCulled = false; im.renderOrder = 1; im.name = 'sombras-vida';
+    im.onBeforeRender = () => { g.instanceCount = dono.count; };
+    grupo.add(im);
+    return im;
+  }
+  if (!leve) {
+    for (const d of [ped.im, pedPerto, imPar, imParPerto]) if (d) malhaSombra(d, { alto: 1.7, raio: 0.2 });
+    malhaSombra(bici.im, { alto: 1.55, raio: 0.16 });
+    malhaSombra(carro.im, { compr: 2.05, larg: 0.85 });
+  }
+  function sombras() {
+    // a sombra do sol: comprimento 1/tan(altitude), até 4 vezes a altura; some no crepúsculo e com o céu fechado
+    const y = Math.max(0.05, S.solY ?? 1), k = Math.min(4, Math.sqrt(1 - y * y) / y), h = Math.hypot(S.solX ?? 0, S.solZ ?? 0) || 1;
+    const chv = window.chuva?.agora?.() ?? 0;
+    uSombra.uSolXZ.value.set(-(S.solX ?? 0) / h * k, 1, -(S.solZ ?? 0) / h * k);
+    uSombra.uSombraF.value = 0.55 * suave(1, 8, S.alt ?? 40) * (1 - S.noite) * (1 - 0.85 * chv);
+    uSombra.uContatoF.value = 0.5 - 0.15 * S.noite;
+  }
   const limSent = SENT.map((e) => e[5] ?? rnd()), altSent = SENT.map(() => 0.94 + rnd() * 0.14);
   // toalhas dos piqueniques: xadrez em cores de toalha (vermelho, azul, verde, amarelo), uma por família sentada
   const imToalha = PIQ.length ? (() => {
@@ -1027,6 +1118,7 @@ uniform float uVidaT; uniform float uAnima;`)
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, UV);
+      injetarLuzPostes(s);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aJan; varying float vJan;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vJan = aJan;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vJan; uniform float uVidaNoite;')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vec3(1.0, 0.82, 0.5) * vJan * uVidaNoite * 1.5;');
@@ -1291,6 +1383,7 @@ uniform float uVidaT; uniform float uAnima;`)
     caes?.(S.relogio);
     separarPerto(ped.im, pedPerto, donoPed, R_PERTO); guardaChuvas(sd);
     parados(agora, fp, h);
+    sombras();
     caidosParados(sd);
     if (imPar) { imPar.instanceMatrix.array.set(parSalvo); separarPerto(imPar, imParPerto, donoPar, R_PERTO); }
     bondes(sd);

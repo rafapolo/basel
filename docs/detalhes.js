@@ -9,8 +9,9 @@ import { desenharStab } from './baselstab.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fatiarInstancias } from './blocos.js';
 import { CENTRO_BRUNNEN } from './theaterbrunnen.js';
+import { iniciarLuzPostes, atualizarLuzPostes } from './luz-postes.js';
 
-export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, nivelAgua, cotaPonte = () => null, leve = false, base = 'data/' }) {
+export async function criarDetalhes({ THREE, cena, renderer, camera, U, altura, ceu, P, nivelAgua, cotaPonte = () => null, leve = false, base = 'data/' }) {
   const D = await fetch(base + 'detalhes.json').then((r) => r.json());
   const grupo = new THREE.Group(); grupo.name = 'detalhes';
   cena.add(grupo);
@@ -110,6 +111,12 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
   const item = (l) => ({ x: l[0], z: l[1], y: noChao(l[0], l[1], l[4]), r: l[2] });
   instanciar('postes', geoPoste, matLamp, poste.map((l) => item(l)), { sombra: true });
   instanciar('lampadas-parede', geoParede, matLamp, parede.map((l) => item(l)), { sombra: false });
+  // a cabeça de cada lâmpada (vidro aceso: 4,3 m no poste; na de parede, 0,95 m à frente do braço, a 3,3 m) vira luz com
+  // direção no chão, nas paredes, na gente e nos carros (luz-postes.js)
+  if (camera) iniciarLuzPostes({ camera, leve, lampadas: lamp.map((l) => {
+    const off = l[3] === 1 ? 0.95 : 0, x = l[0] + Math.sin(l[2]) * off, z = l[1] + Math.cos(l[2]) * off;
+    return [x, noChao(l[0], l[1], l[4]) + (l[3] === 1 ? 3.3 : 4.3), z];
+  }) });
   // poça de luz no chão: disco aditivo com gradiente radial (só de noite; no modo leve fica de fora)
   let pocas = null;
   if (!leve) {
@@ -125,6 +132,7 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
     // branco de 11 m em cada poste visto de longe, 2026-12-09)
     matDisco.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
   gl_FragColor.rgb *= 1.0 - brumaF(length(vFogPos), cameraPosition.y, vFogY, fogNear, fogFar);
+  gl_FragColor.rgb *= smoothstep(59.0, 96.0, length(vFogPos)); // de perto, a luz com direção (luz-postes.js) faz a poça
 #endif`); };
     const discos = lamp.map((l) => {
       const off = l[3] === 1 ? 1.7 : 0, x = l[0] + Math.sin(l[2]) * off, z = l[1] + Math.cos(l[2]) * off;
@@ -424,6 +432,7 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
       if (c < ESPERA) { u = 0; ida = true; } else if (c < ESPERA + TRAVESSIA) { u = ease((c - ESPERA) / TRAVESSIA); ida = true; }
       else if (c < 2 * ESPERA + TRAVESSIA) { u = 1; ida = false; } else { u = 1 - ease((c - 2 * ESPERA - TRAVESSIA) / TRAVESSIA); ida = false; }
       if (noite > 0.8) { u = 0; ida = true; } // de noite fica atracada
+      if (window.rio?.cheia) { u = 0; ida = true; } // cheia: balsa atracada
       const x = ax + (bx - ax) * u, z = az + (bz - az) * u;
       const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, [fx, fz] = rumoRio(x, z);
       // a proa aponta contra a corrente, inclinada para o lado da travessia (como as balsas reais)
@@ -501,6 +510,7 @@ export async function criarDetalhes({ THREE, cena, renderer, U, altura, ceu, P, 
     const ligada = (noite < 0.15 ? 0 : Math.min(1, (noite - 0.15) / 0.45)) * (1 - UL.uApagao.value); // Morgestraich: postes apagados
     UL.uLuz.value = ligada * 4.5; // acima de 1: entra no bloom noturno (limiar 0,9)
     if (pocas) { pocas.visible = ligada > 0.02; matPocas(ligada); }
+    atualizarLuzPostes(ligada, agora);
     UL.uPx.value = renderer.domElement.height * 0.5;
     if (guardaSois) { const md = mesAno(est.data); guardaSois.visible = md >= 420 && md <= 1010; }
     moverBalsas(t, noite);
