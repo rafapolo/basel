@@ -7,12 +7,15 @@ export function criarPublico(THREE, vida, n) {
   if (!vida?.modelos?.novaGente || n <= 0) return null;
   const im = vida.modelos.novaGente(n); im.count = n; im.castShadow = false; im.frustumCulled = false;
   const A = im.geometry.attributes.aAnim, m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s = new THREE.Vector3(), eY = new THREE.Vector3(0, 1, 0);
-  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0), T = im.geometry.attributes.aTorso, K = im.geometry.attributes.aCalca, cc = new THREE.Color();
+  let suja = false;
   return {
     im, n,
     poe(i, x, y, z, yaw, esc = 1, vel = 0) { im.setMatrixAt(i, m.compose(v.set(x, y, z), q.setFromAxisAngle(eY, yaw), s.set(esc, esc, esc))); A.setY(i, vel); },
+    // uniforme: cor do casaco e da calça (hex) e sem chapéu/cachecol/mochila sorteados
+    veste(i, torso, calca) { cc.set(torso); T.setXYZ(i, cc.r, cc.g, cc.b); cc.set(calca); K.setXYZ(i, cc.r, cc.g, cc.b); A.setZ(i, 0); suja = true; },
     some(i) { im.setMatrixAt(i, zero); },
-    rolar() { im.instanceMatrix.needsUpdate = true; A.needsUpdate = true; },
+    rolar() { im.instanceMatrix.needsUpdate = true; A.needsUpdate = true; if (suja) { T.needsUpdate = K.needsUpdate = true; suja = false; } },
   };
 }
 
