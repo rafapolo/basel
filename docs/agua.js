@@ -96,6 +96,15 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   const texDist = new THREE.DataTexture(dados, JW, JH, THREE.RGFormat, THREE.UnsignedByteType);
   texDist.minFilter = texDist.magFilter = THREE.LinearFilter; texDist.needsUpdate = true;
 
+  // alcance da cheia: até onde a água pode transbordar da margem (35 m do contorno, esmaecendo nos últimos 8). O resto é a
+  // profundidade do próprio desenho: a água sobe sobre o terreno e o que está mais alto a tapa, então os degraus do
+  // Rheinbord, mais baixos que a cota, ficam sob a superfície sem tocar nos prédios
+  const ALCANCE = 35;
+  const alc = new Uint8Array(JW * JH);
+  for (let i = 0; i < JW * JH; i++) alc[i] = dentro[i] ? 0 : Math.round(255 * clamp((ALCANCE - dExt[i]) / 8));
+  const texAlc = new THREE.DataTexture(alc, JW, JH, THREE.RedFormat, THREE.UnsignedByteType);
+  texAlc.minFilter = texAlc.magFilter = THREE.LinearFilter; texAlc.needsUpdate = true;
+
   // ---- cor pela temperatura e turbidez ----
   const clima = { ...reno.clima };
   // o Reno ao longo do ano, para quando a data não é a de agora. Vazão: médias mensais de Basel-Rheinhalle, 1891–2020
@@ -111,20 +120,40 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     return serie[(i + 12) % 12] * (1 - k) + serie[(i + 13) % 12] * k;
   };
   const vivo = { ...clima }; // o que data.bs.ch disse (ou o instantâneo de reno.json)
-  let fatorCorrente = 1; // velocidade da correnteza em relação à média: ~ (Q / Qmédio)^0,4 (fórmula de regime, v ∝ Q^0,4)
+  // ---- nível do Reno (data.bs.ch 100089, estação 2289 Basel-Rheinhalle): a superfície sobe e desce em torno de NIVEL ----
+  // REF_RENO: nível médio do Reno em Basel (m ü. M.; a média da série de 100089 é 245,2–245,5). A cena não guarda a cota
+  // absoluta: NIVEL é só a água do levantamento, então só a diferença para a média mexe na superfície
+  const REF_RENO = 245.5, DELTA_MIN = -1.5, DELTA_MAX = 4, CHEIA_A_PARTIR_DE = 2;
+  const forcaCheia = q.get('rio') === 'cheia'; // ?rio=cheia: cheia de +3,5 m para testar
+  // window.rio: o que os outros módulos leem (nivel em m ü. M., delta em m sobre a média, cheia se delta > 2 m);
+  // AGUA.nivel continua a cota-base da cena, que vida.js, neve.js e cidade.js capturam na abertura
+  const rio = window.rio = { nivel: REF_RENO, delta: 0, cheia: false };
+  let deltaAlvo = 0, deltaVis = 0, pegelVivo = null, abflussVivo = null; // vis: o que se vê (suaviza as mudanças)
+  const uCais = { value: NIVEL }; // uniforme da linha d'água do cais (estruturas)
+  let fatorBase = 1, fatorCorrente = 1; // velocidade da correnteza em relação à média: ~ (Q / Qmédio)^0,4 (fórmula de regime, v ∝ Q^0,4)
   function climaDoDia(e) {
-    const q = doMes(ANO.vazao, e.data);
-    fatorCorrente = (q / 1048) ** 0.4;
-    if (ceu.aoVivo) Object.assign(clima, vivo);
-    else Object.assign(clima, { temp: doMes(ANO.temp, e.data), turb: 2.5 + 14 * smooth(800, 1550, q) });
+    const aoVivo = ceu.aoVivo, qm = doMes(ANO.vazao, e.data), q = aoVivo && abflussVivo != null ? abflussVivo : qm;
+    fatorBase = (q / 1048) ** 0.4;
+    if (aoVivo) Object.assign(clima, vivo);
+    else Object.assign(clima, { temp: doMes(ANO.temp, e.data), turb: 2.5 + 14 * smooth(800, 1550, qm) });
     clima.vazao = q;
+    defineNivel();
     corDaAgua(); pintaRotulo(); if (mat) aplicaCores();
   }
+  // só ao vivo vale o nível medido; com data escolhida, o nível médio (a menos de ?rio=cheia)
+  function defineNivel() {
+    deltaAlvo = forcaCheia ? 3.5 : ceu.aoVivo && pegelVivo != null ? clamp(pegelVivo - REF_RENO, DELTA_MIN, DELTA_MAX) : 0;
+    rio.delta = deltaAlvo; rio.nivel = REF_RENO + deltaAlvo; rio.cheia = deltaAlvo > CHEIA_A_PARTIR_DE;
+  }
   const cRasa = new THREE.Color(), cFunda = new THREE.Color();
+  const cBarroR = new THREE.Color('#8f6b3f'), cBarroF = new THREE.Color('#5c4126');
   function corDaAgua() {
     const k = smooth(2, 45, clima.turb ?? 6), f = smooth(4, 24, clima.temp ?? 11); // turvo → marrom-verde; quente → mais verde (algas)
     cRasa.set('#5f9f92').lerp(new THREE.Color('#9a9660'), k).lerp(new THREE.Color('#5f9a6a'), f * 0.25);
     cFunda.set('#1d5a60').lerp(new THREE.Color('#55512c'), k).lerp(new THREE.Color('#1c5a3c'), f * 0.25);
+    // cheia: água de barro, marrom-café (atualizada a cada quadro enquanto o nível sobe)
+    const m = smooth(0.8, 2.8, deltaVis);
+    if (m > 0) { cRasa.lerp(cBarroR, m * 0.9); cFunda.lerp(cBarroF, m * 0.9); }
   }
   corDaAgua();
   const rotulo = document.createElement('div');
@@ -132,7 +161,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   function pintaRotulo() {
     if (clima.temp == null && clima.turb == null) return;
     const f = (n, d = 1) => n.toFixed(d).replace('.', LANG === 'en' ? '.' : ',');
-    rotulo.textContent = `${t('Reno', 'Rhine', 'Rhein')}: ${clima.temp != null ? f(clima.temp) + ' °C' : ''}${clima.turb != null ? ` · ${f(clima.turb)} FNU` : ''}${clima.vazao ? ` · ~${Math.round(clima.vazao / 10) * 10} m³/s` : ''} (${ceu.aoVivo ? 'data.bs.ch' : t('média do mês', 'monthly mean', 'Monatsmittel')})`;
+    rotulo.textContent = `${t('Reno', 'Rhine', 'Rhein')}: ${clima.temp != null ? f(clima.temp) + ' °C' : ''}${clima.turb != null ? ` · ${f(clima.turb)} FNU` : ''}${clima.vazao ? ` · ~${Math.round(clima.vazao / 10) * 10} m³/s` : ''} · ${t('nível', 'level', 'Pegel')} ${f(rio.nivel)} m${rio.cheia ? ` ${t('(cheia)', '(flood)', '(Hochwasser)')}` : ''} (${forcaCheia ? '?rio=cheia' : ceu.aoVivo ? 'data.bs.ch' : t('média do mês', 'monthly mean', 'Monatsmittel')})`;
   }
   pintaRotulo(); document.body.appendChild(rotulo); addEventListener('lingua', pintaRotulo);
   // dados ao vivo; se falhar (offline), fica o instantâneo de reno.json
@@ -140,7 +169,13 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   Promise.all([
     fetch(`${base}/100046/records?limit=8&order_by=startzeitpunkt%20desc&select=startzeitpunkt,rus_w_o_s3_te`).then((r) => r.json()),
     fetch(`${base}/100323/records?limit=4&order_by=startzeitpunkt%20desc&select=startzeitpunkt,rus_w_o_ms_tr`).then((r) => r.json()),
-  ]).then(([a, b]) => {
+    // 100089: nível (pegel, m ü. M.) e vazão (abfluss, m³/s) de Basel-Rheinhalle, de 5 em 5 min
+    fetch(`${base}/100089/records?limit=6&order_by=timestamp%20desc&select=timestamp,pegel,abfluss`).then((r) => r.json()).catch(() => null),
+  ]).then(([a, b, c]) => {
+    const pg = c?.results?.find((r) => r.pegel > 200)?.pegel, ab = c?.results?.find((r) => r.abfluss > 0)?.abfluss; // 0 = sensor sem leitura
+    if (pg != null) pegelVivo = pg; if (ab != null) abflussVivo = vivo.vazao = ab;
+    if (ceu.aoVivo) { clima.vazao = abflussVivo ?? clima.vazao; if (abflussVivo != null) fatorBase = (abflussVivo / 1048) ** 0.4; }
+    defineNivel();
     const te = a.results.find((r) => r.rus_w_o_s3_te != null)?.rus_w_o_s3_te, tr = b.results.find((r) => r.rus_w_o_ms_tr != null)?.rus_w_o_ms_tr;
     if (te != null) vivo.temp = te; if (tr != null) vivo.turb = tr;
     if (ceu.aoVivo) { if (te != null) clima.temp = te; if (tr != null) clima.turb = tr; }
@@ -185,7 +220,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   const pedra = new THREE.MeshLambertMaterial({ map: texPedra, color: 0xffffff, side: THREE.DoubleSide });
   // faixa molhada e lodo junto à linha d'água (pela altura no mundo), mais escura e esverdeada
   pedra.onBeforeCompile = (sh) => {
-    sh.uniforms.uNivelCais = { value: NIVEL };
+    sh.uniforms.uNivelCais = uCais; // a linha d'água do cais sobe junto com o Reno
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vCaisY;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n  { vec4 wp = vec4(transformed, 1.0);\n  #ifdef USE_INSTANCING\n  wp = instanceMatrix * wp;\n  #endif\n  vCaisY = (modelMatrix * wp).y; }');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCaisY; uniform float uNivelCais;')
@@ -305,7 +340,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   // ---- superfície ----
   let mat = null, malha = null, reflexo = false, aoMudarOff = null;
   const U = {
-    uTempo: { value: 0 }, uChuvaR: { value: 0 }, uDeriva: { value: 0 }, uDist: { value: texDist }, uDim: { value: new THREE.Vector4(JX0, JZ0, JW, JH) },
+    uCheia: { value: 0 }, uBarro: { value: new THREE.Color('#7d5a33') }, uAlc: { value: texAlc }, uTempo: { value: 0 }, uChuvaR: { value: 0 }, uDeriva: { value: 0 }, uDist: { value: texDist }, uDim: { value: new THREE.Vector4(JX0, JZ0, JW, JH) },
     uRasa: { value: cRasa }, uFunda: { value: cFunda }, uFluxo: { value: new THREE.Vector2(...FLUXO) },
     uSolDir: { value: new THREE.Vector3(0, 1, 0) }, uSolCor: { value: new THREE.Color(1, 1, 1) }, uSolI: { value: 1 },
     uZenite: { value: new THREE.Color(0.1, 0.2, 0.5) }, uHoriz: { value: new THREE.Color(0.5, 0.6, 0.7) },
@@ -318,7 +353,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     uniform float uTempo, uChuvaR, uDeriva, uLuz, uNoite, uRefl, uSolI, uFogPerto, uFogLonge;
     uniform vec4 uDim; uniform vec2 uFluxo; uniform sampler2D uDist;
     uniform vec3 uRasa, uFunda, uSolDir, uSolCor, uZenite, uHoriz, uFogCor;
-    uniform vec4 uRec; uniform sampler2D uPais; uniform float uPaisJ;`;
+    uniform vec4 uRec; uniform sampler2D uPais; uniform float uPaisJ; uniform float uCheia; uniform sampler2D uAlc; uniform vec3 uBarro;`;
   const VERT = `
     uniform mat4 textureMatrix; varying vec4 vUvR; varying vec3 vMundo;
     attribute float aFora; varying float vFora;
@@ -377,6 +412,12 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       // esticaria a última coluna da janela em listras pelo cantão
       bool foraJ = vFora > 0.5 || uvd.x < 0.0 || uvd.y < 0.0 || uvd.x > 1.0 || uvd.y > 1.0;
       if (foraJ) dd = vec2(30.0);
+      float alcance = 1.0;
+      if (vFora > 1.5) { // transbordo: só onde a cheia alcança e fora do contorno (dentro, a malha do rio já desenha)
+        alcance = uCheia > 0.0 && uvd.x > 0.0 && uvd.y > 0.0 && uvd.x < 1.0 && uvd.y < 1.0 ? texture2D(uAlc, uvd).r : 0.0;
+        if (alcance < 0.02) discard;
+        dd = vec2(30.0, 0.6);
+      }
       float dPil = dd.x, dMargem = dd.y;
       // tamanho do pixel no chão: o maior entre a distância e a derivada de tela (rasante, o pixel se estica ao longo
       // da vista e as ondas curtas viravam anéis e moiré regulares); onda menor que ~3 px some
@@ -428,6 +469,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       vec3 corpo = mix(uRasa, uFunda, smoothstep(1.0, 22.0, dMargem)) * (0.04 + 0.96 * uLuz) * (uRefl > 0.5 ? 0.72 : 1.0);
       corpo += uHoriz * 0.025;
       vec3 cor = mix(corpo, refl, fres) + brilho * fres * 1.2;
+      cor = mix(cor, uBarro * (0.06 + 0.94 * uLuz), uCheia * 0.55 * (1.0 - fres * 0.5)); // cheia: o barro tinge até o reflexo
       // espuma: manchas que descem a corrente, coladas nas margens e nos pilares
       vec2 pf = p * 0.8 - uFluxo * uDeriva * 1.3; // uDeriva: o tempo vezes a força da correnteza do mês
       float ru = vn(pf) * 0.6 + vn(pf * 2.3 + 7.0) * 0.4;
@@ -441,7 +483,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       espuma = max(espuma, linha * 0.9);
       cor = mix(cor, vec3(0.86, 0.88, 0.86) * (0.05 + 0.95 * uLuz) + uHoriz * 0.05, espuma * 0.85);
       float alfa = mix(0.62, 0.97, smoothstep(0.0, 5.0, dMargem));
-      alfa = max(alfa, max(espuma, fres));
+      alfa = max(alfa, max(espuma, fres)) * alcance;
       float dist = length(vMundo - cameraPosition);
       cor = mix(cor, uFogCor, brumaF(dist, cameraPosition.y, vMundo.y, uFogPerto, uFogLonge)); // a mesma bruma em camada (bruma.js)
       if (vFora > 0.5) {
@@ -458,8 +500,16 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   // forma: o polígono do rio, triangulado (shape y = −z, depois a malha gira −90° em X)
   function geometria() {
     const pts = []; for (let i = 0; i < anel.length - 2; i += 2) pts.push(new THREE.Vector2(anel[i], -anel[i + 1]));
-    const g = new THREE.ShapeGeometry(new THREE.Shape(pts));
-    g.setAttribute('aFora', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1));
+    const s = new THREE.ShapeGeometry(new THREE.Shape(pts)).toNonIndexed(), n0 = s.attributes.position.count;
+    // mais um retângulo (aFora = 2) sobre a janela do campo de distância: é o transbordo da cheia, recortado no shader
+    const x0 = JX0, x1 = JX0 + JW, y0 = -JZ0, y1 = -(JZ0 + JH);
+    const quad = [x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y0, 0, x1, y1, 0, x0, y1, 0];
+    const pos = new Float32Array(n0 * 3 + 18), fora = new Float32Array(n0 + 6);
+    pos.set(s.attributes.position.array); pos.set(quad, n0 * 3); fora.fill(2, n0);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aFora', new THREE.BufferAttribute(fora, 1));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n0 * 3 + 18).map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
+    s.dispose();
     return g;
   }
   // a água de fora do recorte (entorno.js, triângulos com x, y = nível, z do mundo) entra nesta mesma malha: o mesmo
@@ -470,7 +520,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
     if (!malha || !geoFora) return false;
     const a = malha.geometry.toNonIndexed(), pa = a.attributes.position.array, fa = geoFora.attributes.position.array;
     const n0 = pa.length / 3, n1 = fa.length / 3, pos = new Float32Array((n0 + n1) * 3), fora = new Float32Array(n0 + n1);
-    pos.set(pa);
+    pos.set(pa); fora.set(a.attributes.aFora.array);
     for (let i = 0; i < n1; i++) { pos[(n0 + i) * 3] = fa[i * 3]; pos[(n0 + i) * 3 + 1] = -fa[i * 3 + 2]; fora[n0 + i] = 1; } // forma: (x, −z, 0)
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aFora', new THREE.BufferAttribute(fora, 1));
@@ -503,8 +553,9 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       malha = new THREE.Mesh(geometria(), mat);
     }
     mat.transparent = true; mat.depthWrite = false; mat.side = THREE.DoubleSide;
-    malha.rotation.x = -Math.PI / 2; malha.position.y = NIVEL; malha.name = 'rio'; malha.renderOrder = 2;
+    malha.rotation.x = -Math.PI / 2; malha.position.y = NIVEL + deltaVis; malha.name = 'rio'; malha.renderOrder = 2;
     cena.add(malha);
+    if (forcaCheia) { defineNivel(); deltaVis = deltaAlvo; } // a cheia de teste já começa cheia
     aoMudarOff = ceu.aoMudar((e) => { sol(e); climaDoDia(e); });
     sol(ceu.estado()); climaDoDia(ceu.estado());
   }
@@ -524,9 +575,16 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
   function atualizar(agora) {
     if (!malha) return;
     const dt = tAnt ? Math.min(0.1, (agora - tAnt) / 1000) : 0; tAnt = agora;
+    // nível: a superfície vai até o alvo aos poucos (a cheia sobe, não pula); a correnteza e a cor acompanham
+    if (Math.abs(deltaAlvo - deltaVis) > 0.002) {
+      deltaVis += (deltaAlvo - deltaVis) * Math.min(1, dt * 1.2);
+      malha.position.y = NIVEL + deltaVis; uCais.value = NIVEL + deltaVis; corDaAgua(); aplicaCores();
+    }
+    U.uCheia.value = deltaVis > 0.1 ? smooth(0.8, 2.8, deltaVis) * 0.999 + 0.001 : 0; // > 0 liga o transbordo; o resto é a cor
+    fatorCorrente = fatorBase * (1 + 0.7 * smooth(0.3, 3.5, deltaVis)); // cheia: mais rápida
     U.uTempo.value = agora / 1000; U.uChuvaR.value = window.chuva?.agora?.() ?? 0; U.uDeriva.value += dt * fatorCorrente;
     U.uHoriz.value.copy(cena.fog.color);
     U.uFogCor.value.copy(cena.fog.color); U.uFogPerto.value = cena.fog.near; U.uFogLonge.value = cena.fog.far;
   }
-  return { relevo, iniciar, atualizar, estender, corrente: () => fatorCorrente, nivel: NIVEL, distancia: dsig, reno, clima, grupo, get malha() { return malha; } };
+  return { relevo, iniciar, atualizar, estender, corrente: () => fatorCorrente, nivel: NIVEL, rio, distancia: dsig, reno, clima, grupo, get malha() { return malha; } };
 }
