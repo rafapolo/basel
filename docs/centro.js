@@ -6,6 +6,8 @@
 // - canteiros redondos de concreto nas zonas de pedestre (OSM man_made=planter e, no resto, com semente fixa)
 // - lampiões de ferro fundido com lanterna nas ruas da margem do Reno (Oberer e Unterer Rheinweg, Schifflände…)
 // - Messe: pele de alumínio trançado (faixas onduladas) nas paredes do Halle 1 acima da City Lounge, também no óculo
+// - miudezas da rua (OSM extra): máquinas de bilhete, parquímetros, hidrantes, contêineres de reciclagem, recarga, aluguel de bici,
+//   painéis e postes de trilha, armários de rua, sanitários públicos e bebedouros
 // - muro de cais de granito na Schifflände; parapeito de arenito vermelho nos terraços da Pfalz e do Rheinsprung
 // Posições: docs/data/centro.json (script/centro.py). Tudo em InstancedMesh fatiada por distância (blocos.js).
 // criarCentro({ cena, altura, ceu, U, leve, cotaPonte, estacionados, nivelReno }) -> { grupo, estat }
@@ -322,10 +324,150 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
   }
 
   marca('cais');
+  // ---------- miudezas da rua (OSM: amenity=vending_machine, emergency=fire_hydrant, amenity=recycling, charging_station,
+  // bicycle_rental, tourism=information, man_made=street_cabinet, amenity=toilets, drinking_water) ----------
+  // todas com a frente para +z local; `a` do json gira a frente para fora da parede (ou para a calçada) como nos abrigos
+  {
+    const mat = material('miudeza', { metalness: 0.3, roughness: 0.55 });
+    const obst = []; // [x, z, raio]: entra no que barra a e-bike (jogo.js lê centroObst.canteiros como círculos)
+    const itensDe = (lista, raio, f = () => ({})) => (lista ?? []).map((l, i) => {
+      if (raio) obst.push([l[0], l[1], +(raio / 1.04).toFixed(2)]);
+      return { x: l[0], z: l[1], y: noChao(l[0], l[1]), r: l[2] ?? 0, ...f(l, i) };
+    });
+    const CINZA = 0x8b9093, ESCURO = 0x24282b, TELA = 0x9fd0e8;
+
+    // máquina de bilhete da BVB: caixa verde-escura com tela, teclado e fenda de moedas; a tela acende de noite
+    const bilhete = juntar([
+      { g: caixa(0.58, 1.75, 0.34), c: 0x2c6a4c, m: T(0, 0.88, 0) }, { g: caixa(0.62, 0.1, 0.38), c: CINZA, m: T(0, 1.78, 0) },
+      { g: caixa(0.4, 0.3, 0.02), c: TELA, luz: 1, m: T(0, 1.4, 0.175) }, { g: caixa(0.4, 0.22, 0.03), c: ESCURO, m: T(0, 1.05, 0.18, 0, -0.35) },
+      { g: caixa(0.12, 0.08, 0.02), c: 0xffcc33, m: T(0.14, 0.8, 0.175) }, { g: caixa(0.34, 0.1, 0.02), c: ESCURO, m: T(0, 0.55, 0.175) },
+      { g: caixa(0.5, 0.04, 0.02), c: 0xe8e6dc, m: T(0, 1.65, 0.175) },
+    ]);
+    instanciar('bilhetes', bilhete, mat, itensDe(D.bilhetes, 0.35), { dist: 140 });
+
+    // parquímetro: fuste fino cinza, cabeça com tela e painel solar inclinado
+    const parq = juntar([
+      { g: cil(0.05, 0.05, 1.25, 6), c: CINZA, m: T(0, 0.62, 0) }, { g: caixa(0.32, 0.42, 0.2), c: 0x6d7377, m: T(0, 1.46, 0) },
+      { g: caixa(0.2, 0.12, 0.02), c: TELA, luz: 1, m: T(0, 1.55, 0.105) }, { g: caixa(0.18, 0.1, 0.02), c: ESCURO, m: T(0, 1.38, 0.105) },
+      { g: caixa(0.3, 0.02, 0.2), c: 0x1d2b4a, m: T(0, 1.7, 0.02, 0, -0.35) },
+    ]);
+    instanciar('parquimetros', parq, mat, itensDe(D.parquimetros, 0.2), { dist: 120 });
+
+    // máquinas de cigarro, bebida e doce: caixa encostada na parede; a cor da frente vem da instância
+    const maq = juntar([
+      { g: caixa(0.95, 1.85, 0.62), c: 0xffffff, m: T(0, 0.93, 0) }, { g: caixa(0.6, 0.9, 0.02), c: 0xe8f3f8, luz: 1, m: T(-0.1, 1.2, 0.32) },
+      { g: caixa(0.2, 0.7, 0.02), c: ESCURO, m: T(0.32, 1.15, 0.32) }, { g: caixa(0.5, 0.18, 0.04), c: ESCURO, m: T(-0.1, 0.35, 0.32) },
+    ]);
+    const CM = [0x8a8f95, 0xc22a2a, 0xe08a1f, 0x5b6a73].map((c) => new THREE.Color(c));
+    instanciar('maquinas', maq, mat, itensDe(D.maquinas, 0.5, (l) => ({ cor: CM[l[3]] })), { cores: true, dist: 140 });
+
+    // hidrante de coluna suíço (~0,9 m): fuste vermelho, tampa, dois bocais laterais e um frontal
+    const hid = juntar([
+      { g: cil(0.14, 0.11, 0.18, 8), c: 0x7d1a15, m: T(0, 0.09, 0) }, { g: cil(0.1, 0.1, 0.62, 8), c: 0xc6261c, m: T(0, 0.48, 0) },
+      { g: cil(0.12, 0.12, 0.06, 8), c: 0x7d1a15, m: T(0, 0.8, 0) }, { g: new THREE.SphereGeometry(0.1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), c: 0xc6261c, m: T(0, 0.83, 0) },
+      ...[-1, 1].map((k) => ({ g: cil(0.05, 0.05, 0.12, 6), c: 0x9c9c98, m: T(k * 0.14, 0.58, 0, 0, 0, Math.PI / 2) })),
+      { g: cil(0.06, 0.06, 0.1, 6), c: 0x9c9c98, m: T(0, 0.52, 0.13, 0, Math.PI / 2) },
+    ]);
+    instanciar('hidrantes', hid, mat, itensDe(D.hidrantes, 0.3, (l, i) => ({ r: hash(i + 51) * 6.28 })), { dist: 120 });
+
+    // hidrante subterrâneo: só a tampa de ferro no chão, com a placa de sinalização amarela na parede perto (omitida)
+    const tampa = juntar([{ g: cil(0.2, 0.2, 0.025, 10), c: 0x3a3e40, m: T(0, 0.012, 0) }, { g: cil(0.12, 0.12, 0.03, 8), c: 0x6b2a22, m: T(0, 0.016, 0) }]);
+    instanciar('hidrantes-tampa', tampa, mat, itensDe(D.tampas, 0), { sombra: false, dist: 60 });
+
+    // contêineres de reciclagem (vidro verde, branco e marrom, papel azul, lata cinza): 2 a 4 lado a lado
+    const CR = [0x2f7a4a, 0xd9d6cc, 0x7a4f2f, 0x2b5fa8, 0x8e9498].map((c) => new THREE.Color(c));
+    const cont = juntar([
+      { g: caixa(1.1, 1.0, 1.1), c: 0xffffff, m: T(0, 0.5, 0) }, { g: cil(0.55, 0.55, 0.5, 12).rotateZ(Math.PI / 2).scale(1, 1, 1), c: 0xffffff, m: T(0, 1.0, 0) },
+      { g: caixa(0.32, 0.08, 0.04), c: ESCURO, m: T(0, 0.8, 0.56) }, { g: caixa(1.12, 0.06, 1.12), c: 0x303436, m: T(0, 0.03, 0) },
+    ]);
+    const itR = [];
+    D.reciclagem.forEach(([x, z, a, n], i) => {
+      const c = Math.cos(a), s = Math.sin(a);
+      for (let k = 0; k < n; k++) {
+        const o = (k - (n - 1) / 2) * 1.3, px = x + o * c, pz = z - o * s;
+        itR.push({ x: px, z: pz, y: noChao(px, pz), r: a, cor: CR[Math.floor(hash(i * 5 + k * 3) * (k === 0 ? 3 : CR.length))] });
+      }
+      obst.push([x, z, +(Math.max(0.6, (n * 1.3) / 2) / 1.04).toFixed(2)]);
+    });
+    instanciar('reciclagem', cont, mat, itR, { cores: true, dist: 220 });
+
+    // coluna de recarga de carro elétrico (~1,4 m): corpo escuro, faixa verde que acende, tomada e cabo
+    const recarga = juntar([
+      { g: caixa(0.32, 1.4, 0.24), c: 0x2d3235, m: T(0, 0.7, 0) }, { g: caixa(0.34, 0.08, 0.26), c: 0x1b1e20, m: T(0, 1.42, 0) },
+      { g: caixa(0.2, 0.55, 0.02), c: 0x3dbd6b, luz: 1, m: T(0, 1.0, 0.125) }, { g: caixa(0.16, 0.12, 0.02), c: TELA, luz: 1, m: T(0, 1.28, 0.125) },
+      { g: cil(0.04, 0.04, 0.4, 6), c: ESCURO, m: T(0.2, 0.7, 0.05) },
+    ]);
+    instanciar('recarga', recarga, mat, itensDe(D.carga, 0.3), { dist: 160 });
+
+    // aluguel de bicicleta: totem vermelho com tela e barra de trava; 3 bicicletas paradas lado a lado
+    const totem = juntar([
+      { g: caixa(0.42, 1.55, 0.3), c: 0xd8352f, m: T(0, 0.78, 0) }, { g: caixa(0.3, 0.26, 0.02), c: TELA, luz: 1, m: T(0, 1.2, 0.155) },
+      { g: caixa(0.34, 0.06, 0.02), c: 0xf1efe6, m: T(0, 1.5, 0.155) }, { g: caixa(3.2, 0.06, 0.1), c: 0x3b4043, m: T(0, 0.16, 1.3) },
+    ]);
+    instanciar('aluguel', totem, mat, itensDe(D.aluguel, 0.4), { dist: 200 });
+    const PR = 0x1a1c1d, roda = (z) => ({ g: new THREE.TorusGeometry(0.33, 0.025, 5, 14).rotateY(Math.PI / 2), c: PR, m: T(0, 0.35, z) });
+    const bici = juntar([roda(0.55), roda(-0.55),
+      { g: cil(0.015, 0.015, 0.85, 4), c: 0xd8352f, m: T(0, 0.55, 0.0, 0, 1.1) }, { g: cil(0.015, 0.015, 0.7, 4), c: 0xd8352f, m: T(0, 0.52, -0.3, 0, -0.5) },
+      { g: cil(0.015, 0.015, 0.55, 4), c: 0xd8352f, m: T(0, 0.62, 0.38, 0, -0.35) }, { g: caixa(0.5, 0.025, 0.025), c: PR, m: T(0, 0.98, 0.45) },
+      { g: caixa(0.1, 0.04, 0.2), c: PR, m: T(0, 0.9, -0.38) }]);
+    const itB = [];
+    D.aluguel.forEach(([x, z, a], i) => {
+      const c = Math.cos(a), s = Math.sin(a);
+      for (const o of [-1.1, 0, 1.1]) { // as bicicletas ficam na linha da barra de trava, de frente para o totem
+        if (hash(i * 3 + Math.round(o * 5)) < 0.2) continue;
+        const px = x + o * c + 1.3 * s, pz = z - o * s + 1.3 * c;
+        itB.push({ x: px, z: pz, y: noChao(px, pz), r: a + 0.0 });
+      }
+    });
+    instanciar('aluguel-bicis', bici, mat, itB, { dist: 160 });
+
+    // painéis de informação: duas hastes e a placa (0 = painel de cartaz azul-escuro, 1 = mapa da cidade bege com rio)
+    const haste = [-0.6, 0.6].map((x) => ({ g: caixa(0.06, 2.1, 0.06), c: 0x3a3f42, m: T(x, 1.05, -0.04) }));
+    const painel = juntar([...haste, { g: caixa(1.45, 1.0, 0.05), c: 0x2d3a46, m: T(0, 1.6, 0) }, { g: caixa(1.3, 0.85, 0.02), c: 0xdad7ca, m: T(0, 1.6, 0.03) },
+      { g: caixa(1.3, 0.16, 0.02), c: 0xc0392b, m: T(0, 2.0, 0.035) }]);
+    const mapa = juntar([...haste, { g: caixa(1.45, 1.0, 0.05), c: 0x2d3a46, m: T(0, 1.6, 0) }, { g: caixa(1.3, 0.85, 0.02), c: 0xe3dcc2, m: T(0, 1.6, 0.03) },
+      { g: caixa(1.3, 0.2, 0.02), c: 0x7aaed0, m: T(0, 1.55, 0.04, 0, 0, 0.12) }, { g: caixa(0.5, 0.3, 0.02), c: 0xa8c58a, m: T(-0.35, 1.9, 0.04) },
+      { g: caixa(0.12, 0.12, 0.02), c: 0xc0392b, m: T(0.3, 1.3, 0.045) }]);
+    instanciar('paineis', painel, mat, itensDe(D.paineis.filter((l) => !l[3]), 0.5), { dist: 160 });
+    instanciar('mapas', mapa, mat, itensDe(D.paineis.filter((l) => l[3]), 0.5), { dist: 160 });
+
+    // poste de trilha (Wanderwege): fuste e três plaquinhas amarelas em flecha com borda preta
+    const AM = 0xf3c614;
+    const trilha = juntar([
+      { g: cil(0.045, 0.05, 2.7, 6), c: 0x55595c, m: T(0, 1.35, 0) },
+      ...[[2.45, 0.2], [2.2, -0.55], [1.95, 0.9]].flatMap(([y, r]) => [
+        { g: caixa(0.62, 0.15, 0.03), c: ESCURO, m: T(0.2, y, 0, r) }, { g: caixa(0.58, 0.11, 0.035), c: AM, m: T(0.2, y, 0, r) },
+        { g: caixa(0.08, 0.11, 0.035), c: AM, m: T(0.5, y, 0, r).multiply(T(0, 0, 0, 0, 0, 0.8)) }]),
+    ]);
+    instanciar('trilha', trilha, mat, itensDe(D.trilha, 0.2), { dist: 160 });
+
+    // armário de rua (Verteilerkasten) cinza, com a porta de duas folhas e o rodapé
+    const armario = juntar([{ g: caixa(0.9, 1.2, 0.38), c: 0x8b9093, m: T(0, 0.66, 0) }, { g: caixa(0.94, 0.12, 0.42), c: 0x4d5255, m: T(0, 0.06, 0) },
+      { g: caixa(0.02, 1.0, 0.02), c: 0x4d5255, m: T(0, 0.66, 0.2) }, { g: caixa(0.94, 0.04, 0.42), c: 0x6d7377, m: T(0, 1.28, 0) }]);
+    instanciar('armarios', armario, mat, itensDe(D.armarios, 0.5), { dist: 160 });
+
+    // sanitário público de rua: cabine verde-escura com teto, porta, placa azul e luz de aviso que acende
+    const wc = juntar([
+      { g: caixa(1.45, 2.5, 1.45), c: 0x2f4a3a, m: T(0, 1.25, 0) }, { g: caixa(1.6, 0.14, 1.6), c: 0x3d4a45, m: T(0, 2.57, 0) },
+      { g: caixa(0.86, 2.0, 0.03), c: 0x20322a, m: T(0, 1.05, 0.73) }, { g: caixa(0.1, 0.06, 0.04), c: 0xc9ccc8, m: T(0.32, 1.1, 0.755) },
+      { g: caixa(0.34, 0.34, 0.03), c: 0x1f66b4, m: T(0, 2.28, 0.735) }, { g: caixa(0.14, 0.14, 0.03), c: 0x7ed07e, luz: 1, m: T(-0.45, 1.8, 0.745) },
+      { g: caixa(1.5, 0.12, 1.5), c: 0x5b625f, m: T(0, 0.06, 0) },
+    ]);
+    instanciar('banheiros', wc, mat, itensDe(D.banheiros, 0.85), { dist: 260 });
+
+    // bebedouro: coluna de pedra com bica e bacia baixa
+    const beb = juntar([{ g: cil(0.16, 0.2, 0.95, 8), c: 0x9a9a94, m: T(0, 0.47, 0) }, { g: cil(0.26, 0.2, 0.1, 8), c: 0x85857f, m: T(0, 0.97, 0) },
+      { g: cil(0.03, 0.03, 0.14, 6), c: 0x3a3f42, m: T(0, 1.07, 0.1, 0, 0.6) }]);
+    instanciar('bebedouros', beb, mat, itensDe(D.bebedouros, 0.3), { dist: 140 });
+    estat.miudezas_obst = obst.length;
+    window.centroObstMiudezas = obst;
+  }
+
+  marca('miudezas');
   estat.ms = Math.round(performance.now() - t0);
   window.centroEstat = estat; // para medir (contagens e ms de montagem)
   // o que barra a e-bike (jogo.js): abrigos, motos, canteiros e o guarda-corpo do cais
-  window.centroObst = { abrigos: D.abrigos, motos: D.motos, canteiros: D.canteiros, guarda: estat.guarda ?? [] };
+  window.centroObst = { abrigos: D.abrigos, motos: D.motos, canteiros: [...D.canteiros, ...(window.centroObstMiudezas ?? [])], guarda: estat.guarda ?? [] };
   delete estat.guarda;
   return { grupo, estat };
 }
