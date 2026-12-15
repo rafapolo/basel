@@ -165,7 +165,7 @@ const gemeos = new Map(); // malha da cidade → gêmeo
 let sombraSuja = true;
 function soltar(o) { const g = gemeos.get(o); if (!g) return; cenaM.remove(g); gemeos.delete(o); sombraSuja = true; }
 function varrer() {
-  if (garantirTex()) pintar();
+  if (garantirTex()) { pintar(); contaT = 0; porAno(anoAtual, { slider: false }); legenda(); } // chegaram prédios (o cantão): a contagem refaz
   cena.updateMatrixWorld();
   const vistos = new Set();
   cena.traverse((o) => {
@@ -201,8 +201,22 @@ if (msaa) {
 }
 const tam = new THREE.Vector2(), alvoSol = new THREE.Vector3(1e9, 0, 0);
 let ativo = false, tVarre = -1e9, distSol = 1;
+// de noite (body.noite, o relógio da cidade) a maquete vira a de modo escuro do mapa.html: mesa preta, chão, ruas e água
+// escuros, luz mais baixa (mapa.js, tema)
+let escuro = null;
+function tema(e) {
+  escuro = e;
+  FUNDO.set(e ? '#16171b' : '#f1efea'); cenaM.fog.color.copy(FUNDO);
+  const k = e ? 0.17 : 1;
+  MAT.chao.color.copy(COR_CHAO).multiplyScalar(k); MAT.fundo.color.copy(COR_CHAO).multiplyScalar(k);
+  COR_RUA.set(e ? '#3a3d45' : '#fbfaf6'); COR_AGUA.set(e ? '#26415a' : '#86b4d3'); MAT.agua.color.copy(COR_AGUA);
+  hemi.intensity = e ? 1.2 : 1.75; hemi.groundColor.set(e ? 0x2a2a30 : 0xb8b2a6);
+  sol.intensity = e ? 1.4 : 2.1;
+}
 function render() {
   if (window.tour?.ativo() || window.jogo?.ativo()) { ligar(false); C.ceu.render(); return; } // o tour e a e-bike são da cidade viva
+  const noite = document.body.classList.contains('noite');
+  if (noite !== escuro) tema(noite);
   const agora = performance.now();
   if (agora - tVarre > 1000) { tVarre = agora; varrer(); }
   for (const [o, g] of gemeos) {
@@ -269,6 +283,7 @@ body.noite #mapa-abrir[aria-pressed="true"] { background: var(--ouro) !important
 /* linha do tempo (a de mapa.html): os prédios aparecem no ano em que foram feitos; tocar ou arrastar */
 #maq-tempo { position: fixed; left: 332px; right: 352px; bottom: 16px; z-index: 10; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; background: rgba(239,230,210,.94); border: 1px solid var(--linha); border-radius: 8px; padding: 8px 14px 8px 8px; backdrop-filter: blur(6px); }
 body:has(#painel.fechado) #maq-tempo { right: 240px; }
+#maq-tempo[hidden], #maq[hidden] { display: none; } /* só com a maquete aberta: o display: grid passava por cima do hidden */
 #mt-play { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--tinta); color: var(--papel); cursor: pointer; font-size: 14px; display: grid; place-items: center; }
 #mt-play:focus-visible, #mt-ano:focus-visible { outline: 2px solid var(--ouro); outline-offset: 2px; }
 #maq-tempo .trilho { position: relative; height: 38px; }
@@ -404,6 +419,14 @@ function passoTempo(agora) {
   requestAnimationFrame(passoTempo);
 }
 $('mt-play').addEventListener('click', () => tocar(!tocando));
+// a língua trocou sem recarregar (i18n.js): rótulos das classes, legenda, marcos da régua e a contagem de novo
+addEventListener('lingua', () => {
+  const novo = criarAtributos().ATRIB;
+  for (const k in ATRIB) ATRIB[k].classes.forEach((c, i) => { const d = novo[k]?.classes[i]; if (d) { c.rot = d.rot; c.sub = d.sub; } });
+  textos(); legenda(); contaT = 0;
+  if (ativo) { regua(); porAno(anoAtual); }
+  $('mt-play').setAttribute('aria-label', tocando ? t('Pausar', 'Pause', 'Pause') : t('Tocar a linha do tempo', 'Play the timeline', 'Zeitleiste abspielen'));
+});
 $('mt-ano').addEventListener('input', (e) => { if (tocando) tocar(false); porAno(fracParaAno(+e.target.value / 1000), { slider: false }); });
 
 function escreverURL() {
