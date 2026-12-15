@@ -439,7 +439,7 @@ float fhn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
 vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
 
   const GLSL_COR = `#include <color_fragment>
-  float fachJan = 0.0, fachAcesa = 0.0, fachH = 0.0, fachBump = 0.0, fachLoja = 0.0, fachLetr = 0.0;
+  float fachJan = 0.0, fachAcesa = 0.0, fachH = 0.0, fachBump = 0.0, fachLoja = 0.0, fachLetr = 0.0, fachInt = 1.0;
   if (uJanelas > 0.5 || uTelhaDetalhe > 0.01) {
     float vPred = fh21(vec2(vPidF, 3.7));
     if (vFa.w < -0.5) {
@@ -482,6 +482,14 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
       vec3 venCor = vec3(floor((venFoto - 1.0) / 256.0), mod(floor((venFoto - 1.0) / 16.0), 16.0), mod(venFoto - 1.0, 16.0)) / 15.0;
       float lw = max(fwidth(u), fwidth(v));            // metros por pixel
       vec3 parede = diffuseColor.rgb;
+      // referencial da parede (2026-12-15, aprendido do hsl-3d): normal para o lado da câmera e o olhar em (u, v, para fora),
+      // para o vidro recuado e o interior das janelas
+      vec3 nPar = normalize(cross(dFdx(vMundo), dFdy(vMundo)));
+      vec3 olhoP = normalize(cameraPosition - vMundo);
+      if (dot(nPar, olhoP) < 0.0) nPar = -nPar;
+      vec3 eU = normalize(cross(vec3(0.0, 1.0, 0.0), nPar));
+      if (dot(dFdx(vMundo), eU) * dFdx(u) + dot(dFdy(vMundo), eU) * dFdy(u) < 0.0) eU = -eU;
+      vec3 vista = vec3(dot(olhoP, eU), olhoP.y, max(dot(olhoP, nPar), 0.08));
       // material
       if (uFachada > 0.5) {
         if (mat > 0.5 && mat < 1.5) {
@@ -610,6 +618,40 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           float inG = mix(inW, step(x0 + bdu, fu) * step(fu, 1.0 - x0 - bdu) * step(yy + bdv, fv) * step(fv, yy + wH - bdv), fino);
           vec3 ceu = mix(${L('#2e3b44')}, ${L('#8a9ca6')}, smoothstep(0.0, 1.0, (fv - yy) / max(wH, 0.1)));
           vec3 vid = ceu * (0.75 + 0.4 * sorteioC);
+          float revela = 0.0;
+          if (dist > 0.3 && fino > 0.5 && inG > 0.5) {
+            // vidro 14 cm para dentro da parede: perto da borda, em ângulo, o olhar bate na ombreira (o recuo), não no vidro
+            vec2 pc = vec2(fu * cw, fv * fh), sl = vista.xy / vista.z;
+            vec2 g = pc - sl * 0.14;
+            vec2 lo = vec2((x0 + bdu) * cw, (yy + bdv) * fh), hi = vec2((1.0 - x0 - bdu) * cw, (yy + wH - bdv) * fh);
+            if (any(lessThan(g, lo)) || any(greaterThan(g, hi))) {
+              revela = 1.0; // a verga (em cima) fica mais escura que as ombreiras e o peitoril
+              vid = parede * (g.y > hi.y ? 0.45 : 0.68);
+            } else {
+              // interior: o raio segue do vidro até a parede do fundo, as laterais, o teto ou o chão do cômodo
+              float hq = fh21(vec2(ci, ri) + vPidF * 1.37);
+              float fundo = 3.2 + 1.8 * hq;
+              vec3 d = vec3(-sl, 1.0);
+              float tx = d.x < 0.0 ? g.x / -d.x : (cw - g.x) / max(d.x, 1e-4);
+              float ty = d.y < 0.0 ? g.y / -d.y : (fh - g.y) / max(d.y, 1e-4);
+              float t = min(fundo, min(tx, ty));
+              vec3 h = vec3(g, 0.0) + d * t;
+              vec3 tom = mix(${L('#d8cdb9')}, mix(${L('#c3ccc8')}, ${L('#d9c2a8')}, step(0.6, hq)), step(0.35, hq));
+              vec3 dentro; float luzI;
+              if (t >= fundo - 1e-3) { // parede do fundo, com uma estante ou um sofá escuro embaixo em parte das salas
+                dentro = tom * 0.8; luzI = 0.85;
+                if (h.y < 0.95 && hq > 0.3 && abs(h.x - cw * 0.5) < cw * 0.32) { dentro = mix(${L('#3b3029')}, ${L('#4b5560')}, step(0.7, hq)); luzI = 0.5; }
+                if (h.y > 1.6 && h.y < 2.1 && hq > 0.55 && abs(h.x - cw * (0.3 + 0.4 * hq)) < 0.3) { dentro = ${L('#6b5a43')}; luzI = 0.6; } // quadro na parede
+              } else if (tx < ty) { dentro = tom * 0.62; luzI = 0.6; } // parede do lado
+              else if (d.y > 0.0) { dentro = vec3(0.86, 0.85, 0.82); luzI = 1.0; } // teto
+              else { dentro = ${L('#6e5038')} * (0.85 + 0.15 * step(0.5, fract(h.z * 1.6))); luzI = 0.45; } // assoalho
+              dentro *= 1.0 - 0.45 * smoothstep(0.0, fundo, h.z); // o fundo da sala mais escuro
+              // de dia a sala é mais escura que a rua; o vidro reflete o céu cada vez mais conforme o olhar fica rasante
+              float fr = 0.12 + 0.8 * pow(1.0 - vista.z, 3.0);
+              vid = mix(dentro * 0.58, vid, fr);
+              fachInt = mix(luzI, 0.25, fr);
+            }
+          }
           // cortina clara na metade de baixo de parte das janelas (casas, não escritórios)
           if (mat < 1.5 && sorteioC < 0.28) vid = mix(vid, ${L('#dcd8cc')}, step(fv, yy + wH * 0.55) * 0.75 * dist);
           // caixilho branco na maioria; creme ou cinza-claro em alguns; escritório: antracite ou alumínio
@@ -620,7 +662,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           float trav = ep > 2.5 && mat < 1.5 ? step(abs(fv - yy - wH * 0.7), 0.5 * bdv) : 0.0; // travessa das janelas antigas
           float cruz = max(meio, trav) * step(0.5, fino);
           cJan = inG > 0.5 ? (cruz > 0.5 ? mold : vid) : mold;
-          tem = inW; vidro = inG * (1.0 - cruz);
+          tem = inW; vidro = inG * (1.0 - cruz) * (1.0 - revela);
           // grade de ferro em parte das janelas do térreo das casas antigas
           if (ri < 0.5 && antigo > 0.5 && hC < 0.4 && inG > 0.5 && fino > 0.5 && (fract(u / 0.12) < 0.14 || abs(fv - yy - wH * 0.5) < 0.024 / fh)) { cJan = ${L('#26282a')}; vidro = 0.0; }
           // moldura de arenito vermelho (casas antigas da cidade velha) e peitoril
@@ -678,7 +720,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
         vec3 saida = mix(parede, cJan, tem * (0.35 + 0.65 * dist));
         if (tem > 0.5 && dist < 0.5) saida = mix(parede * 0.84, saida, dist * 2.0);
         diffuseColor.rgb = saida;
-        fachJan = vidro;
+        fachJan = vidro * fachInt; // à noite a sala acesa: teto e fundo claros, assoalho e laterais mais escuros
         if (tem > 0.5 && soco < 0.5) fachBump = 0.0;
         fachAcesa = step(fachLoja > 0.5 ? 0.12 : 0.55, fh21(vec2(ci, ri) + vPidF * 0.618 + wseed * 3.1));
       } else {
