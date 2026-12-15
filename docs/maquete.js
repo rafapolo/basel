@@ -27,8 +27,9 @@ const DIR_SOL = new THREE.Vector3(-0.55, 1.15, 0.62).normalize(); // de sudoeste
 
 // ---------- cor de cada prédio numa textura (um texel por prédio): trocar o atributo ou isolar uma classe só a repinta ----------
 const TW = 2048;
-const UM = { uCores: { value: null }, uTW: { value: new THREE.Vector2(1, 1) }, uSel: C.U.uSel, uSem: { value: new THREE.Color(ATRIB.ano.classes.at(-1).cor) } };
-let tex = null, nTex = 0, atual = ATRIB[new URLSearchParams(location.search).get('cor')] ? new URLSearchParams(location.search).get('cor') : 'ano', isolada = -1;
+const ANO_FIM = 2026; // fim da linha do tempo: os sem registro aparecem só aqui
+const UM = { uCores: { value: null }, uAnos: { value: null }, uAno: { value: ANO_FIM + 10 }, uTW: { value: new THREE.Vector2(1, 1) }, uSel: C.U.uSel, uSem: { value: new THREE.Color(ATRIB.ano.classes.at(-1).cor) } };
+let tex = null, texAno = null, nTex = 0, BASE = new Float32Array(0), atual = ATRIB[new URLSearchParams(location.search).get('cor')] ? new URLSearchParams(location.search).get('cor') : 'ano', isolada = -1;
 const matsMarco = new Map(); // cor → material dos marcos (modelos à parte, um prédio por malha)
 function indexar() { // classe de cada prédio em cada atributo (de novo quando o cantão chega)
   for (const a of Object.values(ATRIB)) {
@@ -38,15 +39,40 @@ function indexar() { // classe de cada prédio em cada atributo (de novo quando 
     for (const c of a.classes) c.rgb ??= new THREE.Color(c.cor);
   }
 }
+// a base de cada prédio (a cota de onde ele sobe na linha do tempo) vem das caixas, que trazem y0 por prédio: os ids por
+// vértice da malha da cidade já foram soltos depois de subir para a GPU. Os dois arquivos já estão no cache da abertura
+const baseCarregada = (async () => {
+  const [a, b] = await Promise.all(['data/caixas.bin', 'data/cantao/caixas.bin'].map((u) => fetch(u).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null)));
+  const base = new Map();
+  const le = (buf, cantao) => { if (!buf) return; const dv = new DataView(buf), n = dv.getUint32(0, true); let o = 4;
+    for (let k = 0; k < n; k++) {
+      const id = cantao ? dv.getUint16(o + 4, true) : dv.getUint16(o, true), y0 = dv.getInt16(cantao ? o : o + 2, true) / 16, np = dv.getUint16(o + 6, true);
+      o += 8 + np * 4; if (!(base.get(id) <= y0)) base.set(id, y0);
+    } };
+  le(a, false); le(b, true);
+  return base;
+})();
+let baseMapa = null;
+baseCarregada.then((m) => { baseMapa = m; if (texAno) anos(); });
+function anos() {
+  const d = texAno.image.data;
+  for (let i = 0; i < P.length; i++) { d[i * 4] = P[i].ano || 0; d[i * 4 + 1] = baseMapa?.get(i) ?? 0; }
+  texAno.needsUpdate = true;
+  ANOS_P = Float32Array.from(P, (p) => p.ano || ANO_FIM);
+}
+let ANOS_P = new Float32Array(0);
 function garantirTex() {
   if (tex && nTex === P.length) return false;
   nTex = P.length;
   const h = Math.ceil(nTex / TW);
-  tex?.dispose();
+  tex?.dispose(); texAno?.dispose();
   tex = new THREE.DataTexture(new Uint8Array(TW * h * 4), TW, h);
   tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = tex.minFilter = THREE.NearestFilter;
-  UM.uCores.value = tex; UM.uTW.value.set(TW, h);
-  indexar();
+  // ano e base de cada prédio (R: ano, 0 sem registro; G: cota da base), para a linha do tempo
+  texAno = new THREE.DataTexture(new Float32Array(TW * h * 4), TW, h, THREE.RGBAFormat, THREE.FloatType);
+  texAno.magFilter = texAno.minFilter = THREE.NearestFilter;
+  UM.uCores.value = tex; UM.uAnos.value = texAno; UM.uTW.value.set(TW, h);
+  indexar(); anos();
   return true;
 }
 const corDe = (i) => { const a = ATRIB[atual], k = a.idx[i] ?? a.classes.length - 1; return isolada >= 0 && k !== isolada ? CINZA_ISOLADO : a.classes[k].rgb; };
@@ -72,10 +98,21 @@ function matPredio(attr) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, UM);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute float ${attr}; uniform sampler2D uCores; uniform vec2 uTW; uniform float uSel; uniform vec3 uSem; varying vec3 vCorP;`)
+      .replace('#include <common>', `#include <common>\nattribute float ${attr}; uniform sampler2D uCores; uniform sampler2D uAnos; uniform float uAno; uniform vec2 uTW; uniform float uSel; uniform vec3 uSem; varying vec3 vCorP;`)
       .replace('#include <begin_vertex>', `vec3 transformed = ${attr} < -1.5 ? vec3(0.0, -1e5, 0.0) : vec3(position);
   if (${attr} < -0.5) vCorP = uSem;
-  else vCorP = texture2D(uCores, (vec2(mod(${attr}, uTW.x), floor(${attr} / uTW.x)) + 0.5) / uTW).rgb;
+  else {
+    vec2 uvC = (vec2(mod(${attr}, uTW.x), floor(${attr} / uTW.x)) + 0.5) / uTW;
+    vCorP = texture2D(uCores, uvC).rgb;
+    // linha do tempo (a de mapa.js): o prédio nasce no ano dele e sobe da base em 4 anos, com um clarão quente
+    vec4 anoB = texture2D(uAnos, uvC);
+    float anoP = anoB.r > 0.5 ? anoB.r : ${ANO_FIM}.0;
+    float cresce = clamp((uAno - anoP + 0.001) / 4.0, 0.0, 1.0);
+    cresce = 1.0 - (1.0 - cresce) * (1.0 - cresce);
+    transformed.y = mix(anoB.g, transformed.y, cresce);
+    vCorP = mix(vec3(1.0, 0.93, 0.72), vCorP, 0.35 + 0.65 * cresce);
+    if (uAno < anoP) transformed = vec3(0.0, -1e5, 0.0);
+  }
   if (abs(${attr} - uSel) < 0.5) vCorP = mix(vCorP, vec3(0.012, 0.010, 0.008), 0.72);`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vCorP;')
@@ -168,7 +205,11 @@ function render() {
   if (window.tour?.ativo() || window.jogo?.ativo()) { ligar(false); C.ceu.render(); return; } // o tour e a e-bike são da cidade viva
   const agora = performance.now();
   if (agora - tVarre > 1000) { tVarre = agora; varrer(); }
-  for (const [o, g] of gemeos) { const v = visivel(o); if (g.visible !== v) { g.visible = v; sombraSuja = true; } }
+  for (const [o, g] of gemeos) {
+    let v = visivel(o);
+    if (v && g.userData.tipo === 'marco' && anoAtual < ANO_FIM) v = (P[g.userData.pid]?.ano || ANO_FIM) <= anoAtual; // os marcos nascem no ano deles
+    if (g.visible !== v) { g.visible = v; sombraSuja = true; }
+  }
   // sombra: a caixa da luz segue o alvo e cresce com a distância; é refeita só quando o alvo anda ou algo entra ou sai
   const alvo = controls.target, d = camera.position.distanceTo(alvo);
   if (sombraSuja || alvo.distanceTo(alvoSol) > d * 0.15 || Math.abs(d - distSol) / distSol > 0.25) {
@@ -215,7 +256,50 @@ estilo.textContent = `
 #maq-classes.isolado .classe:not([aria-pressed="true"]) { opacity: .4; }
 #maq .nota { margin: 8px 0 0; font-size: 11px; color: var(--suave); }
 body.maquete #creditos { display: none; }
+/* de noite o painel escurece como o do relógio (index.html, body.noite #painel) */
+body.noite #maq { background: rgba(24,22,30,.86); color: #e8e1d0; border-color: rgba(232,225,208,.18); }
+body.noite #maq .classe { color: #e8e1d0; } body.noite #maq .classe:hover { background: rgba(232,225,208,.07); }
+body.noite #maq .classe small, body.noite #maq .classe .n, body.noite #maq .nota { color: #a99f8c; }
+body.noite #maq .seg, body.noite #maq .seg button + button, body.noite #maq-fechar { border-color: rgba(232,225,208,.18); }
+body.noite #maq .seg button { color: #a99f8c; } body.noite #maq-fechar { color: #e8e1d0; }
+body.noite #maq .seg button[aria-pressed="true"] { background: var(--ouro); color: #1d1812; }
+body.noite #maq .classe .cor { box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); }
+body.noite #mapa-abrir[aria-pressed="true"] { background: var(--ouro) !important; color: #1d1812 !important; }
 #mapa-abrir[aria-pressed="true"] { background: var(--tinta) !important; color: var(--papel) !important; }
+/* linha do tempo (a de mapa.html): os prédios aparecem no ano em que foram feitos; tocar ou arrastar */
+#maq-tempo { position: fixed; left: 332px; right: 352px; bottom: 16px; z-index: 10; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; background: rgba(239,230,210,.94); border: 1px solid var(--linha); border-radius: 8px; padding: 8px 14px 8px 8px; backdrop-filter: blur(6px); }
+body:has(#painel.fechado) #maq-tempo { right: 240px; }
+#mt-play { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--tinta); color: var(--papel); cursor: pointer; font-size: 14px; display: grid; place-items: center; }
+#mt-play:focus-visible, #mt-ano:focus-visible { outline: 2px solid var(--ouro); outline-offset: 2px; }
+#maq-tempo .trilho { position: relative; height: 38px; }
+#mt-faixas { position: absolute; left: 0; right: 0; top: 15px; height: 8px; display: flex; border-radius: 3px; overflow: hidden; }
+#mt-faixas i { display: block; height: 100%; }
+#mt-marcos { position: absolute; inset: 0; pointer-events: none; }
+#mt-marcos b { position: absolute; top: 9px; width: 1px; height: 20px; background: rgba(29,24,18,.45); }
+#mt-marcos b span { position: absolute; bottom: 21px; left: 50%; transform: translateX(-50%); font: 500 10px Inter, sans-serif; color: var(--suave); white-space: nowrap; }
+#mt-marcos b.baixo span { bottom: auto; top: 21px; }
+#mt-ano { position: absolute; left: -8px; right: -8px; top: 9px; width: calc(100% + 16px); height: 20px; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; }
+#mt-ano::-webkit-slider-runnable-track { height: 20px; background: transparent; }
+#mt-ano::-moz-range-track { height: 20px; background: transparent; }
+#mt-ano::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 26px; margin-top: -3px; border-radius: 4px; background: var(--papel); border: 2px solid var(--tinta); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+#mt-ano::-moz-range-thumb { width: 12px; height: 22px; border-radius: 4px; background: var(--papel); border: 2px solid var(--tinta); }
+#maq-tempo .t-lado { text-align: right; min-width: 74px; }
+#mt-txt { display: block; font: 400 30px/1 'IM Fell English', Georgia, serif; font-variant-numeric: tabular-nums; }
+#mt-n { font-size: 11px; color: var(--suave); white-space: nowrap; }
+body.noite #maq-tempo { background: rgba(24,22,30,.86); color: #e8e1d0; border-color: rgba(232,225,208,.18); }
+body.noite #mt-play { background: var(--ouro); color: #1d1812; } body.noite #mt-n, body.noite #mt-marcos b span { color: #a99f8c; }
+body.noite #mt-marcos b { background: rgba(232,225,208,.45); }
+/* janela estreita e telefone: a linha do tempo sobe para baixo da barra do topo, como em mapa.html */
+@media (max-width: 1000px) {
+  #maq-tempo { left: 10px; right: 10px; bottom: auto; top: 64px; padding: 6px 10px 4px 6px; gap: 0 8px; }
+  body:has(#painel.fechado) #maq-tempo { right: 10px; }
+  #mt-play { width: 44px; height: 44px; grid-row: 1 / span 2; }
+  #maq-tempo .trilho { grid-column: 2; grid-row: 1; margin-right: 10px; }
+  #maq-tempo .t-lado { display: contents; }
+  #mt-txt { grid-column: 3; grid-row: 1; font-size: 22px; text-align: right; }
+  #mt-n { grid-column: 2 / 4; grid-row: 2; text-align: right; font-size: 10px; line-height: 1.2; }
+  #mt-marcos b span { display: none; }
+}
 @media (max-width: 640px) {
   #maq { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 44vh; padding: 10px 12px; }
   #maq-classes { columns: 2; column-gap: 10px; } #maq .classe { margin: 0; padding: 6px 4px; min-height: 36px; font-size: 12px; } #maq .classe small { display: none; }
@@ -228,7 +312,16 @@ painel.innerHTML = `<header><h2></h2><button id="maq-fechar" type="button"></but
 <div class="seg" role="group" id="maq-attr"><button type="button" data-attr="ano"></button><button type="button" data-attr="andares"></button><button type="button" data-attr="uso"></button></div>
 <div id="maq-regua" aria-hidden="true"></div><ul id="maq-classes"></ul><p class="nota"></p>`;
 document.body.append(painel);
+const tempo = document.createElement('section');
+tempo.id = 'maq-tempo'; tempo.hidden = true;
+tempo.innerHTML = `<button id="mt-play" type="button">▶</button>
+<div class="trilho"><div id="mt-faixas" aria-hidden="true"></div><div id="mt-marcos" aria-hidden="true"></div><input type="range" id="mt-ano" min="0" max="1000" step="1" value="1000"></div>
+<div class="t-lado"><output id="mt-txt">${ANO_FIM}</output><small id="mt-n"></small></div>`;
+document.body.append(tempo);
 function textos() {
+  tempo.setAttribute('aria-label', t('Linha do tempo', 'Timeline', 'Zeitleiste'));
+  $('mt-ano').setAttribute('aria-label', t('Ano', 'Year', 'Jahr'));
+  $('mt-play').setAttribute('aria-label', t('Tocar a linha do tempo', 'Play the timeline', 'Zeitleiste abspielen'));
   painel.setAttribute('aria-label', t('Legenda da maquete', 'Model legend', 'Legende des Modells'));
   painel.querySelector('h2').textContent = t('Maquete', 'Model', 'Modell');
   $('maq-fechar').textContent = t('✕ cidade', '✕ city', '✕ Stadt');
@@ -255,6 +348,64 @@ $('maq-attr').addEventListener('click', (e) => {
 $('maq-fechar').addEventListener('click', () => ligar(false));
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && ativo && !e.target.closest?.('input, textarea')) ligar(false); });
 
+// ---------- linha do tempo (a de mapa.js): a régua não é linear; 1200–1800 tem pouco prédio de pé e ocupa pouco ----------
+const T0 = 1200, CORTES = [T0, 1356, 1529, 1798, 1859, 1914, 1946, 1974, 1991, 2009, ANO_FIM];
+const LARG = [0.05, 0.07, 0.09, 0.07, 0.17, 0.16, 0.14, 0.09, 0.08, 0.08];
+const ACUM = LARG.reduce((a, w) => (a.push(a.at(-1) + w), a), [0]);
+const fracParaAno = (f) => { for (let i = 0; i < LARG.length; i++) if (f <= ACUM[i + 1] || i === LARG.length - 1) return CORTES[i] + (CORTES[i + 1] - CORTES[i]) * Math.min(1, Math.max(0, (f - ACUM[i]) / LARG[i])); };
+const anoParaFrac = (a) => { for (let i = 0; i < LARG.length; i++) if (a <= CORTES[i + 1] || i === LARG.length - 1) return ACUM[i] + LARG[i] * Math.min(1, Math.max(0, (a - CORTES[i]) / (CORTES[i + 1] - CORTES[i]))); };
+const MARCOS = () => [
+  [1356, t('terremoto', 'earthquake', 'Erdbeben')], [1460, t('universidade', 'university', 'Universität')], [1529, t('Reforma', 'Reformation', 'Reformation')],
+  [1833, t('cantão', 'canton', 'Kantonstrennung')], [1859, t('muralhas abaixo', 'walls down', 'Mauern fallen')], [1896, 'Roche'],
+  [1945, t('fim da guerra', 'war ends', 'Kriegsende')], [1973, t('crise do petróleo', 'oil crisis', 'Ölkrise')], [1986, 'Schweizerhalle'], [2015, t('torre da Roche', 'Roche tower', 'Roche-Turm')],
+];
+function regua() {
+  const B = ATRIB.ano.classes;
+  $('mt-faixas').innerHTML = LARG.map((w, i) => `<i style="flex:${w} 0 0;background:${B[i].cor}" title="${B[i].rot} · ${B[i].sub}"></i>`).join('');
+  const W = $('mt-marcos').clientWidth || 600, fim = [-1e9, -1e9];
+  $('mt-marcos').innerHTML = MARCOS().map(([a, n]) => { // rótulos em cima ou embaixo, onde couberem (5,6 px por letra)
+    const x = anoParaFrac(a) * W, txt = `${a} ${n}`, w = txt.length * 5.6;
+    const lin = x - w / 2 > fim[0] + 6 ? 0 : x - w / 2 > fim[1] + 6 ? 1 : -1;
+    if (lin >= 0) fim[lin] = x + w / 2;
+    return `<b class="${lin === 1 ? 'baixo' : ''}" style="left:${(anoParaFrac(a) * 100).toFixed(2)}%"${lin < 0 ? ` title="${txt}"` : ''}>${lin < 0 ? '' : `<span>${txt}</span>`}</b>`;
+  }).join('');
+}
+addEventListener('resize', () => { if (ativo) regua(); });
+let anoAtual = ANO_FIM, tocando = false, tAntT = 0, contaT = 0;
+const DUR = 32; // segundos para atravessar a régua inteira
+function porAno(a, { slider = true } = {}) {
+  anoAtual = Math.min(ANO_FIM, Math.max(T0, a));
+  UM.uAno.value = anoAtual >= ANO_FIM ? ANO_FIM + 10 : anoAtual;
+  $('mt-txt').textContent = Math.floor(anoAtual);
+  if (slider) $('mt-ano').value = Math.round(anoParaFrac(anoAtual) * 1000);
+  const agora = performance.now();
+  if (agora - contaT > 120 || !tocando) { // quantos de pé; a legenda conta só os que já nasceram
+    contaT = agora;
+    let n = 0; for (let i = 0; i < ANOS_P.length; i++) if (ANOS_P[i] <= anoAtual) n++;
+    $('mt-n').textContent = t(`${fmt(n)} prédios de pé`, `${fmt(n)} buildings standing`, `${fmt(n)} Gebäude stehen`);
+    for (const at of Object.values(ATRIB)) { at.n.fill(0); for (let i = 0; i < P.length; i++) if (ANOS_P[i] <= anoAtual) at.n[at.idx[i]]++; }
+    legenda();
+  }
+  sombraSuja = true;
+}
+function tocar(on) {
+  tocando = on; $('mt-play').textContent = on ? '❚❚' : '▶';
+  $('mt-play').setAttribute('aria-label', on ? t('Pausar', 'Pause', 'Pause') : t('Tocar a linha do tempo', 'Play the timeline', 'Zeitleiste abspielen'));
+  if (on && anoAtual >= ANO_FIM) porAno(T0);
+  tAntT = performance.now();
+  if (on) requestAnimationFrame(passoTempo);
+}
+function passoTempo(agora) {
+  if (!tocando || !ativo) return;
+  const dt = Math.min(0.1, (agora - tAntT) / 1000); tAntT = agora;
+  const f = anoParaFrac(anoAtual) + dt / DUR;
+  porAno(fracParaAno(Math.min(1, f)));
+  if (f >= 1) { porAno(ANO_FIM); tocar(false); return; }
+  requestAnimationFrame(passoTempo);
+}
+$('mt-play').addEventListener('click', () => tocar(!tocando));
+$('mt-ano').addEventListener('input', (e) => { if (tocando) tocar(false); porAno(fracParaAno(+e.target.value / 1000), { slider: false }); });
+
 function escreverURL() {
   const u = new URLSearchParams(location.search);
   if (ativo) u.set('maquete', '1'); else u.delete('maquete');
@@ -266,9 +417,9 @@ function escreverURL() {
 export function ligar(on = !ativo) {
   if (on === ativo) return;
   ativo = on;
-  if (on) { garantirTex(); varrer(); tVarre = performance.now(); pintar(); textos(); legenda(); }
-  else renderer.shadowMap.needsUpdate = true; // a sombra da cidade volta a ser a dela
-  painel.hidden = !on;
+  if (on) { garantirTex(); varrer(); tVarre = performance.now(); pintar(); textos(); tempo.hidden = false; regua(); porAno(anoAtual); }
+  else { if (tocando) tocar(false); renderer.shadowMap.needsUpdate = true; } // a sombra da cidade volta a ser a dela
+  painel.hidden = !on; tempo.hidden = !on;
   document.body.classList.toggle('maquete', on);
   $('mapa-abrir').setAttribute('aria-pressed', String(on));
   escreverURL();
