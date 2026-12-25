@@ -86,16 +86,21 @@ PUBLICO_GWR = {
     "Kirchen und sonstige Kultgebäude", "Museen und Bibliotheken", "Schul- und Hochschulgebäude, Forschungseinrichtungen",
     "Krankenhäuser und Facheinrichtungen des Gesundheitswesens", "Gebäude für Kultur- und Freizeitzwecke",
 }
-NOMES_PEDRA = re.compile(r"münster|rathaus|kirche|kapelle|museum|universit|kollegium|zunft|spital|kloster|elisabeth|peter|martin|leonhard|theodor", re.I)
+
+
+# pedra à vista: igrejas e os poucos edifícios de cantaria conhecidos. Antes, todo prédio público anterior a 1900 e qualquer nome
+# com "museum", "universit", "peter"… virava arenito, e escolas, creches e ateliês de reboco saíam de tijolo (2026-12-25)
+NOMES_PEDRA = re.compile(r"münster(?!platz)|rathaus|kirche\b|kapelle|safran zunft", re.I)
+NAO_PEDRA = re.compile(r"verwaltung|pfarreiheim|gemeindehaus|sakristei|ehemalig|kindergarten|schul", re.I)
+# igrejas rebocadas (claras, só cunhais e molduras de arenito)
+REBOCADAS = re.compile(r"martinskirche|theodorskirche|predigerkirche|leonhardskirche|clarakirche|st\. alban-kirche|kreuzgang", re.I)
 
 
 def material(ano, nome, cls, protegido):
     """0 reboco, 1 arenito vermelho, 2 concreto e vidro."""
     if ano and ano >= 1950 and not protegido:
         return 2
-    if nome and NOMES_PEDRA.search(nome) and (not ano or ano < 1950):
-        return 1
-    if cls in PUBLICO_GWR and (not ano or ano < 1900):
+    if nome and (not ano or ano < 1950) and NOMES_PEDRA.search(nome) and not NAO_PEDRA.search(nome) and not REBOCADAS.search(nome):
         return 1
     return 2 if ano and ano >= 1950 else 0
 
