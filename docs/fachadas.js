@@ -599,7 +599,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           parede = mix(vec3(0.70, 0.69, 0.66), vec3(0.63, 0.64, 0.64), vPred) * mix(0.92, 1.0, mix(1.0, pj, 1.0 - smoothstep(0.2, 0.7, lw)));
         } else {
           float f = 1.0 - smoothstep(0.1, 0.35, lw);
-          parede *= 1.0 + f * (0.05 * (fhn(vec2(u, v) * 3.0) - 0.5) + 0.07 * (fhn(vec2(u, v) * 0.8 + wseed * 40.0) - 0.5));
+          if (f > 0.0) parede *= 1.0 + f * (0.05 * (fhn(vec2(u, v) * 3.0) - 0.5) + 0.07 * (fhn(vec2(u, v) * 0.8 + wseed * 40.0) - 0.5));
           // reboco de depois de 1950: mais branco e cinza que o das casas antigas
           if (ep < 1.5) parede = mix(parede, vec3(dot(parede, vec3(0.3, 0.59, 0.11))), 0.4);
           parede = mix(vec3(dot(parede, vec3(0.3, 0.59, 0.11))), parede, 0.86) * 0.97; // reboco menos pastel (a cor de maquete)
@@ -663,7 +663,6 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
             float refl = 0.2 + 0.5 * smoothstep(0.3, gt, v) + 0.3 * smoothstep(0.55, 0.85, fract((u + v * 0.7) * 0.16 + hb));
             vec3 vid = mix(${L('#2a3238')}, ${L('#6f8a90')}, refl * mix(0.7, 1.0, hb2));
             // de perto: mercadoria e prateleiras lá dentro
-            float merc = smoothstep(0.55, 0.78, fhn(vec2(u * 2.2, v * 2.6) + bi * 13.0)) * (1.0 - smoothstep(1.2, 2.2, v)) * dist;
             if (perto > 0.5 && dist > 0.3) {
               // loja por dentro: expositores a 70 cm do vidro, estantes no fundo, assoalho e teto claros (o raio segue o olhar)
               vec3 dl = vec3(-vista.xy / vista.z, 1.0); vec2 g0 = vec2(bu, v) + dl.xy * 0.08;
@@ -687,7 +686,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
               }
               float frL = 0.16 + 0.8 * pow(1.0 - vista.z, 3.0);
               vid = mix(dl3 * 0.55, vid, frL); fachInt = mix(luzL * 1.25, 0.5, frL);
-            } else vid = mix(vid, ${L('#9a8068')} * (0.6 + 0.6 * hb), merc * 0.5);
+            } else if (dist > 0.0) vid = mix(vid, ${L('#9a8068')} * (0.6 + 0.6 * hb), 0.5 * dist * smoothstep(0.55, 0.78, fhn(vec2(u * 2.2, v * 2.6) + bi * 13.0)) * (1.0 - smoothstep(1.2, 2.2, v)));
             float np = hb < 0.5 ? 2.0 : 3.0, pw = (bw - 2.0 * ph) / np, pu = mod(bu - ph, pw);
             float esq = max(max(step(pu, 0.045), step(pw - 0.045, pu)), max(step(abs(v - 0.32), 0.035), step(abs(v - gt), 0.04)));
             if (hb > 0.6) esq = max(esq, step(abs(v - 2.45), 0.03));
@@ -800,7 +799,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           if (peit > 0.5 && tem < 0.5) { cJan = ${L('#cfc8bb')}; tem = 1.0; }
           float borda = temMold > 0.5 ? bm + 0.01 : 0.01;
           // peitoril (8 cm para fora), moldura (4 cm) e, nas casas de 1900, a cornija sobre a janela (14 cm): cor e sombra
-          if (perto > 0.0 && tem < 0.5) {
+          if (perto > 0.0 && tem < 0.5 && (temMold > 0.5 || fv < yy)) {
             vec2 pm = vec2(u - ci * cw, fv * fh), jl = vec2(x0 * cw, yy * fh), jh = vec2((1.0 - x0) * cw, (yy + wH) * fh);
             float sb = fsomb(pm, solS * 0.08, vec2(jl.x - 0.08, jl.y - 0.08), vec2(jh.x + 0.08, jl.y));
             if (temMold > 0.5) sb = max(sb, 0.8 * fsomb(pm, solS * 0.04, jl - 0.11, jh + 0.11));
@@ -865,7 +864,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           cJan = cSoco * mix(0.8, 1.0, j) * (0.9 + 0.2 * fh21(vec2(floor(bj), rb))); tem = 1.0; vidro = 0.0;
         }
         // escorrido sob o beiral (o telhado pinga na parede): faixa irregular mais escura no alto
-        if (mat < 2.5) parede *= 1.0 - 0.10 * (1.0 - smoothstep(0.0, 1.4, hW - v)) * smoothstep(0.3, 0.7, fhn(vec2(u * 3.0, 1.0) + wseed));
+        if (mat < 2.5 && hW - v < 1.4) parede *= 1.0 - 0.10 * (1.0 - smoothstep(0.0, 1.4, hW - v)) * smoothstep(0.3, 0.7, fhn(vec2(u * 3.0, 1.0) + wseed));
         // cornija sob o beiral, cordão entre andares, cunhais e térreo com fiadas (relevo do prédio inteiro)
         if (perto > 0.0 && antigo > 0.5 && mat < 1.5 && enxaimel < 0.5 && semFoto > 0.5) {
           float dTopo = hW - v, cn = grund > 0.5 ? 0.42 : 0.2, sn = grund > 0.5 ? 0.32 : 0.14, sb = 0.0;
@@ -887,9 +886,9 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
         }
         // reboco remendado e manchado: placas de outro tom e o pé da parede encardido, irregular
         if (mat < 0.5 && ep > 0.5 && perto * semFoto > 0.0) {
-          float mz = fhn(vec2(u, v) * 0.45 + wseed * 71.0) + 0.35 * fhn(vec2(u, v) * 2.1);
-          parede *= 1.0 - 0.07 * perto * smoothstep(0.78, 0.84, mz);
-          parede *= 1.0 - 0.16 * perto * (1.0 - smoothstep(0.15, 0.5 + 0.9 * fhn(vec2(u * 1.3, wseed * 9.0)), v));
+          float mz = fhn(vec2(u, v) * 0.6 + wseed * 71.0);
+          parede *= 1.0 - 0.07 * perto * smoothstep(0.62, 0.67, mz);
+          if (v < 1.5) parede *= 1.0 - 0.16 * perto * (1.0 - smoothstep(0.15, 0.5 + 0.9 * fhn(vec2(u * 1.3, wseed * 9.0)), v));
         }
         // lintel/cordão entre andares nas casas de reboco
         if (mat < 0.5 && fv < 0.035 && ri > 0.5 && tem < 0.5) parede *= 0.93;
