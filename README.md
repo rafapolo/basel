@@ -55,6 +55,11 @@ mechanics are our own. It is not a copy of his interface.
   (contact shadow plus a sun shadow stretched away from the sun, no shadow map); cars are a rounded lofted body with a
   sloped windscreen; windows have the glass recessed 14 cm behind the reveal and a traced room behind it (back wall,
   sides, ceiling, floor, a shelf or a picture), with the sky reflection growing at grazing angles.
+- **Façades up close** (2026-12-25, `docs/fachadas.js`): sills, frames, lintels, cornices and string courses cast an analytic sun
+  shadow (direct light only, no geometry), with a style per period: quoins, pale frames and French windows for 1870-1949,
+  a few half-timbered medieval houses, coloured parapets for 1950-89. Shops have a traced interior, doors have arches and
+  panels, plaster is patched and stained. Decoration is invented per building, not surveyed; façades read from photos
+  get none. Wall pieces that arrive slightly tilted are merged, so no more blind triangles.
 - **One sky for everything** (2026-12-25, `docs/luz-ceu.js`): a spherical-harmonics light probe built from the current sky and ground
   replaces the hemisphere light, and window glass, fountain water, cars and trams reflect the same analytic sky (`ceuRefl`, no extra
   texture, so it also runs in light mode). Fine patterns (tiles, paving, waves) fade by pixel size instead of shimmering.

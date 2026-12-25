@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import { injetarLuzPostes } from './luz-postes.js';
 import { LC, GLSL_CEU } from './luz-ceu.js';
+import { ceu } from './ceu.js';
 
 // letreiros: fonte de 5 × 5 pontos (bit 0 = canto de cima, à esquerda) e palavras de até 6 letras, 5 bits por letra
 // (A B C D E F H I K L M N O P R S T U W G): MODE, CAFE, OPTIK, BUCH, SCHUHE, BISTRO, UHREN, BLUMEN, BAR, TEE, WEIN, KUNST, PAPIER, HOTEL, FOTO, MUSIK, BROT
@@ -472,10 +473,15 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura, so
 float fh21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float fhn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(fh21(i), fh21(i + vec2(1, 0)), f.x), mix(fh21(i + vec2(0, 1)), fh21(i + vec2(1, 1)), f.x), f.y); }
+// 1 se o trecho p → p + d cruza o retângulo lo–hi: a sombra que uma peça saliente joga na parede
+float fsomb(vec2 p, vec2 d, vec2 lo, vec2 hi) {
+  vec2 q = 1.0 / (d + vec2(1e-5)), a = (lo - p) * q, b = (hi - p) * q, m = min(a, b), M = max(a, b);
+  return step(max(max(m.x, m.y), 0.0), min(min(M.x, M.y), 1.0));
+}
 vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
 
   const GLSL_COR = `#include <color_fragment>
-  float fachJan = 0.0, fachAcesa = 0.0, fachH = 0.0, fachBump = 0.0, fachLoja = 0.0, fachLetr = 0.0, fachInt = 1.0; vec4 fachRefl = vec4(0.0); // reflexo do céu no vidro (rgb) e a parte de vidro (a)
+  float fachJan = 0.0, fachAcesa = 0.0, fachH = 0.0, fachBump = 0.0, fachLoja = 0.0, fachLetr = 0.0, fachInt = 1.0, fachSomb = 0.0; vec4 fachRefl = vec4(0.0); // reflexo do céu no vidro (rgb) e a parte de vidro (a)
   if (uJanelas > 0.5 || uTelhaDetalhe > 0.01) {
     float vPred = fh21(vec2(vPidF, 3.7));
     if (vFa.w < -0.5) {
@@ -526,6 +532,9 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
       vec3 eU = normalize(cross(vec3(0.0, 1.0, 0.0), nPar));
       if (dot(dFdx(vMundo), eU) * dFdx(u) + dot(dFdy(vMundo), eU) * dFdy(u) < 0.0) eU = -eU;
       vec3 vista = vec3(dot(olhoP, eU), olhoP.y, max(dot(olhoP, nPar), 0.08));
+      // o sol no mesmo referencial: uma peça que sai h metros joga a sombra em −solS·h (fachSomb só tira a luz direta)
+      vec3 solP = vec3(dot(uSolD, eU), uSolD.y, dot(uSolD, nPar));
+      vec2 solS = solP.z > 0.04 ? clamp(solP.xy / solP.z, -3.5, 3.5) : vec2(0.0);
       // material
       if (uFachada > 0.5) {
         if (mat > 0.5 && mat < 1.5) {
@@ -577,6 +586,13 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
         float cols = janFoto > 0.5 ? janFoto : max(1.0, floor(len / cwT + 0.5));
         float cw = len / cols, cu = u / cw, ci = clamp(floor(cu), 0.0, cols - 1.0), fu = cu - ci;
         vec3 cJan = vec3(0.0); float tem = 0.0; float vidro = 0.0;
+        // estilo (2026-12-25), pela época e por um sorteio do prédio; fachada lida de foto não ganha enfeite
+        float hS = fh21(vec2(vPidF, 71.0)), hT = fh21(vec2(vPidF, 72.0)), semFoto = step(janFoto + venFoto + jdim, 0.5);
+        float grund = ep > 1.5 && ep < 3.5 && mat < 1.5 ? semFoto * step(0.25, hS) : 0.0;          // 1870–1949: cornija, cordão, molduras claras
+        float enxaimel = centro > 0.5 && mat < 0.5 && nF > 1.5 && hS > 0.93 ? semFoto : 0.0;         // madeirame à vista em poucas casas medievais
+        float janela2 = ep < 0.5 && mat < 0.5 && hS < 0.45 ? semFoto : grund > 0.5 && hT > 0.72 ? 1.0 : 0.0; // porta-janela com guarda-corpo
+        float perto = 1.0 - smoothstep(${ceu.leve ? '0.018, 0.05' : '0.03, 0.10'}, lw);  // relevo de 5–30 cm
+        vec3 cPedra = mix(parede * 1.12, ${L('#cdbd9f')}, 0.55); // moldura clara das casas de 1900
         // janela em metros: altura ~metade do andar; largura = altura / 1,6 nas casas antigas, quase quadrada nas modernas
         float wHm = clamp(fh * mix(0.47, 0.55, hC), 1.15, 2.1);
         float wwm = ep > 1.5 ? wHm / 1.6 * mix(0.95, 1.12, hB) : wHm * mix(0.8, 1.15, hB);
@@ -585,6 +601,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
         float x0 = 0.5 - 0.5 * wwm / cw, wH = wHm / fh, y0 = clamp(0.9 / fh, 0.16, 0.34);
         if (y0 + wH > 0.92) y0 = max(0.05, 0.92 - wH);
         if (fita > 0.5) { wH = 0.48; y0 = 0.3; }
+        if (janela2 > 0.5 && ri > 0.5) { y0 = 0.05; wH = max(wH, min(0.78, 2.3 / fh)); }
         if (jdim > 0.5) { // medido na foto
           float jw = mod(jdim - 1.0, 21.0) / 20.0, jh = floor((jdim - 1.0) / 21.0) / 20.0;
           x0 = 0.5 - 0.5 * jw; wH = jh; y0 = clamp(0.45 * (1.0 - jh), 0.1, 0.3);
@@ -607,7 +624,30 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
             vec3 vid = mix(${L('#2a3238')}, ${L('#6f8a90')}, refl * mix(0.7, 1.0, hb2));
             // de perto: mercadoria e prateleiras lá dentro
             float merc = smoothstep(0.55, 0.78, fhn(vec2(u * 2.2, v * 2.6) + bi * 13.0)) * (1.0 - smoothstep(1.2, 2.2, v)) * dist;
-            vid = mix(vid, ${L('#9a8068')} * (0.6 + 0.6 * hb), merc * 0.5);
+            if (perto > 0.5 && dist > 0.3) {
+              // loja por dentro: expositores a 70 cm do vidro, estantes no fundo, assoalho e teto claros (o raio segue o olhar)
+              vec3 dl = vec3(-vista.xy / vista.z, 1.0); vec2 g0 = vec2(bu, v) + dl.xy * 0.08;
+              float fundoL = 3.4 + 1.6 * hb2, tH = h0 - 0.35;
+              float tx = dl.x < 0.0 ? g0.x / -dl.x : (bw - g0.x) / max(dl.x, 1e-4), ty = dl.y < 0.0 ? (g0.y - 0.12) / -dl.y : (tH - g0.y) / max(dl.y, 1e-4);
+              float tl = min(fundoL, min(tx, ty)); vec3 pl = vec3(g0, 0.0) + dl * tl; float luzL;
+              vec3 dl3;
+              if (tl >= fundoL - 1e-3) { // estantes: prateleiras a cada 45 cm com caixas de várias cores
+                vec2 ce = vec2(floor(pl.x / 0.32), floor(pl.y / 0.45)); float he = fh21(ce + bi * 7.0 + vPidF);
+                float cx = step(fract(pl.y / 0.45), 0.35 + 0.45 * he) * step(0.12, fract(pl.x / 0.32)) * step(pl.y, 2.3);
+                dl3 = mix(${L('#b9a88c')}, mix(mix(${L('#7d4a3c')}, ${L('#d8cdb0')}, step(0.4, he)), ${L('#48606b')}, step(0.75, he)), cx); luzL = 0.75;
+              } else if (tx < ty) { dl3 = ${L('#cfc6b4')} * 0.8; luzL = 0.6; }
+              else if (dl.y > 0.0) { dl3 = vec3(0.8); luzL = 1.0; dl3 += 0.8 * step(length(fract(pl.xz / vec2(1.4, 1.2)) - 0.5), 0.09); }
+              else { dl3 = ${L('#8a7052')} * (0.85 + 0.15 * step(0.5, fract(pl.x * 1.8))); luzL = 0.5; }
+              dl3 *= 1.0 - 0.4 * tl / fundoL;
+              vec3 pe = vec3(g0, 0.0) + dl * 0.7; float ne = floor(pe.x / 0.85), hx = fh21(vec2(ne, bi + vPidF)), dx = abs(fract(pe.x / 0.85) - 0.5) * 0.85;
+              if (tl > 0.7 && hx > 0.3) { // pedestal claro e a peça em cima: busto, vaso ou caixa
+                float al = 0.55 + 0.35 * hx, y = pe.y - al;
+                if (pe.y < al && dx < 0.24) { dl3 = ${L('#d9d3c6')} * 0.8; luzL = 0.7; }
+                else if (y > 0.0 && y < 0.75 && dx < (hx > 0.7 ? 0.19 * sqrt(max(0.0, 1.0 - pow(y / 0.38 - 1.0, 2.0))) : hx > 0.5 ? 0.17 * (1.0 - 0.6 * y / 0.75) : 0.16 * step(y, 0.35))) { dl3 = 0.75 * mix(mix(${L('#8e3b35')}, ${L('#3f5c6e')}, step(0.5, fract(hx * 13.0))), ${L('#caa65e')}, step(0.75, fract(hx * 29.0))); luzL = 0.65; }
+              }
+              float frL = 0.16 + 0.8 * pow(1.0 - vista.z, 3.0);
+              vid = mix(dl3 * 0.55, vid, frL); fachInt = mix(luzL * 1.25, 0.5, frL);
+            } else vid = mix(vid, ${L('#9a8068')} * (0.6 + 0.6 * hb), merc * 0.5);
             float np = hb < 0.5 ? 2.0 : 3.0, pw = (bw - 2.0 * ph) / np, pu = mod(bu - ph, pw);
             float esq = max(max(step(pu, 0.045), step(pw - 0.045, pu)), max(step(abs(v - 0.32), 0.035), step(abs(v - gt), 0.04)));
             if (hb > 0.6) esq = max(esq, step(abs(v - 2.45), 0.03));
@@ -643,10 +683,18 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
             cJan = parede * 0.86; tem = 1.0;  // pilar revestido, um tom abaixo do reboco
           }
         } else if (ehPorta > 0.5) {
-          float inP = step(0.3, fu) * step(fu, 0.7) * step(fv, 0.74);
-          vec3 cp = mix(${L('#4a3424')}, ${L('#5d6b70')}, step(0.5, fh21(vec2(vPidF, 21.0))));
-          cJan = cp * (0.9 + 0.2 * smoothstep(0.38, 0.4, abs(fu - 0.5) * 2.0)); tem = inP;
-          if (inP > 0.5 && fv > 0.5 && fv < 0.68 && abs(fu - 0.5) < 0.17) { cJan = vec3(0.03, 0.04, 0.05); vidro = 0.5; }
+          // porta em metros: 1–1,3 m de folha; em arco nas casas antigas (metade delas), bandeira de vidro, almofadas, moldura de pedra
+          float dx = (fu - 0.5) * cw, lp = min(0.5 + 0.15 * hT, cw * 0.3), hp = min(2.15, fh * 0.72), arco = antigo * step(0.5, hT);
+          float topo = hp + arco * sqrt(max(0.0, lp * lp - dx * dx)), topoM = hp + arco * sqrt(max(0.0, (lp + 0.16) * (lp + 0.16) - dx * dx)) + (1.0 - arco) * 0.16;
+          vec3 cp = hB < 0.35 ? ${L('#4a3424')} : hB < 0.6 ? ${L('#35463a')} : hB < 0.8 ? ${L('#5d6b70')} : ${L('#3a3f4c')};
+          if (abs(dx) < lp && v < topo) {
+            tem = 1.0; float ax = abs(dx) / lp, alm = step(0.2, ax) * step(ax, 0.82) * step(0.22, fract(v / 0.72)) * fino; // duas folhas, três almofadas
+            cJan = cp * (1.0 - 0.22 * alm) * (1.0 - 0.5 * step(abs(dx), 0.012) * fino);
+            if (v > hp - 0.42 && ax < 0.88) { cJan = vec3(0.03, 0.04, 0.05); vidro = 0.6; fachRefl.a = 1.0; }
+            fachSomb = max(fachSomb, (1.0 - step(v + solS.y * 0.2, topo) * step(abs(dx + solS.x * 0.2), lp)) * perto);
+          } else if (antigo > 0.5 && abs(dx) < lp + 0.16 && v < topoM) {
+            tem = 1.0; cJan = (centro > 0.5 ? ${L('#9c6350')} : cPedra) * (0.9 + 0.18 * fhn(vec2(u, v) * 5.0));
+          }
         } else if (ri < nF - 0.5 || nF < 1.5) {
           float yy = ri < 0.5 ? y0 + 0.1 : y0;
           float bdu = 0.07 / cw, bdv = 0.07 / fh; // caixilho de 7 cm
@@ -688,6 +736,8 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
               fachInt = mix(luzI, 0.25, fr);
             }
           }
+          // a verga e a ombreira fazem sombra no caixilho e no vidro
+          fachSomb = max(fachSomb, inW * perto * (1.0 - step(x0, fu + solS.x * 0.12 / cw) * step(fu + solS.x * 0.12 / cw, 1.0 - x0) * step(fv + solS.y * 0.12 / fh, yy + wH)));
           // cortina clara na metade de baixo de parte das janelas (casas, não escritórios)
           if (mat < 1.5 && sorteioC < 0.28) vid = mix(vid, ${L('#dcd8cc')}, step(fv, yy + wH * 0.55) * 0.75 * dist);
           // caixilho branco na maioria; creme ou cinza-claro em alguns; escritório: antracite ou alumínio
@@ -703,12 +753,24 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           if (ri < 0.5 && antigo > 0.5 && hC < 0.4 && inG > 0.5 && fino > 0.5 && (fract(u / 0.12) < 0.14 || abs(fv - yy - wH * 0.5) < 0.024 / fh)) { cJan = ${L('#26282a')}; vidro = 0.0; }
           // moldura de arenito vermelho (casas antigas da cidade velha) e peitoril
           float bm = 0.11 / cw, bv = 0.11 / fh;
-          float temMold = mat < 0.5 ? (centro > 0.5 ? step(hA, 0.6) : ep > 2.5 ? step(hA, 0.15) : 0.0) : 0.0;
+          float temMold = mat < 0.5 ? (centro > 0.5 ? step(hA, 0.6) : grund > 0.5 ? 1.0 : ep > 2.5 ? step(hA, 0.15) : 0.0) : 0.0;
           float inM = step(x0 - bm, fu) * step(fu, 1.0 - x0 + bm) * step(yy - bv, fv) * step(fv, yy + wH + bv);
-          if (temMold > 0.5 && inM > 0.5 && tem < 0.5) { cJan = ${L('#9a3b2e')} * (0.88 + 0.22 * fhn(vec2(u, v) * 6.0)); tem = 1.0; }
+          if (temMold > 0.5 && inM > 0.5 && tem < 0.5) { cJan = (grund > 0.5 ? cPedra : ${L('#96594a')}) * (0.88 + 0.22 * fhn(vec2(u, v) * 6.0)); tem = 1.0; }
           float peit = step(yy - 0.05, fv) * step(fv, yy) * step(x0 - 0.04, fu) * step(fu, 1.0 - x0 + 0.04) * step(0.5, fino);
           if (peit > 0.5 && tem < 0.5) { cJan = ${L('#cfc8bb')}; tem = 1.0; }
           float borda = temMold > 0.5 ? bm + 0.01 : 0.01;
+          // peitoril (8 cm para fora), moldura (4 cm) e, nas casas de 1900, a cornija sobre a janela (14 cm): cor e sombra
+          if (perto > 0.0 && tem < 0.5) {
+            vec2 pm = vec2(u - ci * cw, fv * fh), jl = vec2(x0 * cw, yy * fh), jh = vec2((1.0 - x0) * cw, (yy + wH) * fh);
+            float sb = fsomb(pm, solS * 0.08, vec2(jl.x - 0.08, jl.y - 0.08), vec2(jh.x + 0.08, jl.y));
+            if (temMold > 0.5) sb = max(sb, 0.8 * fsomb(pm, solS * 0.04, jl - 0.11, jh + 0.11));
+            if (grund > 0.5 && hT > 0.35 && (ri > 0.5 && ri < 2.5)) {
+              vec2 cl = vec2(jl.x - 0.2, jh.y + 0.14), ch = vec2(jh.x + 0.2, jh.y + 0.27);
+              if (all(greaterThan(pm, cl)) && all(lessThan(pm, ch))) { cJan = cPedra * mix(0.86, 1.08, step(cl.y + 0.07, pm.y)); tem = 1.0; }
+              else sb = max(sb, fsomb(pm, solS * 0.14, cl, ch));
+            }
+            fachSomb = max(fachSomb, sb * perto * (1.0 - tem));
+          }
           // venezianas de madeira (casas antigas de reboco): verde-acinzentadas, azuis e cinzas, não o verde saturado
           // fachada lida de foto sem cor de veneziana (ven) é fachada sem venezianas (Blaues Haus, Alte Universität…)
           float temVen = mat < 0.5 && (venFoto > 0.5 || (janFoto < 0.5 && antigo > 0.5 && fh21(vec2(vPidF, 31.0)) > 0.42)) ? 1.0 : 0.0;
@@ -732,6 +794,22 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
             float desc = r < 0.5 ? 0.0 : r < 0.78 ? mix(0.25, 0.6, fract(r * 9.0)) : r < 0.9 ? 1.0 : 0.1;
             if (yy + wH - fv < desc * wH) { cJan = cr * (1.0 - 0.16 * step(0.72, fract(fv * fh / 0.05)) * fino); vidro = 0.0; }
           }
+          // guarda-corpo de ferro das porta-janelas
+          if (janela2 > 0.5 && ri > 0.5 && inW > 0.5 && fv * fh < y0 * fh + 0.95 && perto > 0.2) {
+            float yg = fv * fh - y0 * fh, barra = max(step(fract(u / 0.11), 0.2), max(step(0.9, yg), step(yg, 0.06)));
+            cJan = mix(cJan, ${L('#2b2d30')}, barra * (0.35 + 0.65 * fino)); vidro *= 1.0 - barra * fino;
+          }
+          // parapeito colorido sob as janelas dos blocos de 1950–89
+          if (ep > 0.5 && ep < 1.5 && mat < 0.5 && semFoto > 0.5 && hS < 0.22 && tem < 0.5 && fu > x0 && fu < 1.0 - x0 && fv < yy - 0.06)
+            parede *= hT < 0.35 ? vec3(0.80, 0.88, 0.95) : hT < 0.7 ? vec3(0.95, 0.86, 0.72) : vec3(0.84, 0.90, 0.82);
+          // enxaimel: baldrame e frechal em cada andar, montantes ao lado das janelas e escoras cruzadas sob o peitoril
+          if (enxaimel > 0.5 && ri > 0.5 && tem < 0.5) {
+            float px = min(fu, 1.0 - fu) * cw, py = fv * fh, vig = max(step(py, 0.16), step(fh - py, 0.1));
+            vig = max(vig, max(step(px, 0.08), step(abs(px - x0 * cw + 0.08), 0.08)));
+            vig = max(vig, step(abs(py - y0 * fh + 0.1), 0.06));
+            float esc = py / max(y0 * fh, 0.2); if (esc < 1.0) vig = max(vig, step(abs(px / max(x0 * cw, 0.2) - esc), 0.13));
+            if (vig > 0.5) { cJan = ${L('#54402f')} * (0.85 + 0.3 * fhn(vec2(u * 2.0, v * 9.0))); tem = 1.0; }
+          }
           // escorrido de chuva sob o peitoril: listras verticais mais escuras que somem para baixo
           if (tem < 0.5 && ri > 0.5 && fu > x0 && fu < 1.0 - x0 && fv < yy) {
             float esc = (1.0 - smoothstep(0.0, 0.45, yy - fv)) * smoothstep(0.35, 0.8, fhn(vec2(u * 14.0, v * 0.7) + wseed * 3.0));
@@ -742,11 +820,36 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           // soco de 50 cm: arenito vermelho na cidade velha, pedra cinza nas outras casas antigas
           float rb = floor(v / 0.25), bj = u / 0.7 + 0.5 * mod(rb, 2.0);
           float j = smoothstep(0.0, 0.07, fract(bj)) * smoothstep(0.0, 0.1, fract(v / 0.25));
-          vec3 cSoco = centro > 0.5 && hB < 0.85 ? ${L('#8a3b34')} : ${L('#8a857c')};
+          vec3 cSoco = centro > 0.5 && hB < 0.85 ? ${L('#845548')} : ${L('#8a857c')};
           cJan = cSoco * mix(0.8, 1.0, j) * (0.9 + 0.2 * fh21(vec2(floor(bj), rb))); tem = 1.0; vidro = 0.0;
         }
         // escorrido sob o beiral (o telhado pinga na parede): faixa irregular mais escura no alto
         if (mat < 2.5) parede *= 1.0 - 0.10 * (1.0 - smoothstep(0.0, 1.4, hW - v)) * smoothstep(0.3, 0.7, fhn(vec2(u * 3.0, 1.0) + wseed));
+        // cornija sob o beiral, cordão entre andares, cunhais e térreo com fiadas (relevo do prédio inteiro)
+        if (perto > 0.0 && antigo > 0.5 && mat < 1.5 && enxaimel < 0.5 && semFoto > 0.5) {
+          float dTopo = hW - v, cn = grund > 0.5 ? 0.42 : 0.2, sn = grund > 0.5 ? 0.32 : 0.14, sb = 0.0;
+          if (hW > 5.0) {
+            if (dTopo < cn && dTopo > -0.02) { // três filetes, o de cima mais saliente
+              float fl = floor(dTopo / cn * 3.0); cJan = (grund > 0.5 ? cPedra : parede * 1.05) * (fl < 0.5 ? 1.05 : fl < 1.5 ? 0.86 : 0.95); tem = mix(tem, 1.0, perto); vidro *= 1.0 - perto; soco = 0.0;
+            } else { float al = max(solS.y, 0.0) * sn; sb = 1.0 - smoothstep(al, al + 0.04 + lw, dTopo - cn); if (al < 0.02) sb = 0.0; parede *= 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.5, dTopo - cn)); }
+          }
+          if (grund > 0.5 && nF > 1.5) {
+            float yc = ehLoja > 0.5 ? h0 : fh, dc = yc - v; // cordão sobre o térreo
+            if (dc < 0.0 && dc > -0.2 && tem < 0.5) { cJan = cPedra * mix(0.88, 1.06, step(dc, -0.1)); tem = perto; }
+            else if (dc > 0.0) { float al = max(solS.y, 0.0) * 0.1; sb = max(sb, (1.0 - smoothstep(al, al + 0.02 + lw, dc)) * step(0.02, al)); }
+            float yq = v / 0.36, lq = mod(floor(yq), 2.0) < 0.5 ? 0.62 : 0.4, uq = min(u, len - u);
+            float jq = 1.0 - smoothstep(0.05, 0.1, min(fract(yq), 1.0 - fract(yq)));
+            if (hT < 0.55 && uq < lq && len > 6.0 && tem < 0.5) { cJan = cPedra * (1.0 - 0.22 * jq * perto) * (0.94 + 0.1 * fh21(vec2(floor(yq), hS))); tem = perto; }
+            else if (ri < 0.5 && ehLoja < 0.5 && hT > 0.3 && tem < 0.5) parede *= 1.0 - 0.2 * jq * perto;
+          }
+          fachSomb = max(fachSomb, sb * perto);
+        }
+        // reboco remendado e manchado: placas de outro tom e o pé da parede encardido, irregular
+        if (mat < 0.5 && ep > 0.5 && perto > 0.0) {
+          float mz = fhn(vec2(u, v) * 0.45 + wseed * 71.0) + 0.35 * fhn(vec2(u, v) * 2.1);
+          parede *= 1.0 - 0.07 * perto * smoothstep(0.78, 0.84, mz);
+          parede *= 1.0 - 0.16 * perto * (1.0 - smoothstep(0.15, 0.5 + 0.9 * fhn(vec2(u * 1.3, wseed * 9.0)), v));
+        }
         // lintel/cordão entre andares nas casas de reboco
         if (mat < 0.5 && fv < 0.035 && ri > 0.5 && tem < 0.5) parede *= 0.93;
         // faixas de andar de longe (2026-12-09, o Living Utrecht): quando a janela já virou média, o prédio ainda mostra os
@@ -767,6 +870,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           fachRefl.a *= 0.4 + 0.6 * dist;
         }
         fachJan = vidro * fachInt; // à noite a sala acesa: teto e fundo claros, assoalho e laterais mais escuros
+        fachSomb *= smoothstep(0.04, 0.12, solP.z) * (1.0 - uNoite);
         if (tem > 0.5 && soco < 0.5) fachBump = 0.0;
         fachAcesa = step(fachLoja > 0.5 ? 0.12 : 0.55, fh21(vec2(ci, ri) + vPidF * 0.618 + wseed * 3.1));
       } else {
@@ -808,6 +912,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
         .replace('#include <common>', `#include <common>\nvarying vec4 vFa; flat varying vec4 vFb; flat varying float vPidF; uniform float uFachada; uniform float uJanelas; uniform float uTelhaDetalhe; uniform float uFotoTelhado;\n${GLSL_CEU}\n${GLSL_LETRAS}\n${GLSL_FUNCOES}`)
         .replace('#include <color_fragment>', GLSL_COR)
         .replace('#include <normal_fragment_maps>', GLSL_BUMP)
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.directDiffuse *= 1.0 - 0.9 * fachSomb;') // sombra das molduras, cornijas e vergas: só na luz direta
         // a grade de janelas acesas antiga (2,7 x 3,2 m) dá lugar à grade real das fachadas
         .replace('if (uNoite > 0.01 && vEstado < 0.5) {', 'if (false) {')
         .replace('#include <emissivemap_fragment>', GLSL_NOITE);

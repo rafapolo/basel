@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import { fatiarInstancias } from './blocos.js';
 
 const hash = (i) => { let x = Math.imul(i + 1, 0x9e3779b1); x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b); return ((x ^ (x >>> 13)) >>> 0) / 4294967296; };
-const MADEIRAS = ['#3b2a1e', '#4a3424', '#2f4a36', '#1f3a2c', '#5a3a26', '#6b4a2e', '#2b2f3a', '#7a2f26'];
-const ARENITO = ['#a4503c', '#9a3b2e', '#b0604a'], REBOCO = ['#cfc8bb', '#b9b4a8', '#9d9a92', '#ddd6c6'];
+const MADEIRAS = ['#3b2a1e', '#4a3424', '#2f4a36', '#1f3a2c', '#5a3a26', '#6b4a2e', '#2b2f3a', '#5e3a33'];
+const ARENITO = ['#9c6350', '#96594a', '#a56f5c'], REBOCO = ['#cfc8bb', '#b9b4a8', '#9d9a92', '#ddd6c6'];
 const PORTAO = ['#6e7377', '#8b8f8c', '#4b5d52', '#a0a39f'], METAL = ['#5d6366', '#7a7f80'];
 
 export async function criarPortas({ cena, altura, ceu, U, leve = false, cotaPonte = () => null, base = 'data/' }) {
