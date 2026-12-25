@@ -151,6 +151,24 @@ Conferido em swiftshader a ~1,7 m e de cima (capturas fora do repositório).
   rótulos (projetar o centro de cada prédio do `data/22-fachadas-reno/predios.json` na câmera da torre) bate com
   «Basel Blick vom Münster 4.JPG», mas não deu tempo de ler casa a casa.
 
+## Terceira rodada (2026-12-25)
+
+- **Metade das paredes sem janelas** (`docs/fachadas.js`): os dois triângulos de um retângulo torcido caíam em grupos
+  diferentes, porque a chave usa a distância à origem do mapa e, a centenas de metros dela, 1° na normal são metros. Agora
+  juntam-se os que dividem uma aresta não vertical. Na abertura, 223.713 → 127.132 paredes; montar custa ~50 ms a mais.
+- **Messe**: térreo de vidro contínuo no lugar das lojinhas com toldo; a pele trançada sem pontas cortadas (u contínuo entre
+  facetas em `script/centro.py` e costura da textura).
+- **Cais da Schifflände**: os dentes cinza eram o relevo furando o muro; a face avançou 1,4 m sobre a rampa. No Rheinsprung,
+  visto do rio, não apareceram.
+- **Oberer Rheinweg casa a casa**: 18 casas (17–19, 25–27, 33–47, 53, 63, 73–81) lidas de «Basel Blick vom Münster 4.JPG» em
+  `script/leitura_oberer_rheinweg.json`, casadas pela projeção da câmera na torre (divisas a até 10 px). As cores são de
+  leitura visual, a foto é de dia nublado. **Falta:** 29, 31, 49, 57, 59, 69 e 71, atrás das árvores, e 83.
+- **Arenito** (`script/predios.py`): só igrejas de pedra e poucos edifícios nomeados; 226 sólidos no recorte e 41 no cantão
+  passaram de tijolo a reboco. A lista de igrejas rebocadas é de memória, sem foto conferida uma a uma.
+- Miudezas da rua conferidas de perto: máquinas de bilhete, parquímetro, reciclagem, recarga, painel, sanitário, armário e
+  placas de trilha estão no lugar, de frente para o lado certo.
+- Já estavam feitas e seguiam na lista: vitrines nos blocos do cantão e colisão da e-bike com o mobiliário.
+
 ## Como conferir
 
 Repetir as vistas a 1,7 m (posição da câmera, `controls.minDistance = 0.05`, alvo 30 cm à frente) nos mesmos pontos e
