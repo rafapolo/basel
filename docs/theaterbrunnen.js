@@ -11,6 +11,7 @@
 // Poucas chamadas de desenho, como tinguely.js: borda (1), água (1), ferro (1, o movimento no shader de vértice) e jatos
 // (1, gotas calculadas no shader).
 import * as THREE from 'three';
+import { injetarReflexo } from './luz-ceu.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // contorno da bacia (x, z locais), sentido do OSM
@@ -49,15 +50,21 @@ export function criarTheaterbrunnen(g, { altura, leve = false } = {}) {
     m.name = 'Tinguely-Brunnen (borda)'; m.receiveShadow = true; m.castShadow = !leve; grupo.add(m);
   }
 
-  // ---------- água: espelho escuro e raso (a bacia é pintada de preto), ondas pela normal, mais agitadas perto das máquinas ----------
+  // ---------- água: rasa e azul-clara (pedido de 2026-12-25; era um espelho preto), ondas pela normal, mais agitadas perto das máquinas ----------
   {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x1f2a28, roughness: 0.06, metalness: 0.25 });
+    const mat = new THREE.MeshStandardMaterial({ color: 0x8fcfe6, roughness: 0.07, metalness: 0 });
     mat.userData.semNeve = true;
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, { uTempo, uLuz });
+      injetarReflexo(s, { f0: 0.03, forca: 0.8, linha: 0.2 }); // o céu e as casas na água (luz-ceu.js)
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vTb;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTb = position.xz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vTb; uniform float uTempo; uniform float uLuz;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  { // luz que dança no fundo raso (cáusticas), sobre o azul-claro
+    vec2 pA = vTb * 1.9; float t = uTempo * 0.7;
+    float ca = sin(pA.x + t + 1.7 * sin(pA.y * 0.8 - t * 0.6)) * sin(pA.y * 1.1 - t * 0.8 + 1.5 * sin(pA.x * 0.9 + t * 0.5));
+    diffuseColor.rgb *= 0.86 + 0.4 * pow(1.0 - abs(ca), 5.0); }`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   { float ag = 0.1 + 0.25 * (0.5 + 0.5 * sin(vTb.x * 0.7 + 1.3) * sin(vTb.y * 0.6 - 0.4));
     vec3 dn = vec3(sin(vTb.x * 4.7 + uTempo * 2.1) + sin(vTb.y * 3.9 - uTempo * 1.8) + 0.6 * sin(length(vTb - vec2(1.7, -5.0)) * 8.0 - uTempo * 5.0), 0.0,

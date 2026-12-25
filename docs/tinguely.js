@@ -11,6 +11,7 @@
 // pontos calculados no shader, sem custo de CPU). Sem sombra projetada, como o resto do cantão; a neve pega na pedra e no
 // ferro (cidade.js), não na água.
 import * as THREE from 'three';
+import { injetarReflexo } from './luz-ceu.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const C = [1678.4, 13.5, -104.0]; // centro da bacia e cota do chão
@@ -57,15 +58,21 @@ export function criarTinguely(g, leve) {
     m.name = 'Tinguely (pedra)'; m.receiveShadow = true; grupo.add(m);
   }
 
-  // ---------- água: disco escuro e espelhado, ondas pela normal (mais agitada perto da escultura); de noite, o brilho dos holofotes ----------
+  // ---------- água: disco azul-claro com o céu refletido, ondas pela normal (mais agitada perto da escultura); de noite, o brilho dos holofotes ----------
   {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x3c4f4a, roughness: 0.07, metalness: 0.2 });
+    const mat = new THREE.MeshStandardMaterial({ color: 0x8fcfe6, roughness: 0.07, metalness: 0 });
     mat.userData.semNeve = true;
     mat.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, { uTempo, uLuz });
+      injetarReflexo(s, { f0: 0.03, forca: 0.8, linha: 0.2 }); // o céu e as casas na água (luz-ceu.js)
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vTg;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTg = position.xz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vTg; uniform float uTempo; uniform float uLuz;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  { // luz que dança no fundo raso (cáusticas), sobre o azul-claro
+    vec2 pA = vTg * 1.9; float t = uTempo * 0.7;
+    float ca = sin(pA.x + t + 1.7 * sin(pA.y * 0.8 - t * 0.6)) * sin(pA.y * 1.1 - t * 0.8 + 1.5 * sin(pA.x * 0.9 + t * 0.5));
+    diffuseColor.rgb *= 0.86 + 0.4 * pow(1.0 - abs(ca), 5.0); }`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   { float r = length(vTg), ag = 0.12 + 0.3 * smoothstep(4.5, 0.5, r);
     vec3 dn = vec3(sin(vTg.x * 5.0 + uTempo * 2.2) + sin(vTg.y * 4.3 - uTempo * 1.9) + 0.8 * sin(r * 9.0 - uTempo * 5.0), 0.0,
