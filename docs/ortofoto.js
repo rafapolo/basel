@@ -106,12 +106,17 @@ export function criaOrtofoto(THREE, renderer, controls, base = 'data/ortofoto/')
       foto = mix(foto, vec3(lum) * vec3(1.06, 0.98, 0.9), (1.0 - smoothstep(0.08, 0.3, lum)) * 0.7);
       // copa de árvore vizinha que a foto deita sobre o telhado: verde vira cinza quente
       foto = mix(foto, vec3(lum) * vec3(1.04, 1.0, 0.94), smoothstep(0.015, 0.08, foto.g - max(foto.r, foto.b)) * 0.8);
+      // a foto já traz o sol dela, e com a luz da cena por cima cascalho e manta saíam brancos e lilases (2026-12-25): o claro
+      // é comprimido até ~0,30 (cascalho, concreto velho) e o que é quase cinza vira cinza quente; painéis e plantas ficam
+      { float l2 = dot(foto, vec3(0.299, 0.587, 0.114)), croma = max(foto.r, max(foto.g, foto.b)) - min(foto.r, min(foto.g, foto.b));
+        foto = mix(vec3(l2) * vec3(1.05, 1.0, 0.93), foto, smoothstep(0.12, 0.4, croma / max(l2, 0.02)));
+        foto *= 0.30 * (1.0 - exp(-l2 / 0.30)) / max(l2, 0.01); }
       // água inclinada: a cor é da telha do prédio (vértice); da foto fica só a luz e a sombra (o pátio e o vizinho
       // que a foto deita no telhado somem). Manchas de idade e musgo nas águas viradas para o norte
       vec3 nC = nO.y < 0.0 ? -nO : nO;
       vec2 pT = vMundo.xz;
       float idade = 0.88 + 0.24 * fhn(pT * 0.35);
-      vec3 telha = diffuseColor.rgb * idade * clamp(0.78 + 0.55 * (lum - 0.35), 0.7, 1.15);
+      vec3 telha = diffuseColor.rgb * idade * clamp(0.78 + 0.45 * (lum - 0.35), 0.66, 0.95);
       float musgo = smoothstep(0.15, 0.55, -nC.z) * smoothstep(0.45, 0.8, fhn(pT * 0.8) * 0.7 + 0.3 * fhn(pT * 4.0));
       telha = mix(telha, vec3(0.30, 0.31, 0.21), musgo * 0.35);
       // 2026-12-09 (o Living Utrecht): a telha só dava a luz da foto e os telhados de longe saíam num vermelho uniforme;
