@@ -36,9 +36,9 @@ mechanics are our own. It is not a copy of his interface.
 - **The Rhine** (`docs/agua.js`, data from `script/reno.py` -> `docs/data/reno.json`): OSM river polygon (way 1467859273, ODbL) instead of a height threshold, planar reflection of the buildings plus Preetham sky colours (off in light mode), waves travelling north-west (downstream), foam along the banks and around the bridge piers, water colour from the live data.bs.ch temperature (100046, CC BY 4.0) and turbidity (100323, CC0) with an offline snapshot, sandstone quay walls, bridge piers and bank stairs as geometry.
 - **Light and sky** (`docs/ceu.js`): the real sun for Basel (47.557 N, 7.59 E; SunCalc formulas, EU daylight saving) with time and date
   controls in the panel (`?hora=15.5&data=2026-06-21`; by default it opens at the current time and date in Basel, Europe/Zurich, and follows the clock until you move the controls); physical sky (Preetham) with the fog taken from the same
-  sky, AgX tone mapping (ACES in light mode) with slow auto-exposure, cascaded shadow maps (3 cascades), ambient occlusion (GTAO, half resolution) and bloom
+  sky, AgX tone mapping (the same curve in both modes, `docs/luz-ceu.js`) with slow auto-exposure, cascaded shadow maps (3 cascades), ambient occlusion (GTAO, half resolution) and bloom
   at night only. The "night" switch slides to 22:30 and back. **Light mode** (`?leve=1`, automatic on phones): no CSM, GTAO or bloom.
-- **Trees and green** (`docs/arvores.js`, data from `script/arvores.py`): 1,195 trees of the Basel tree register (data.bs.ch 100052, CC BY 4.0) plus 193 OSM-only trees, instanced per genus class with 3 LODs, wind sway, autumn colours and leaf fall driven by `ceu.estado().data`, bare branches in winter; OSM lawns and gardens draped on the terrain. Height comes from age and genus (the register has no height); crowns are calibrated against the 2024 canopy cover (100357). `?arvores=0` turns it off.
+- **Trees and green** (`docs/arvores.js`, data from `script/arvores.py`): 1,195 trees of the Basel tree register (data.bs.ch 100052, CC BY 4.0) plus 193 OSM-only trees, instanced per genus class with 4 LODs (leaf-card crowns that let the sun through; the farthest LOD casts no shadow), wind sway, autumn colours and leaf fall driven by `ceu.estado().data`, bare branches in winter; OSM lawns and gardens draped on the terrain. Height comes from age and genus (the register has no height); crowns are calibrated against the 2024 canopy cover (100357). `?arvores=0` turns it off.
 - **Street details** (`docs/detalhes.js`, positions in `docs/data/detalhes.json` from `script/detalhes.py`): fountains with water and jets,
   street lamps that light up at night (glow in the bloom plus a light pool on the ground), benches, bins, bike racks, café awnings,
   tables with or without parasols and bistro tables, placed from OSM `outdoor_seating` (parasols 20 April to 10 October, from the date of `ceu.estado()`), generic shop signs, Basel flags on public buildings,
@@ -55,6 +55,11 @@ mechanics are our own. It is not a copy of his interface.
   (contact shadow plus a sun shadow stretched away from the sun, no shadow map); cars are a rounded lofted body with a
   sloped windscreen; windows have the glass recessed 14 cm behind the reveal and a traced room behind it (back wall,
   sides, ceiling, floor, a shelf or a picture), with the sky reflection growing at grazing angles.
+- **One sky for everything** (2026-12-25, `docs/luz-ceu.js`): a spherical-harmonics light probe built from the current sky and ground
+  replaces the hemisphere light, and window glass, fountain water, cars and trams reflect the same analytic sky (`ceuRefl`, no extra
+  texture, so it also runs in light mode). Fine patterns (tiles, paving, waves) fade by pixel size instead of shimmering.
+  The Rhine mirror draws only what shows in the water, every other frame while the camera moves and one in six when it is
+  still. `?expo=` overrides the exposure for comparisons.
 - **The look of a miniature** (2026-12-09, after [Living Utrecht](https://living.aprxi.com/)): AgX tone mapping with a final
   colour and sharpening pass (CAS) that also scales the internal resolution up to the screen's (`ceu.js`), stronger ambient
   occlusion, a layered haze that integrates an exponential height layer (`bruma.js`: the far city fades from the street,
