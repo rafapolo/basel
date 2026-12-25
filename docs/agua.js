@@ -383,7 +383,7 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
         vec2 d = normalize(F * c + P * s);
         float k = 6.2832 / comp[i], w = sqrt(9.81 * k) * 0.8 + 0.6; // um pouco mais rápido que a água parada: lê-se a correnteza
         float fase = dot(d, p) * k - w * t + float(i) * 2.17 + sin(dot(P, p) * 0.05 * float(i + 1)) * 1.5;
-        g += d * cos(fase) * amp[i] * k * smoothstep(1.5, 5.0, comp[i] / px);
+        g += d * cos(fase) * amp[i] * k * smoothstep(3.0, 9.0, comp[i] / px);
       }
       // ruído fino arrastado pela corrente
       vec2 a = p * 0.55 - F * t * 0.9, b = p * 1.3 + P * t * 0.3 - F * t * 1.4;
@@ -493,7 +493,10 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
         alfa *= 1.0 - smoothstep(80.0, 650.0, length(max(dr, 0.0)));
         alfa *= texture2D(uPais, (p + uPaisJ) / (2.0 * uPaisJ)).r;
       }
+      if (uRefl < 0.5) cor *= 1.0 - 0.6 * uNoite; // sem o espelho, o céu refletido sozinho clareava o rio de noite
       gl_FragColor = vec4(cor, alfa);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }`;
   function aplicaCores() { U.uRasa.value = cRasa; U.uFunda.value = cFunda; }
 
@@ -544,7 +547,23 @@ export async function criaAgua({ THREE, cena, renderer, camera, meta, altura, ru
       Object.assign(mat.uniforms, U); // o Reflector clona os uniformes: volta aos compartilhados
       // a sombra já foi desenhada neste quadro; o desenho espelhado a reaproveita
       const antes = malha.onBeforeRender;
-      malha.onBeforeRender = (r, s, c) => { const a = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false; antes.call(malha, r, s, c); r.shadowMap.autoUpdate = a; };
+      // o espelho redesenhava a cidade inteira a cada quadro (~20 ms num M4, 2026-12-25). Agora:
+      //  - só o que se vê na água: prédios, marcos, pontes, árvores e margem; gente, móveis e gramados (ceu.semAO) ficam fora,
+      //    menos de noite, quando as luzes da rua fazem as colunas no rio;
+      //  - um quadro sim, um não (com as ondas, o atraso de um quadro não se percebe); com a câmera parada, um em cada seis;
+      //  - nada quando se está no meio das ruas, longe da margem, com as casas tapando o rio
+      const mAnt = new Float32Array(16); let nq = 0, feito = false; const esc = [];
+      malha.onBeforeRender = (r, s, c) => {
+        if (s.overrideMaterial) return; // passe de normais do GTAO: refletiria as normais (rio azul e rosa) e contaria como quadro
+        const m = c.matrixWorld.elements, p = c.position; nq++;
+        let andou = false; for (let i = 0; i < 16; i++) if (Math.abs(m[i] - mAnt[i]) > 1e-4) { andou = true; break; }
+        if (feito && (nq % (andou ? 2 : 6) || (p.y < altura(p.x, p.z) + 25 && dsig(p.x, p.z) < -120))) return;
+        for (let i = 0; i < 16; i++) mAnt[i] = m[i];
+        feito = true; esc.length = 0;
+        if (ceu.estado().noite < 0.3) for (const o of ceu.semAO) if (o.visible && o !== malha) { o.visible = false; esc.push(o); }
+        const a = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false;
+        try { antes.call(malha, r, s, c); } finally { r.shadowMap.autoUpdate = a; for (const o of esc) o.visible = true; }
+      };
       const rt = malha.getRenderTarget();
       ceu.reflexoRT = rt;
       addEventListener('resize', () => { rt.setSize(Math.round(innerWidth * 0.5 * pr), Math.round(innerHeight * 0.5 * pr)); });

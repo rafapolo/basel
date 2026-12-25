@@ -54,6 +54,16 @@ export function soltarAposSubir(...attrs) { for (const a of attrs) a.onUpload(fu
 // escondida além de `dist` metros da câmera (atualizarLOD, no laço). Devolve um Group que faz as vezes da malha original
 // (.visible, .material, .name); a geometria e o material são os mesmos (compartilhados na GPU).
 const LOD_ITENS = [];
+// malha indexada única (trilhos, meio-fio) em blocos de `lado` m, cada um com o próprio corte e escondido além de `dist` m
+// (2026-12-25): os 773 mil triângulos dos dois iam inteiros em todo passe, mesmo vistos de um beco
+export function emBlocos(THREE, malha, lado = 250, dist = 800) {
+  const g = malha.geometry, idx = g.index.array, pos = g.attributes.position.array;
+  const { ordem, faixas } = ordenarPorBloco(idx.length / 3, (t, s) => { const a = idx[t * 3] * 3; s[0] = pos[a]; s[1] = pos[a + 2]; }, lado);
+  permutar(idx, ordem, 3);
+  const r = new THREE.Group(); r.name = malha.name; r.material = malha.material;
+  for (const m of malhasPorBloco(THREE, g, malha.material, faixas, pos, malha.name)) { m.receiveShadow = malha.receiveShadow; m.castShadow = malha.castShadow; m.renderOrder = malha.renderOrder; m.userData.lodDist = dist; LOD_ITENS.push(m); r.add(m); }
+  return r;
+}
 export function fatiarInstancias(THREE, im, lado = 120, dist = 400) {
   const n = im.count, m4 = new THREE.Matrix4(), v = new THREE.Vector3(), cel = new Map();
   for (let i = 0; i < n; i++) {
@@ -82,7 +92,7 @@ export function atualizarLOD(camera, agora = performance.now()) {
   camAntLOD.x = p.x; camAntLOD.y = p.y; camAntLOD.z = p.z; camAntLOD.t = agora;
   let mudou = false;
   for (const m of LOD_ITENS) {
-    const s = m.boundingSphere, ex = s.center.x - p.x, ey = s.center.y - p.y, ez = s.center.z - p.z;
+    const s = m.boundingSphere ?? m.geometry.boundingSphere, ex = s.center.x - p.x, ey = s.center.y - p.y, ez = s.center.z - p.z;
     const vis = Math.sqrt(ex * ex + ey * ey + ez * ez) - s.radius < m.userData.lodDist;
     if (m.visible !== vis) { m.visible = vis; mudou = true; }
   }

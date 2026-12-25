@@ -6,7 +6,8 @@
 // criarChao(THREE, { meta, ruas, orto, nivelReno }) -> { malha, altura, grupo, ruas(on) }
 import { decodifica, baixaBin } from './compacta.js';
 import { injetarLuzPostes } from './luz-postes.js';
-import { ordenarPorBloco, permutar, malhasPorBloco, fatiarInstancias } from './blocos.js';
+import { ordenarPorBloco, permutar, malhasPorBloco, fatiarInstancias, emBlocos } from './blocos.js';
+import { ceu } from './ceu.js';
 import { rebaixarEscadas } from './escadarias.js';
 
 // cota da ponta de uma ponte do OSM: a ponta costuma cair na beira do cais, onde o relevo já despenca para o rio
@@ -63,6 +64,8 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
     c.toArray(cores, k * 3);
   }
   if (ajuste) ajuste({ count: nv, getX: (k) => pos[k * 3], getY: (k) => pos[k * 3 + 1], getZ: (k) => pos[k * 3 + 2], setX: (k, v) => { pos[k * 3] = v; }, setY: (k, v) => { pos[k * 3 + 1] = v; }, setZ: (k, v) => { pos[k * 3 + 2] = v; } }, cores); // ganchos do Reno (agua.js)
+  // buraco de ~3 m no gramado diante da fonte da Theaterplatz (uma falha do relevo, não um poço): volta à cota do entorno
+  for (let v = 0; v < pos.length; v += 3) if (Math.hypot(pos[v] - 91.5, pos[v + 2] - 504) < 7 && pos[v + 1] < 19.3) pos[v + 1] = 19.3;
   rebaixarEscadas(pos); // os degraus do Theater Basel (escadarias.js) ficam sobre o relevo, não atravessados por ele
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -208,7 +211,9 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     // fora do recorte (a folga de 6 m) a máscara não vale: o ClampToEdge esticaria a última coluna dela pela folga (2026-12-06)
     float dentroR = step(0.0, uvR.x) * step(uvR.x, 1.0) * step(0.0, uvR.y) * step(uvR.y, 1.0); ra *= dentroR; rb *= dentroR;
     float dist = length(vViewPosition);
-    float perto = (1.0 - smoothstep(35.0, 170.0, dist)) * uRuasOn;
+    // o desenho das pedras some quando elas ficam menores que o pixel (fwidth), não só pela distância: rasante, cintilava
+    vec2 fwC = fwidth(vChaoP); float pxC = max(fwC.x, fwC.y);
+    float perto = (1.0 - smoothstep(35.0, 170.0, dist)) * (1.0 - smoothstep(0.05, 0.16, pxC)) * uRuasOn;
     float asf = ra.r, pav = ra.g, cal = ra.b, ao = rb.g;
     float cobre = clamp(asf + pav + cal, 0.0, 1.0) * uRuasOn;
     if (cobre > 0.003 || rb.b + rb.r > 0.003) {
@@ -248,7 +253,7 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
       // paralelepípedo abaulado (até 2 cm no meio da pedra), laje com junta afundada, asfalto com grão
       float domo = (1.0 - junta) * (0.6 + 0.4 * hsh(cel + 3.0));
       float laje = 1.0 - jl;
-      gRelevo = rente * (pav * 0.02 * domo + cal * 0.006 * laje + asf * 0.003 * hsh(floor(vChaoP * 40.0))) / cobMat * cobre;
+      gRelevo = rente * (pav * 0.02 * domo + cal * 0.006 * laje + asf * 0.003 * (1.0 - smoothstep(0.006, 0.02, pxC)) * hsh(floor(vChaoP * 40.0))) / cobMat * cobre;
       // manchas de óleo e de chuva no asfalto
       float oleo = smoothstep(0.62, 0.8, fbm(vChaoP * 1.7 + 11.0)) * asf;
       rua *= 1.0 - 0.25 * oleo * rente;
@@ -275,7 +280,19 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     // fora das ruas, de perto (até ~140 m): a foto aérea (10–25 cm por pixel) vista rente vira um borrão liso; ganha manchas
     // largas e um grão leve, como terra batida, grama rala e cascalho, para não parecer uma foto esticada
     { float pertoD = (1.0 - smoothstep(25.0, 140.0, length(vViewPosition))) * (1.0 - clamp(cobre, 0.0, 1.0));
-      if (pertoD > 0.01) diffuseColor.rgb *= 1.0 + pertoD * (0.2 * (fbm(vChaoP * 1.7) - 0.5) + 0.1 * (vnoise(vChaoP * 7.0) - 0.5));
+      if (pertoD > 0.01) {
+        // o que a foto mostra verde vira grama (tufos e fios); o resto, praça e pátio, calçamento de pedra em fiadas (2026-12-25)
+        vec3 cF = diffuseColor.rgb;
+        float veg = smoothstep(0.02, 0.14, (cF.g - max(cF.r, cF.b)) / max(cF.g, 1e-3));
+        vec2 fwD = fwidth(vChaoP); float pxD = max(fwD.x, fwD.y), fD = pertoD * (1.0 - smoothstep(0.05, 0.16, pxD));
+        float tufo = vnoise(vChaoP * 5.0) * 0.5 + vnoise(vChaoP * 23.0) * 0.5;
+        vec3 cG = cF * vec3(0.92, 1.06, 0.72) * (0.62 + 0.76 * tufo);
+        vec2 qD = vChaoP / vec2(0.21, 0.14); float fiD = floor(qD.y); qD.x += hsh(vec2(fiD, 5.0)) * 4.0;
+        vec2 frD = fract(qD); float juD = 1.0 - smoothstep(0.0, 0.14, min(min(frD.x, 1.0 - frD.x) * 0.8, min(frD.y, 1.0 - frD.y)));
+        vec3 cP = cF * (0.8 + 0.36 * hsh(floor(qD))) * (1.0 - 0.45 * juD);
+        diffuseColor.rgb = mix(cF * (1.0 + pertoD * 0.25 * (fbm(vChaoP * 1.7) - 0.5)), mix(cP, cG, veg), fD);
+        gRelevo += fD * mix((1.0 - juD) * 0.012, tufo * 0.02, veg);
+      }
     }
   }`)
       // encosta íngreme (as margens do Reno sob a Pfalz e o Rheinsprung, os taludes): a foto aérea, vista de cima, esticava
@@ -362,7 +379,7 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     }
     if (gs.length) {
       const m = new THREE.Mesh(fundir(gs), new THREE.MeshStandardMaterial({ color: 0x9a948a, roughness: 0.85 }));
-      m.receiveShadow = true; m.castShadow = true; m.name = 'meio-fio'; grupo.add(m);
+      m.receiveShadow = true; m.castShadow = false; m.name = 'meio-fio'; { const b = emBlocos(THREE, m, 250, 600); ceu.semAO.push(b); grupo.add(b); } // sem sombra própria: 14 cm não se veem no mapa de sombra; de longe a máscara da rua já desenha a calçada
     }
   }
   // bonde: dois trilhos a 1 m (bitola métrica, eixo a eixo), fio a 5,6 m e postes a cada ~32 m
@@ -430,7 +447,7 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     }
     if (trilhos.length) {
       const m = new THREE.Mesh(fundir(trilhos), new THREE.MeshStandardMaterial({ color: 0x8b8e92, roughness: 0.4, metalness: 0.35 }));
-      m.castShadow = m.receiveShadow = true; m.name = 'trilhos'; grupo.add(m);
+      m.receiveShadow = true; m.name = 'trilhos'; { const b = emBlocos(THREE, m, 250, 900); ceu.semAO.push(b); grupo.add(b); } // rentes ao chão: sem sombra própria
     }
     if (fios.length) {
       const gf = new THREE.BufferGeometry(); gf.setAttribute('position', new THREE.Float32BufferAttribute(fios, 3));
