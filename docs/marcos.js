@@ -98,7 +98,7 @@ function texRathaus() {
   const ppm = 64, W = Math.round(3.6 * ppm), H = Math.round(4.2 * ppm);
   return tex(W, H, (g) => {
     const r = mulberry(3);
-    g.fillStyle = '#bd3f2d'; g.fillRect(0, 0, W, H); // vermelho mais vivo, como no Street View (#c8402e)
+    g.fillStyle = '#a84a3a'; g.fillRect(0, 0, W, H); // vermelho mais vivo, como no Street View (#c8402e)
     for (let i = 0; i < 2400; i++) { g.fillStyle = `rgba(${r() > 0.5 ? '255,200,160' : '60,10,5'},${r() * 0.07})`; g.fillRect(r() * W, r() * H, 3 + r() * 14, 3 + r() * 10); }
     g.fillStyle = '#d4b878'; g.fillRect(0, H - 14, W, 14); g.fillStyle = '#7f261e'; g.fillRect(0, H - 17, W, 3);
     const cx = W / 2, jw = 1.0 * ppm, jh = 1.9 * ppm, jy = 0.8 * ppm;
@@ -123,7 +123,7 @@ function texRathausFrente() {
     const X = (u) => u * ppm, Y = (v) => Hp - v * ppm; // v em metros acima da praça
     const ret = (u0, v0, u1, v1, cor) => { g.fillStyle = cor; g.fillRect(X(u0), Y(v1), X(u1) - X(u0), Y(v0) - Y(v1)); };
     // reboco vermelho com manchas de tempo
-    ret(0, 0, L, H, '#a8352a');
+    ret(0, 0, L, H, '#a04436');
     for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(${r() > 0.5 ? '255,190,150' : '50,8,4'},${r() * 0.06})`; g.fillRect(r() * W, r() * Hp, 4 + r() * 22, 4 + r() * 14); }
     // ---- Kanzlei (esquerda): 4 andares de janelas em cruz com molduras de arenito e pinturas em grisalha entre elas
     const [k0, k1] = RATH.kanzlei;
@@ -225,7 +225,7 @@ function texRathausFrente() {
     // cunhais do corpo
     for (const u of [c0, c1 - 0.8]) for (let v = 0; v < topo; v += 1.1) ret(u, v, u + (Math.round(v / 1.1) % 2 ? 0.8 : 0.55), v + 1.0, '#cdb487');
     // ---- pé da torre (direita) e o alto, acima dos telhados (o que sobrar do LOD2 ali)
-    ret(c1, 0, L, H, '#a33429');
+    ret(c1, 0, L, H, '#9a4033');
     for (let v = 2; v < H; v += 4.4) { ret(c1 + 2.2, v, c1 + 3.6, v + 2.4, '#d6c194'); ret(c1 + 2.4, v + 0.2, c1 + 3.4, v + 2.2, '#2a3440'); }
   });
 }
@@ -235,7 +235,7 @@ function texBrasoes() {
   const cores = [['#d52b1e', '#ffffff', 'cruz'], ['#1f5aa6', '#ffffff', 'faixa'], ['#ffffff', '#151515', 'baculo'], ['#f2c14e', '#151515', 'urso'],
     ['#d52b1e', '#f2c14e', 'faixa'], ['#2f7a3a', '#ffffff', 'faixa'], ['#151515', '#f2c14e', 'cruz'], ['#ffffff', '#1f5aa6', 'faixa']];
   return tex(N * w, h, (g) => {
-    g.fillStyle = '#a8352a'; g.fillRect(0, 0, N * w, h);
+    g.fillStyle = '#a04436'; g.fillRect(0, 0, N * w, h);
     cores.forEach(([fundo, fig, tipo], i) => {
       const x = i * w;
       const escudo = () => { g.beginPath(); g.moveTo(x + 8, 6); g.lineTo(x + w - 8, 6); g.lineTo(x + w - 8, 40); g.quadraticCurveTo(x + w - 8, 66, x + w / 2, 76); g.quadraticCurveTo(x + 8, 66, x + 8, 40); g.closePath(); };
@@ -254,7 +254,7 @@ function texBrasoes() {
 function texBalmer() {
   const ppm = 40, W = 6 * ppm, H = 10 * ppm;
   return tex(W, H, (g) => {
-    g.fillStyle = '#a33429'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#9a4033'; g.fillRect(0, 0, W, H);
     g.fillStyle = '#c8ae80'; g.fillRect(8, 8, W - 16, H - 16); g.fillStyle = '#e9dfc4'; g.fillRect(16, 16, W - 32, H - 32);
     const cx = W / 2;
     // bandeira de Basel tremulando
@@ -523,12 +523,12 @@ export function criarMarcos({ renderer, cena, meta, posicoes, ids16, altura, niv
   const pmrem = new THREE.PMREMGenerator(renderer);
   const ENV = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   pmrem.dispose();
-  const std = (map, o = {}) => new THREE.MeshStandardMaterial({ map, roughness: 1, roughnessMap: RUG, metalness: 0.02, ...o });
+  const std = (map, o = {}) => new THREE.MeshStandardMaterial({ map, roughness: 1, roughnessMap: RUG, metalness: 0.02, bumpMap: map, bumpScale: 1.6, ...o }) /* o próprio desenho dá o relevo: juntas fundas, molduras e peitoris saltados */;
 
   const mats = {
-    pedraM: std(texPedra({ cw: 4, ch: 4, cor: '#a9553c', seed: 11 })),
-    pedraMJ: std(texPedra({ cw: 4, ch: 11, cor: '#a9553c', janela: true, seed: 12 })),
-    pedraMTorre: std(texPedra({ cw: 4, ch: 12, cor: '#a54f38', janela: true, seed: 13 })),
+    pedraM: std(texPedra({ cw: 4, ch: 4, cor: '#a5604b', seed: 11 })),
+    pedraMJ: std(texPedra({ cw: 4, ch: 11, cor: '#a5604b', janela: true, seed: 12 })),
+    pedraMTorre: std(texPedra({ cw: 4, ch: 12, cor: '#a25b46', janela: true, seed: 13 })),
     telhaV: std(texTelhaVidrada(), { roughness: 0.35, roughnessMap: RUG, metalness: 0.1, envMap: ENV, envMapIntensity: 0.9 }),
     telhaM: std(texTelha('#8b4a35')),
     rosace: std(texRosace(), { roughness: 0.4, envMap: ENV, envMapIntensity: 0.6 }),
@@ -540,8 +540,8 @@ export function criarMarcos({ renderer, cena, meta, posicoes, ids16, altura, niv
     brasoes: std(texBrasoes(), { roughness: 0.5 }),
     balmer: std(texBalmer()),
     telhaR: std(texTelha('#8d4a34', 4)),
-    pedraN: std(texPedra({ cw: 4, ch: 4, cor: '#b98a68', seed: 21 })),
-    pedraNJ: std(texPedra({ cw: 4, ch: 12, cor: '#b98a68', janela: true, seed: 22 })),
+    pedraN: std(texPedra({ cw: 4, ch: 4, cor: '#b08a72', seed: 21 })),
+    pedraNJ: std(texPedra({ cw: 4, ch: 12, cor: '#b08a72', janela: true, seed: 22 })),
     pedraL: std(texPedra({ cw: 4, ch: 4, cor: '#b99a7a', seed: 23 })),
     pedraLJ: std(texPedra({ cw: 4, ch: 12, cor: '#b99a7a', janela: true, seed: 24 })),
     telhaI: std(texTelha('#7c4634', 6)),

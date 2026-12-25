@@ -13,6 +13,7 @@ import { cotaPonta } from './chao.js';
 import { fatiarInstancias } from './blocos.js';
 import { injetarNeve } from './neve.js';
 import { injetarLuzPostes, atualizarFarois } from './luz-postes.js';
+import { injetarReflexo } from './luz-ceu.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { criarSemaforos, criarEmbarque, criarDesvio } from './vidatransito.js';
 
@@ -74,10 +75,11 @@ export async function criarVida({ THREE, cena, ceu, altura, ruas, camera, contro
     return r;
   }
   const mat4 = (g, x, y, z, sx = 1, sy = 1, sz = 1) => g.scale(sx, sy, sz).translate(x, y, z);
-  const matGente = (rugo = 0.82) => {
+  const matGente = (rugo = 0.82, verniz = false) => { // verniz: carro, reflete o céu (luz-ceu.js)
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rugo, metalness: 0.02 });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, UV);
+      if (verniz) injetarReflexo(s, { f0: 0.05, linha: 0.22 });
       injetarLuzPostes(s, { brilho: 1.3 }); // gente, bicicleta e carro sob o poste ficam claros de um lado (luz-postes.js)
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>
@@ -144,7 +146,7 @@ uniform float uVidaT; uniform float uAnima;`)
     if (segV < 0.5 || !perna) transformed.y += bob; // tronco, cabeça e braços descem junto com o quadril
   }`);
     };
-    m.customProgramCacheKey = () => 'vida-gente';
+    m.customProgramCacheKey = () => (verniz ? 'vida-carro' : 'vida-gente');
     return m;
   };
   // atributos por instância
@@ -173,7 +175,7 @@ uniform float uVidaT; uniform float uAnima;`)
   const CARRO = ['#e9e9e6', '#1c1d20', '#7d8288', '#a31f24', '#27406b', '#c9ccd0', '#3a3f44', '#b9a77a', '#e9e9e6', '#4d6a54'].map(cor);
   const sorteia = (a, r = rnd) => a[Math.floor(r() * a.length)];
   // roupa de criança: anoraques e capas de chuva em cores vivas, mochilas de escola
-  const INFANTIL = ['#e8452c', '#f2b51d', '#2f8fd8', '#3fae5a', '#d6458f', '#ff7a1a', '#7a4fc9', '#18a5a5', '#e9e2cf'].map(cor);
+  const INFANTIL = ['#b4483a', '#c99a3c', '#3f6f9c', '#4f7d5c', '#a8567c', '#bf6d3c', '#4a4f78', '#3a7d7d', '#e0d8c4', '#2c3a52', '#8a8f96'].map(cor);
   const hash01 = (i) => { let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
   const poe3 = (at, i, c) => at.setXYZ(i, c.r, c.g, c.b);
   // figurino pela estação (como o atlas de ../tocador, que veste cada um conforme o cenário): cabelo comprido ou coque,
@@ -493,37 +495,45 @@ uniform float uVidaT; uniform float uAnima;`)
 
   // ---------- geometrias ----------
   const cil = (r0, r1, h, s = 6) => new THREE.CylinderGeometry(r0, r1, h, s);
+  // corpo com forma (2026-12-25): tronco, casaco e vestido torneados (cintura, peito, ombro), cabeça oval com nariz, mãos e
+  // sapatos arredondados, no lugar dos cilindros e caixas que pareciam bonecos de blocos. roupa = false: a malha de longe
+  const oval = (rx, ry, rz, s = 8, t = 6, th = Math.PI) => new THREE.SphereGeometry(1, s, t, 0, TAU, 0, th).scale(rx, ry, rz);
+  const torno = (perfil, s, fz = 0.64) => new THREE.LatheGeometry(perfil.map(([r, y]) => new THREE.Vector2(r, y)), s).scale(1, 1, fz);
+  const TRONCO = [[0.17, 0.86], [0.178, 0.95], [0.152, 1.08], [0.176, 1.26], [0.186, 1.37], [0.15, 1.455], [0.062, 1.505]];
   const geoGente = (roupa = true) => {
-    const partes = [];
+    const partes = [], n = roupa ? 8 : 4;
     for (const l of [-1, 1]) {
       // perna em duas peças (coxa 0,90→0,48 m, canela 0,48→0,05 m) para dobrar no joelho; canela e sapato: lado ±2
-      partes.push({ g: mat4(cil(0.078, 0.066, 0.44, roupa ? 5 : 4), l * 0.085, 0.69, 0), parte: 2, lado: l });
-      partes.push({ g: mat4(cil(0.064, 0.056, 0.44, roupa ? 5 : 4), l * 0.085, 0.27, 0), parte: 2, lado: 2 * l });
-      partes.push({ g: mat4(new THREE.BoxGeometry(0.1, 0.07, 0.25), l * 0.085, 0.045, 0.05), parte: 3, lado: 2 * l });
-      partes.push({ g: mat4(cil(0.042, 0.036, 0.5, roupa ? 5 : 4), l * 0.235, 1.21, 0), parte: 1, lado: l });
-      partes.push({ g: mat4(new THREE.SphereGeometry(0.045, 4, roupa ? 3 : 2), l * 0.235, 0.9, 0), parte: 0, lado: l });
+      partes.push({ g: mat4(cil(0.086, 0.062, 0.46, n), l * 0.085, 0.69, 0), parte: 2, lado: l });
+      partes.push({ g: mat4(cil(0.063, 0.047, 0.44, n), l * 0.085, 0.27, 0), parte: 2, lado: 2 * l });
+      if (roupa) partes.push({ g: mat4(oval(0.062, 0.062, 0.062, 7, 4), l * 0.085, 0.48, 0), parte: 2, lado: 2 * l }); // joelho: fecha a dobra
+      partes.push({ g: mat4(roupa ? oval(0.05, 0.05, 0.135, 7, 5) : new THREE.BoxGeometry(0.09, 0.07, 0.24), l * 0.085, 0.048, 0.045), parte: 3, lado: 2 * l });
+      // braço um pouco aberto; a manga nasce no ombro redondo
+      partes.push({ g: mat4(cil(0.05, 0.036, 0.53, n), 0, -0.24, 0).rotateZ(l * 0.09).translate(l * 0.195, 1.43, 0), parte: 1, lado: l });
+      if (roupa) partes.push({ g: mat4(oval(0.062, 0.06, 0.06, 7, 5), l * 0.185, 1.415, 0), parte: 1, lado: l });
+      partes.push({ g: mat4(oval(0.03, 0.055, 0.04, roupa ? 6 : 4, roupa ? 4 : 2), l * 0.243, 0.905, 0.005), parte: 0, lado: l });
     }
-    partes.push({ g: mat4(cil(0.17, 0.2, 0.62, roupa ? 7 : 6), 0, 1.19, 0, 1.2, 1, 0.72), parte: 1 });
-    partes.push({ g: mat4(cil(0.045, 0.05, 0.08, 5), 0, 1.54, 0), parte: 0 });
-    partes.push({ g: mat4(new THREE.SphereGeometry(0.115, roupa ? 7 : 5, roupa ? 5 : 4), 0, 1.65, 0), parte: 0 });
-    partes.push({ g: mat4(new THREE.SphereGeometry(0.124, roupa ? 7 : 5, roupa ? 4 : 2, 0, TAU, 0, Math.PI * 0.55), 0, 1.66, -0.005), parte: 4 });
-    if (!roupa) return unir(partes); // de longe: só o corpo (a roupa custava ~1100 vértices por pessoa, mesmo escondida)
-    const DY = 0, DZ = 0;
+    partes.push({ g: torno(roupa ? TRONCO : TRONCO.filter((_, i) => i !== 1 && i !== 4), roupa ? 12 : 6), parte: 1 });
+    partes.push({ g: mat4(cil(0.045, 0.052, 0.12, roupa ? 7 : 4), 0, 1.53, 0.005), parte: 0 });
+    partes.push({ g: mat4(oval(0.084, 0.118, 0.1, roupa ? 10 : 5, roupa ? 8 : 4), 0, 1.66, 0.01), parte: 0 });
+    if (roupa) partes.push({ g: mat4(oval(0.014, 0.025, 0.022, 4, 3), 0, 1.65, 0.112), parte: 0 }); // nariz
+    partes.push({ g: mat4(oval(0.096, 0.125, 0.112, roupa ? 10 : 5, roupa ? 6 : 2, Math.PI * 0.56).rotateX(-0.42), 0, 1.672, -0.004), parte: 4 }); // cabelo: desce na nuca, deixa a testa
+    if (!roupa) return unir(partes); // de longe: só o corpo
     // peças opcionais (aOpc = 10·grupo + estilo; ver o shader): 1x cabelo, 2x chapéu, 3x casaco, 4x extra; parte 5 = aAcess
     const O = (g, parte, opc) => partes.push({ g, parte, opc });
-    O(mat4(new THREE.BoxGeometry(0.22, 0.3, 0.06), 0, 1.55 + DY, -0.095 + DZ), 4, 11);                       // cabelo comprido
-    O(mat4(new THREE.SphereGeometry(0.06, 4, 3), 0, 1.75 + DY, -0.1 + DZ), 4, 12);                           // coque
-    O(mat4(new THREE.SphereGeometry(0.134, 6, 3, 0, TAU, 0, Math.PI * 0.55), 0, 1.665 + DY, DZ), 5, 21);    // gorro
-    O(mat4(new THREE.SphereGeometry(0.04, 4, 2), 0, 1.81 + DY, DZ), 5, 21);                                   // pompom
-    O(mat4(cil(0.128, 0.128, 0.07, 6), 0, 1.73 + DY, DZ), 5, 22);                                             // boné
-    O(mat4(new THREE.BoxGeometry(0.17, 0.02, 0.13), 0, 1.705 + DY, 0.15 + DZ), 5, 22);                        // aba do boné
-    O(mat4(cil(0.23, 0.23, 0.02, 8), 0, 1.71 + DY, DZ), 5, 23);                                              // chapéu: aba larga
-    O(mat4(cil(0.12, 0.13, 0.13, 6), 0, 1.78 + DY, DZ), 5, 23);                                               // copa
-    O(mat4(new THREE.TorusGeometry(0.1, 0.045, 3, 7).rotateX(Math.PI / 2), 0, 1.5 + DY, DZ), 5, 41);       // cachecol
-    O(mat4(cil(0.205, 0.27, 0.52, 7), 0, 0.68, 0, 1.15, 1, 0.82), 1, 31);                                  // casaco comprido
-    O(mat4(cil(0.19, 0.31, 0.46, 7), 0, 0.68, 0, 1.1, 1, 0.9), 1, 32);                                      // vestido
-    O(mat4(new THREE.BoxGeometry(0.3, 0.36, 0.14), 0, 1.22, -0.2), 5, 42);                                    // mochila
-    O(mat4(new THREE.BoxGeometry(0.07, 0.22, 0.22), 0.27, 0.98, 0.02), 5, 43);                                // bolsa de lado
+    O(mat4(oval(0.098, 0.19, 0.055, 8, 6), 0, 1.575, -0.062), 4, 11);                                       // cabelo comprido
+    O(mat4(oval(0.05, 0.05, 0.05, 6, 4), 0, 1.765, -0.085), 4, 12);                                          // coque
+    O(mat4(oval(0.108, 0.13, 0.12, 9, 5, Math.PI * 0.52).rotateX(-0.15), 0, 1.69, 0), 5, 21);               // gorro
+    O(mat4(oval(0.034, 0.034, 0.034, 5, 4), 0, 1.835, 0), 5, 21);                                             // pompom
+    O(mat4(oval(0.104, 0.105, 0.116, 9, 4, Math.PI * 0.5), 0, 1.705, 0), 5, 22);                             // boné
+    O(mat4(new THREE.CylinderGeometry(0.085, 0.085, 0.012, 9, 1, false, -Math.PI / 2, Math.PI), 0, 1.71, 0.09, 1, 1, 1.15), 5, 22); // aba do boné
+    O(mat4(cil(0.2, 0.21, 0.014, 14), 0, 1.72, 0), 5, 23);                                                    // chapéu: aba larga
+    O(mat4(cil(0.09, 0.108, 0.115, 9), 0, 1.78, 0, 1, 1, 1.1), 5, 23);                                        // copa
+    O(mat4(new THREE.TorusGeometry(0.074, 0.034, 5, 10).rotateX(Math.PI / 2), 0, 1.525, 0.004), 5, 41);     // cachecol
+    O(torno([[0.262, 0.46], [0.235, 0.7], [0.196, 0.95], [0.176, 1.1], [0.196, 1.27], [0.2, 1.38], [0.158, 1.47]], 12, 0.72), 1, 31); // casaco comprido
+    O(torno([[0.3, 0.46], [0.24, 0.7], [0.185, 0.93], [0.158, 1.07]], 12, 0.78), 1, 32);                     // vestido
+    O(mat4(oval(0.15, 0.2, 0.085, 8, 6), 0, 1.24, -0.175), 5, 42);                                            // mochila
+    O(mat4(oval(0.045, 0.12, 0.13, 7, 5), 0.265, 0.98, 0.02), 5, 43);                                         // bolsa de lado
     return unir(partes);
   };
   const geoBici = () => {
@@ -628,8 +638,8 @@ uniform float uVidaT; uniform float uAnima;`)
       g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals();
       geoEstacionado = g;
       // neve nos meses de neve (neve.js): cidade.js veste os materiais da cena uma vez só, antes da vida existir; este se veste aqui
-      const matE = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 });
-      matE.onBeforeCompile = (sh) => { injetarNeve(sh); injetarLuzPostes(sh); }; matE.customProgramCacheKey = () => 'vida-estacionado|neve';
+      const matE = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1 });
+      matE.onBeforeCompile = (sh) => { injetarNeve(sh); injetarReflexo(sh, { f0: 0.05, linha: 0.22 }); injetarLuzPostes(sh); }; matE.customProgramCacheKey = () => 'vida-estacionado|neve|ceu';
       const im = new THREE.InstancedMesh(g, matE, estacionados.length);
       const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), um = new THREE.Vector3(1, 1, 1);
       estacionados.forEach(([x, z, ux, uz, h], i) => {
@@ -644,7 +654,7 @@ uniform float uVidaT; uniform float uAnima;`)
   // ---------- pedestres, bicicletas e carros ----------
   const VIA_CARRO = new Set(['secondary', 'secondary_link', 'tertiary', 'unclassified', 'residential', 'service']);
   const matG = matGente();
-  const matC = matGente(0.45);
+  const matC = matGente(0.45, true);
   const NPED = leve ? 360 : 1500, NBIKE = leve ? 160 : 650, NCARRO = leve ? 45 : 160; // carros: eram 36 na cidade inteira; bicicletas: Basel pedala muito (eram 280)
   const sem = criarSemaforos({ THREE, grupo, altura, dados: SEM });
   const ped = populacao({ n: NPED, grafo: gPed, desvia: true, espera: sem.pedestre, geo: geoGente(false), mat: matG, sombra: false, vel: [0.95, 1.65], livres: Math.round(NPED * 0.34),
@@ -765,15 +775,15 @@ uniform float uVidaT; uniform float uAnima;`)
   const geoSentado = () => {
     const partes = [], dy = -0.78; // tronco e cabeça como os de quem anda, baixados até o chão
     for (const l of [-1, 1]) {
-      partes.push({ g: mat4(cil(0.075, 0.06, 0.82, 5).rotateX(Math.PI / 2), l * 0.1, 0.09, 0.4), parte: 2 });
-      partes.push({ g: mat4(new THREE.BoxGeometry(0.1, 0.22, 0.07), l * 0.1, 0.12, 0.84), parte: 3 });
-      partes.push({ g: mat4(cil(0.042, 0.036, 0.5, 5).rotateX(-0.35), l * 0.235, 1.21 + dy, -0.06), parte: 1 });
-      partes.push({ g: mat4(new THREE.SphereGeometry(0.045, 4, 3), l * 0.235, 0.12, -0.14), parte: 0 });
+      partes.push({ g: mat4(cil(0.08, 0.055, 0.82, 5).rotateX(Math.PI / 2), l * 0.1, 0.09, 0.4), parte: 2 });
+      partes.push({ g: mat4(oval(0.048, 0.12, 0.05, 5, 3), l * 0.1, 0.12, 0.84), parte: 3 });
+      partes.push({ g: mat4(cil(0.048, 0.036, 0.52, 4).rotateX(-0.35), l * 0.215, 1.19 + dy, -0.06), parte: 1 });
+      partes.push({ g: mat4(oval(0.03, 0.05, 0.04, 4, 2), l * 0.225, 0.15, -0.15), parte: 0 });
     }
-    partes.push({ g: mat4(cil(0.17, 0.2, 0.62, 7), 0, 1.19 + dy, 0, 1.2, 1, 0.72), parte: 1 });
-    partes.push({ g: mat4(cil(0.045, 0.05, 0.08, 5), 0, 1.54 + dy, 0), parte: 0 });
-    partes.push({ g: mat4(new THREE.SphereGeometry(0.115, 7, 5), 0, 1.65 + dy, 0.02), parte: 0 });
-    partes.push({ g: mat4(new THREE.SphereGeometry(0.124, 7, 4, 0, TAU, 0, Math.PI * 0.55), 0, 1.66 + dy, 0.015), parte: 4 });
+    partes.push({ g: torno(TRONCO.filter((_, i) => i !== 1 && i !== 4), 7).translate(0, dy, 0), parte: 1 });
+    partes.push({ g: mat4(cil(0.045, 0.052, 0.12, 5), 0, 1.53 + dy, 0.005), parte: 0 });
+    partes.push({ g: mat4(oval(0.084, 0.118, 0.1, 6, 5), 0, 1.66 + dy, 0.01), parte: 0 });
+    partes.push({ g: mat4(oval(0.096, 0.125, 0.112, 6, 3, Math.PI * 0.56).rotateX(-0.42), 0, 1.672 + dy, -0.004), parte: 4 });
     // (sem as peças opcionais: sentados quase sempre se veem de longe, e eram 1467 vértices cada)
     return unir(partes);
   };
@@ -1211,9 +1221,10 @@ void main() {
     return b.fim();
   }
   const matBonde = (cor0) => {
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.25 });
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1 });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, UV);
+      injetarReflexo(s, { f0: 0.05, linha: 0.22 });
       injetarLuzPostes(s);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aJan; varying float vJan;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vJan = aJan;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vJan; uniform float uVidaNoite;')
