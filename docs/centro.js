@@ -220,7 +220,7 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
       c.fillStyle = g; c.fillRect(0, y0, 512, ah);
       for (let k = -1; k <= LA; k++) {
         const cx = (k + 0.5 + (f % 2) * 0.5) * aw, cy = y0 + ah * 0.55;
-        const abre = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin((f / FI) * Math.PI * 2 + k * 1.3)); // 0,25–1: abertura da amêndoa
+        const abre = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin((f / FI) * Math.PI * 2 + ((k + LA) % LA) * 1.3)); // 0,25–1: abertura da amêndoa (a que passa da borda volta igual do outro lado)
         const hw = aw * 0.47, hh = ah * 0.42 * abre;
         c.beginPath(); c.moveTo(cx - hw, cy); c.quadraticCurveTo(cx, cy - 2 * hh, cx + hw, cy); c.quadraticCurveTo(cx, cy + 2 * hh, cx - hw, cy); c.closePath();
         c.fillStyle = '#23272a'; c.fill();
@@ -229,16 +229,32 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
       c.fillStyle = 'rgba(40,44,48,0.35)'; c.fillRect(0, y0 + ah - 2, 512, 2); // junta entre fiadas
     }
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
-    const p = new Float32Array(D.messe), uv = new Float32Array((p.length / 3) * 2), a = new THREE.Vector3(), b = new THREE.Vector3(), cc = new THREE.Vector3();
-    for (let t = 0; t < p.length / 9; t++) {
-      a.fromArray(p, t * 9); b.fromArray(p, t * 9 + 3); cc.fromArray(p, t * 9 + 6);
-      const nrm = b.clone().sub(a).cross(cc.clone().sub(a)); const tx = -nrm.z, tz = nrm.x, L = Math.hypot(tx, tz) || 1; // tangente horizontal
-      for (let k = 0; k < 3; k++) { const x = p[t * 9 + k * 3], y = p[t * 9 + k * 3 + 1], z = p[t * 9 + k * 3 + 2]; uv[(t * 3 + k) * 2] = ((x * tx + z * tz) / L) / 3.2; uv[(t * 3 + k) * 2 + 1] = y / 3.0; }
-    }
+    // u: metros ao longo da parede, contínuo de faceta em faceta (centro.py)
+    const p = new Float32Array(D.messe), uv = new Float32Array((p.length / 3) * 2);
+    for (let v = 0; v < p.length / 3; v++) { uv[v * 2] = D.messe_u[v] / 3.2; uv[v * 2 + 1] = p[v * 3 + 1] / 3.0; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.computeVertexNormals();
     const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.42, metalness: 0.35, side: THREE.DoubleSide }));
     m.name = 'messe-pele'; m.castShadow = false; m.receiveShadow = !leve; grupo.add(m);
     estat.messe = p.length / 9;
+    // térreo de vidro contínuo até a pele (foto «Basel-Messe-02-2026-gje.jpg»), no lugar das lojinhas com toldo: módulos de
+    // 1,6 m com montante fino, travessa a 3 m, salão com luz por trás. 256 px = 4 módulos de largura; v = metros acima da praça
+    if (D.messe_vidro?.length) {
+      const H = Math.max(3, 17 - altura(800, -560)), W = 6.4, cv2 = document.createElement('canvas'); cv2.width = 512; cv2.height = 512; const k = cv2.getContext('2d');
+      const gr = k.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, '#8b9da5'); gr.addColorStop(0.35, '#64757d'); gr.addColorStop(1, '#434f55');
+      k.fillStyle = gr; k.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 9; i++) { // o salão atrás do vidro: pilares, balcões e lâmpadas, sem contorno nítido
+        const x = hash(i * 5 + 2) * 512, w = 14 + hash(i * 5 + 3) * 50; k.fillStyle = i % 3 ? 'rgba(12,16,18,0.35)' : 'rgba(190,176,150,0.16)'; k.fillRect(x, 190 + hash(i * 5 + 4) * 160, w, 512);
+      }
+      k.fillStyle = 'rgba(255,236,200,0.5)'; for (let i = 0; i < 8; i++) k.fillRect(i * 64 + 20, 60, 24, 5);
+      k.fillStyle = '#14181a'; for (let i = 0; i < 4; i++) k.fillRect(i * 128, 0, 6, 512); // montantes
+      const yT = 512 * (1 - Math.min(0.9, 3 / H)); k.fillRect(0, yT, 512, 7); k.fillRect(0, 0, 512, 12); k.fillRect(0, 498, 512, 14);
+      const t2 = new THREE.CanvasTexture(cv2); t2.colorSpace = THREE.SRGBColorSpace; t2.wrapS = THREE.RepeatWrapping; t2.anisotropy = 8;
+      const q = new Float32Array(D.messe_vidro), uv2 = new Float32Array((q.length / 3) * 2);
+      for (let v = 0; v < q.length / 3; v++) { uv2[v * 2] = D.messe_vidro_u[v] / W; uv2[v * 2 + 1] = 1 - (17 - q[v * 3 + 1]) / H; }
+      const gv = new THREE.BufferGeometry(); gv.setAttribute('position', new THREE.BufferAttribute(q, 3)); gv.setAttribute('uv', new THREE.BufferAttribute(uv2, 2)); gv.computeVertexNormals();
+      const mv = new THREE.Mesh(gv, new THREE.MeshStandardMaterial({ map: t2, emissive: 0xffffff, emissiveMap: t2, emissiveIntensity: 0.12, roughness: 0.12, metalness: 0.1, side: THREE.DoubleSide }));
+      mv.name = 'messe-vidro'; mv.receiveShadow = !leve; grupo.add(mv);
+    }
   }
 
   marca('messe');
@@ -287,6 +303,8 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
       for (const k of [ka, ka, kb, ka, kb, kb]) cor.push(...L(k));
     };
     let acc = 0;
+    // a face avança sobre a rampa do relevo, que furava o muro na linha d'água em dentes cinza (2026-12-25)
+    const AVANCO = 1.4;
     for (let i = 0; i < BORDA.length - 1; i++) {
       const [ax, az] = BORDA[i], [bx, bz] = BORDA[i + 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
       let nx = -uz, nz = ux; // normal para a terra: o lado onde o relevo sobe
@@ -297,7 +315,7 @@ export async function criarCentro({ cena, altura, ceu, U, leve = false, cotaPont
         const p0 = [ax + ux * s0, az + uz * s0], p1 = [ax + ux * s1, az + uz * s1];
         const topo = (p) => Math.max(altura(p[0] + nx * 2.6, p[1] + nz * 2.6), altura(p[0] + nx * 3.4, p[1] + nz * 3.4));
         const h0 = topo(p0), h1 = topo(p1), y0 = nivelReno - 1.2;
-        const x = (p, d) => p[0] - nx * d, z = (p, d) => p[1] - nz * d;
+        const x = (p, d) => p[0] - nx * (d > 0 ? d + AVANCO : d), z = (p, d) => p[1] - nz * (d > 0 ? d + AVANCO : d);
         // face para o rio, 5 cm para fora da borda: até 0,5 m acima da água escura de limo, depois o granito limpo (v = y / 2 m)
         const yl = Math.min(nivelReno + 0.5, Math.min(h0, h1)), V = (y) => y / 2;
         quad([x(p0, 0.05), y0, z(p0, 0.05)], [x(p1, 0.05), y0, z(p1, 0.05)], [x(p1, 0.05), yl, z(p1, 0.05)], [x(p0, 0.05), yl, z(p0, 0.05)], (acc + s0) / 4.4, (acc + s1) / 4.4, V(y0), V(yl), 0.6, 0.92);
