@@ -170,6 +170,31 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura, so
     }
   }
 
+  // ---- 1b. junta pedaços da mesma parede que os baldes separaram (2026-12-25) ----
+  // um triângulo a 2–3° ou 30 cm do resto virava parede própria, com o beiral na base dele: um triângulo cego de alto a baixo
+  // no meio da fachada, com as janelas dos lados cortadas na diagonal. Mesmo prédio, quase paralelos (< 9°), a menos de 40 cm
+  // um do outro e com os trechos encostados: entra no maior
+  {
+    const porId = new Map();
+    grupos.forEach((g, i) => { g.i = i; g.area = (g.umax - g.umin) * (g.ymax - g.ymin); const l = porId.get(g.id); if (l) l.push(g); else porId.set(g.id, [g]); });
+    for (const l of porId.values()) {
+      if (l.length < 2) continue;
+      l.sort((p, q) => q.area - p.area);
+      for (let i = 1; i < l.length; i++) {
+        const g = l[i], um = (g.umin + g.umax) / 2, mx = g.tx * um + g.nhx * g.dh, mz = g.tz * um + g.nhz * g.dh;
+        for (let j = 0; j < i; j++) {
+          const h = l[j]; if (h.morto || h.nhx * g.nhx + h.nhz * g.nhz < 0.988 || Math.abs(mx * h.nhx + mz * h.nhz - h.dh) > 0.4) continue;
+          let a = 1e9, b = -1e9;
+          for (const u of [g.umin, g.umax]) { const v = (g.tx * u + g.nhx * g.dh) * h.tx + (g.tz * u + g.nhz * g.dh) * h.tz; if (v < a) a = v; if (v > b) b = v; }
+          if (a > h.umax + 0.1 || b < h.umin - 0.1 || g.ymin > h.ymax + 0.1 || g.ymax < h.ymin - 0.1) continue;
+          for (const t of g.tris) { h.tris.push(t); triParede[t] = h.i; }
+          if (a < h.umin) h.umin = a; if (b > h.umax) h.umax = b; if (g.ymin < h.ymin) h.ymin = g.ymin; if (g.ymax > h.ymax) h.ymax = g.ymax;
+          g.morto = true; break;
+        }
+      }
+    }
+  }
+
   // ---- 2. por parede: comprimento, beiral (aresta horizontal mais alta que cruza a parede) e andares ----
   // beiral: a cota (em dm) mais alta cuja faixa de vértices cobre metade da parede; cotas distintas são poucas por parede,
   // então busca linear em arrays reaproveitados (era um Map, um spread e um sort por parede)
@@ -178,6 +203,7 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura, so
   const fotoMax = new Map(); // EGID → { direção, u mínimo e máximo } da fachada lida de foto
   let yk = new Int32Array(64), umn = new Float64Array(64), umx = new Float64Array(64);
   for (const g of grupos) {
+    if (g.morto) continue;
     const len = g.umax - g.umin;
     let m = 0;
     for (const t of g.tris) for (let k = 0; k < 3; k++) {
@@ -199,6 +225,8 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura, so
       if (b - a >= 0.5 * len) melhor = yk[j];
     }
     if (melhor > -Infinity) eave = melhor / 10;
+    // triângulo solto que desce até a rua: a única aresta larga é a de baixo, e o beiral caía no chão (parede cega)
+    if (eave < g.ymin + 1 && g.ymax - g.ymin > 4 && g.ymin < bPe[g.id] + 1.2) eave = g.ymax;
     // o LOD2 desce a parede ~3–4 m abaixo da rua (até a base comum do sólido): o térreo começa no chão à frente da parede
     // (menor cota em três pontos a 1 m dela), não no pé do sólido; antes o térreo inteiro ficava enterrado e os andares esticados
     let y0 = g.ymin;
