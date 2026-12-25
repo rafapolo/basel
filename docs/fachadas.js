@@ -49,7 +49,7 @@ const CLS_SEM_LOJA = new Set(['Gebäude mit einer Wohnung', 'Garagengebäude', '
   'Schul- und Hochschulgebäude, Forschungseinrichtungen', 'Behälter, Silos und Lagergebäude', 'Landwirtschaftliche Betriebsgebäude', 'Sporthallen',
   'Krankenhäuser und Facheinrichtungen des Gesundheitswesens', 'Museen und Bibliotheken']);
 // prédios trocados por um marco (marcos.js: Rathaus, Münster, igrejas, portas): o LOD2 some e o toldo ficaria solto no ar
-const EGID_MARCO = new Set([440080, 243009807, 243000946, 243008474, 243009202, 243010854, 243013263, 243013506, 243014187, 243016294, 243053964, 243058129, 2084811, 151515, 243040, 243057824]); // o último: corpo da SBB (fachada pintada em locais.js, sem vitrine nem toldo)
+const EGID_MARCO = new Set([440080, 243009807, 243000946, 243008474, 243009202, 243010854, 243013263, 243013506, 243014187, 243016294, 243053964, 243058129, 2084811, 151515, 243040, 243057824, 243053610]); // os últimos: corpo da SBB (fachada pintada em locais.js) e Messe Halle 1 (vidro em centro.js), sem vitrine nem toldo
 const CLS_COMERCIO = new Set(['Gross-und Einzelhandelsgebäude', 'Hotelgebäude', 'Bürogebäude']);
 
 const GRADES = new WeakMap();
@@ -112,6 +112,8 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura, so
     const n = 1 << bits, mask = n - 1, k = new Float64Array(n), v = new Int32Array(n).fill(-1);
     return {
       get(c) { let i = (Math.imul((c / 65536) | 0, 0x9e3779b1) ^ (c & 0xffff) * 0x85eb) & mask; while (v[i] >= 0) { if (k[i] === c) return v[i]; i = (i + 1) & mask; } return undefined; },
+      // o valor que já havia, ou undefined depois de guardar x (uma busca só)
+      pegaOuPoe(c, x) { let i = (Math.imul((c / 65536) | 0, 0x9e3779b1) ^ (c & 0xffff) * 0x85eb) & mask; while (v[i] >= 0) { if (k[i] === c) return v[i]; i = (i + 1) & mask; } k[i] = c; v[i] = x; return undefined; },
       set(c, x) { let i = (Math.imul((c / 65536) | 0, 0x9e3779b1) ^ (c & 0xffff) * 0x85eb) & mask; while (v[i] >= 0) i = (i + 1) & mask; k[i] = c; v[i] = x; },
     };
   };
@@ -167,6 +169,47 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura, so
       const ym = Math.max(ay, posicoes[o + 4], posicoes[o + 7]);
       if (ym > g.ymax) g.ymax = ym;
       if (ym > bTopo[id]) bTopo[id] = ym;
+    }
+  }
+
+  // ---- 1b. as duas metades de um retângulo torcido (2026-12-25): longe da origem do mapa, 1° de diferença na normal muda o d
+  // da chave em metros, e metade da parede ficava num grupo só dela: um triângulo liso, sem janela. Junta os grupos do mesmo
+  // sólido que dividem uma aresta que não é vertical (a diagonal, ou a emenda de um andar) com normais a menos de ~10°. As
+  // facetas de uma torre redonda só dividem arestas verticais e continuam separadas
+  {
+    const pai = Int32Array.from(grupos, (_, i) => i), raiz = (i) => { while (pai[i] !== i) i = pai[i] = pai[pai[i]]; return i; };
+    const arestas = tabela(bitsTab + 2);
+    let juntou = 0;
+    for (let t = 0; t < nTris; t++) {
+      if (triParede[t] < 0) continue;
+      for (let k = 0; k < 3; k++) {
+        const i = t * 9 + k * 3, j = t * 9 + ((k + 1) % 3) * 3;
+        if (Math.abs(posicoes[i] - posicoes[j]) + Math.abs(posicoes[i + 2] - posicoes[j + 2]) < 0.3) continue; // vertical
+        // o meio da aresta é a chave: o mesmo nos dois triângulos, em qualquer sentido
+        const ch = (Math.round((posicoes[i] + posicoes[j]) * 10 + 131072) * 16384 + Math.round((posicoes[i + 1] + posicoes[j + 1]) * 10) + 4096) * 262144 + Math.round((posicoes[i + 2] + posicoes[j + 2]) * 10) + 131072;
+        const o = arestas.pegaOuPoe(ch, t); if (o === undefined || triParede[o] === triParede[t]) continue;
+        const a = raiz(triParede[t]), b = raiz(triParede[o]); if (a === b) continue;
+        const A = grupos[a], B = grupos[b];
+        if (A.id !== B.id || A.nhx * B.nhx + A.nhz * B.nhz < 0.985) continue;
+        const maior = (A.umax - A.umin) * (A.ymax - A.ymin) >= (B.umax - B.umin) * (B.ymax - B.ymin) ? a : b;
+        pai[maior === a ? b : a] = maior; juntou++;
+      }
+    }
+    if (juntou) {
+      const novo = new Int32Array(grupos.length).fill(-1); let n = 0;
+      for (let i = 0; i < grupos.length; i++) if (pai[i] === i) { novo[i] = n; grupos[n++] = grupos[i]; } else {
+        // os vértices da metade menor na direção da maior (a grade de janelas é uma só)
+        const g = grupos[i], G = grupos[raiz(i) < i ? novo[raiz(i)] : raiz(i)];
+        for (const t of g.tris) {
+          G.tris.push(t);
+          for (let k = 0; k < 3; k++) {
+            const u = posicoes[t * 9 + k * 3] * G.tx + posicoes[t * 9 + k * 3 + 2] * G.tz, y = posicoes[t * 9 + k * 3 + 1];
+            if (u < G.umin) G.umin = u; if (u > G.umax) G.umax = u; if (y < G.ymin) G.ymin = y; if (y > G.ymax) G.ymax = y;
+          }
+        }
+      }
+      grupos.length = n;
+      for (let g = 0; g < n; g++) for (const t of grupos[g].tris) triParede[t] = g;
     }
   }
 
