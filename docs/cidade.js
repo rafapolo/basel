@@ -1162,6 +1162,9 @@ if (ENTORNO) orto.mascaraAgua(ENTORNO.agua.geometry.attributes.position.array); 
 if (ENTORNO && AGUA.estender(ENTORNO.agua.geometry, ENTORNO.recorte, mascaraPais(FRONTEIRA))) cena.remove(ENTORNO.agua);
 const FUNDO = criarFundo({ cena, dados: FRONTEIRA }); // chão escuro fora do quadrado, preto fora da Suíça
 let diaCeu = ceu.estado().dia; ceu.aoMudar((e) => { diaCeu = e.dia; });
+// o reflexo de estúdio dos telhados vidrados e do ouro (marcos.js) não sabe as horas: à noite brilhavam como acesos
+{ const L = Object.values(MARC.mats).filter((m) => m.envMap).map((m) => [m, m.envMapIntensity]);
+  const f = (e) => { for (const [m, k] of L) m.envMapIntensity = k * (1 - 0.92 * e.noite); }; f(ceu.estado()); ceu.aoMudar(f); }
 tomEstacao(ceu.estado().data); ceu.aoMudar((e) => tomEstacao(e.data)); // a vegetação da foto aérea pela estação (ortofoto.js)
 // torres da Roche (roche.js)
 const ROCHE = q.get('roche') === '0' ? null : await criarRoche({ cena, U, recorte: (() => { const T = meta.terreno, L = (T.nvlado ?? 2048) * T.passo; return { x0: T.x0 + 0.3, x1: T.x0 + L - 0.3, z0: T.z0 + 0.3, z1: T.z0 + L - 0.3, y: 8 }; })() }); // buraco do tamanho do relevo fino (chao.py), não do relevo de 5 m

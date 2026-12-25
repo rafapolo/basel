@@ -424,7 +424,7 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     if (fundo) fundo.copy(cena.fog.color);
     su.uNevoa.value.copy(cena.fog.color);
     // ambiente e reflexos (luz-ceu.js); ceu.relampago: clarão da trovoada (cidade.js)
-    SONDA.atualizar({ corCeu: (d) => corDoCeu(d, e.dir, n), sol: { dir: dirLuz, cor, intens }, ceuK: (0.25 + 1.2 * e.dia + 0.22 * n) * (1 + 0.5 * encoberto), encoberto, noite: n, extra: ceu.relampago ?? 0 });
+    SONDA.atualizar({ corCeu: (d) => corDoCeu(d, e.dir, n), sol: { dir: dirLuz, cor, intens }, ceuK: (0.25 + 1.2 * e.dia - 0.13 * n) * (1 + 0.5 * encoberto), encoberto, noite: n, extra: ceu.relampago ?? 0 });
     { const z = corDoCeu(vZen, e.dir, n), nub = Math.min(1, encoberto + 0.35 * baixa), l = (z[0] + z[1] + z[2]) / 3 + 0.12 * e.dia, k = 1 - PARAM.azul * (1 - n);
       LC.uCeuZen.value.setRGB(z[0] * (k + (1 - k) * 0.5), z[1] * (k + (1 - k) * 0.66), z[2]).lerp(corN.setRGB(l, l, l * 1.04), nub * 0.7);
       LC.uCeuHor.value.copy(cena.fog.color).multiplyScalar(1.1); LC.uSolD.value.copy(dirLuz); LC.uSolC.value.copy(cor).multiplyScalar(intens); }
