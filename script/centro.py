@@ -310,24 +310,70 @@ def corta(poli, yc):
     return out
 
 
-for t, i in zip(tri[np.isin(tid, alvos)], tid[np.isin(tid, alvos)]):
+def corta_abaixo(poli, yc):
+    """recorta o polígono no semiespaço y <= yc."""
+    vira = np.array([1, -1, 1])
+    return [v * vira for v in corta([v * vira for v in poli], -yc)]
+
+
+# u contínuo ao longo da parede (2026-12-25): x·tx + z·tz por triângulo pulava metros de uma faceta para a outra (a 800 m da
+# origem, 1° de normal são 14 m) e cortava as amêndoas em pontas de flecha. Aqui o u anda de vértice em vértice pela malha
+paredes_m = []
+for t in tri[np.isin(tid, alvos)]:
     nrm = np.cross(t[1] - t[0], t[2] - t[0])
     ln = np.linalg.norm(nrm)
     # até |n.y| 0,6: as paredes do volume de baixo são inclinadas (n.y 0,2–0,5, ~3.500 m²) e ficavam de fora com a grade de
     # janelas; telhado e laje de baixo do balanço são planos (n.y ~1)
     if ln < 1e-6 or abs(nrm[1] / ln) > 0.6:
         continue
-    nrm /= ln
-    c = corta([t[0], t[1], t[2]], Y_PELE)
-    if len(c) < 3:
+    paredes_m.append((t, nrm / ln))
+vert_u, viz = {}, {}
+ch = lambda v: tuple(np.round(v * 20).astype(int))
+for k, (t, _) in enumerate(paredes_m):
+    for v in t:
+        viz.setdefault(ch(v), []).append(k)
+u_tri = [None] * len(paredes_m)
+for semente in range(len(paredes_m)):
+    if u_tri[semente] is not None:
         continue
-    for k in range(1, len(c) - 1):
-        # a ordem dos vértices do swissBUILDINGS3D não diz de que lado é fora: uma cópia 15 cm para cada lado (a de dentro some
-        # na parede)
-        for lado in (1, -1):
-            for v in (c[0], c[k], c[k + 1]):
-                w = v + nrm * 0.15 * lado
-                pele += [round(float(w[0]), 2), round(float(w[1]), 2), round(float(w[2]), 2)]
+    fila = [(semente, None)]
+    while fila:
+        k, tan_ant = fila.pop(0)
+        if u_tri[k] is not None:
+            continue
+        t, n = paredes_m[k]
+        tan = np.array([-n[2], 0, n[0]]) / np.hypot(n[0], n[2])
+        if tan_ant is not None and tan @ tan_ant < 0:
+            tan = -tan
+        sab = [q for q in range(3) if ch(t[q]) in vert_u]
+        base = float(np.mean([vert_u[ch(t[q])] - t[q] @ tan for q in sab])) if sab else -float(t[0] @ tan)
+        us = [vert_u.get(ch(v), base + float(v @ tan)) for v in t]
+        u_tri[k] = us
+        for v, u in zip(t, us):
+            vert_u.setdefault(ch(v), u)
+        # segue pelos vizinhos de parede quase contínua (até ~40°); numa quina a contagem recomeça
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            for o in set(viz[ch(t[a])]) & set(viz[ch(t[b])]):
+                if u_tri[o] is None:
+                    m = paredes_m[o][1]
+                    if abs(n[0] * m[0] + n[2] * m[2]) / (np.hypot(n[0], n[2]) * np.hypot(m[0], m[2])) > 0.77:
+                        fila.append((o, tan))
+    vert_u = {}
+
+# térreo de vidro contínuo (a mesma foto): do pé da parede à pele, nas paredes que descem até a praça
+vidro, pele_u, vidro_u = [], [], []
+for (t, nrm), us in zip(paredes_m, u_tri):
+    A = np.array([t[1] - t[0], t[2] - t[0]]).T
+    u_de = lambda v: us[0] + float(np.linalg.lstsq(A, v - t[0], rcond=None)[0] @ [us[1] - us[0], us[2] - us[0]])
+    for c, dest, dest_u, fora in ((corta(list(t), Y_PELE), pele, pele_u, 0.15), (corta_abaixo(list(t), Y_PELE), vidro, vidro_u, 0.1)):
+        for k in range(1, len(c) - 1):
+            # a ordem dos vértices do swissBUILDINGS3D não diz de que lado é fora: uma cópia para cada lado (a de dentro some
+            # na parede)
+            for lado in (1, -1):
+                for v in (c[0], c[k], c[k + 1]):
+                    w = v + nrm * fora * lado
+                    dest += [round(float(w[0]), 2), round(float(w[1]), 2), round(float(w[2]), 2)]
+                    dest_u.append(round(u_de(v), 2))
 print("Messe: sólidos", alvos, "→", len(pele) // 9, "triângulos de pele")
 
 # ---------- miudezas da rua (OSM extra, Overpass `out tags geom`): máquinas, hidrantes, contêineres, recarga, painéis… ----------
@@ -466,7 +512,7 @@ for nome, lista in (("bilhetes", bilhetes), ("parquímetros", parquimetros), ("m
     print(nome + ":", len(lista))
 
 
-saida = {"abrigos": abrigos, "motos": motos, "vagas": vagas, "canteiros": canteiros, "lampioes": lampioes, "messe": pele,
+saida = {"abrigos": abrigos, "motos": motos, "vagas": vagas, "canteiros": canteiros, "lampioes": lampioes, "messe": pele, "messe_u": pele_u, "messe_vidro": vidro, "messe_vidro_u": vidro_u,
           "bilhetes": bilhetes, "parquimetros": parquimetros, "maquinas": maquinas, "hidrantes": hidrantes, "tampas": tampas, "reciclagem": reciclagem,
           "carga": carga, "aluguel": aluguel, "paineis": paineis, "trilha": postes_info, "armarios": armarios, "banheiros": banheiros, "bebedouros": bebedouros}
 destino = DOCS / "centro.json"
