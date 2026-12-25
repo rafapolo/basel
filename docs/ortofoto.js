@@ -51,7 +51,8 @@ export function criaOrtofoto(THREE, renderer, controls, base = 'data/ortofoto/')
   };
   let pronto = false;
   const DECL = `uniform sampler2D uOrto; uniform vec4 uOrtoRet; uniform float uOrtoChao; uniform float uOrtoTelhado; uniform float uOrtoK;\n${GLSL_TOM}`;
-  const amostra = (p) => `texture2D(uOrto, (${p} - uOrtoRet.xy) * uOrtoRet.zw).rgb * uOrtoK`;
+  // vies: níveis de mipmap a mais; a foto borrada de propósito dá só a cor do lugar, sem carros, sombras e riscos esticados
+  const amostra = (p, vies = '0.0') => `texture2D(uOrto, (${p} - uOrtoRet.xy) * uOrtoRet.zw, ${vies}).rgb * uOrtoK`;
 
   function encadeia(mat, fn, nome) {
     const ant = mat.onBeforeCompile;
@@ -76,7 +77,10 @@ export function criaOrtofoto(THREE, renderer, controls, base = 'data/ortofoto/')
           .replace('#include <color_fragment>', `#include <color_fragment>
   { float baixo = 1.0 - smoothstep(6.0, 30.0, cameraPosition.y - vOrtoY);
     float perto = 1.0 - smoothstep(30.0, 140.0, length(vec3(vOrtoP.x, vOrtoY, vOrtoP.y) - cameraPosition));
-    vec3 foto = vegEstacao(${amostra('vOrtoP')}, aguaM(vOrtoP));
+    vec3 foto = vegEstacao(${amostra('vOrtoP', '3.5 * baixo * perto')}, aguaM(vOrtoP));
+    // pedra e asfalto na sombra da foto saíam roxos e azulados: onde não é planta, a foto perde quase toda a cor
+    { float lf = dot(foto, vec3(0.299, 0.587, 0.114)), vf = smoothstep(0.02, 0.1, (foto.g - max(foto.r, foto.b)) / max(foto.g, 1e-3));
+      foto = mix(mix(foto, vec3(lf) * vec3(1.04, 1.0, 0.94), 0.75), foto, max(vf, aguaM(vOrtoP))); }
     // fica a cor média da foto (o tom da praça), sem o desenho das manchas
     float lum = dot(foto, vec3(0.299, 0.587, 0.114)), lumC = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
     vec3 suave = mix(diffuseColor.rgb * clamp(lum / max(lumC, 0.02), 0.85, 1.15), foto * 0.92, 0.35); // um terço do tom da foto: grama verde, pedra cinza
@@ -96,20 +100,19 @@ export function criaOrtofoto(THREE, renderer, controls, base = 'data/ortofoto/')
       // a foto não é ortho verdadeira: no telhado inclinado entram a sombra azulada do vizinho e o pátio ao lado.
       // Sombra da foto sem o azul; água inclinada puxada para a cor de telha do vértice (mantendo a luz da foto);
       // telhado plano fica com a foto (cascalho, claraboias, painéis)
-      vec3 foto = ${amostra('vMundo.xz')};
+      float inclinado = 1.0 - smoothstep(0.93, 0.98, abs(nO.y));
+      vec3 foto = ${amostra('vMundo.xz', 'mix(2.2 * (1.0 - smoothstep(60.0, 260.0, length(vMundo - cameraPosition))), 3.0, inclinado)')}; // na água inclinada a foto nítida vinha em riscos e manchas de camuflagem (2026-12-25)
       float lum = dot(foto, vec3(0.299, 0.587, 0.114));
       foto = mix(foto, vec3(lum) * vec3(1.06, 0.98, 0.9), (1.0 - smoothstep(0.08, 0.3, lum)) * 0.7);
       // copa de árvore vizinha que a foto deita sobre o telhado: verde vira cinza quente
       foto = mix(foto, vec3(lum) * vec3(1.04, 1.0, 0.94), smoothstep(0.015, 0.08, foto.g - max(foto.r, foto.b)) * 0.8);
-      float inclinado = 1.0 - smoothstep(0.93, 0.98, abs(nO.y));
       // água inclinada: a cor é da telha do prédio (vértice); da foto fica só a luz e a sombra (o pátio e o vizinho
       // que a foto deita no telhado somem). Manchas de idade e musgo nas águas viradas para o norte
       vec3 nC = nO.y < 0.0 ? -nO : nO;
       vec2 pT = vMundo.xz;
-      float hT = fract(sin(dot(floor(pT * 0.35), vec2(127.1, 311.7))) * 43758.5453);
-      float idade = 0.88 + 0.24 * hT;
+      float idade = 0.88 + 0.24 * fhn(pT * 0.35);
       vec3 telha = diffuseColor.rgb * idade * clamp(0.78 + 0.55 * (lum - 0.35), 0.7, 1.15);
-      float musgo = smoothstep(0.15, 0.55, -nC.z) * smoothstep(0.45, 0.8, fract(sin(dot(floor(pT * 1.3), vec2(12.9898, 78.233))) * 43758.5453));
+      float musgo = smoothstep(0.15, 0.55, -nC.z) * smoothstep(0.45, 0.8, fhn(pT * 0.8) * 0.7 + 0.3 * fhn(pT * 4.0));
       telha = mix(telha, vec3(0.30, 0.31, 0.21), musgo * 0.35);
       // 2026-12-09 (o Living Utrecht): a telha só dava a luz da foto e os telhados de longe saíam num vermelho uniforme;
       // agora a cor da foto também entra (telhas novas, velhas, de ardósia, chapas), e a do vértice segura o tom

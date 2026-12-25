@@ -1,6 +1,7 @@
 // Luz e céu de Basel: sol real (fórmulas do SunCalc) para a data e a hora locais, céu físico (Preetham, o
 // `Sky` do three.js), névoa tirada do mesmo céu, tone mapping AgX com exposição que se ajusta devagar,
 // sombras em cascata (CSM), oclusão de ambiente (GTAO) e bloom só de noite. Modo leve: sem CSM, GTAO e bloom.
+// A luz ambiente, os reflexos e a curva de tom vêm de luz-ceu.js (2026-12-25), iguais nos dois modos.
 // Desde 2026-12-09 (a imagem do Living Utrecht): AgX no lugar do ACES (menos saturado, cara de maquete), AO mais forte,
 // bruma em camada (bruma.js) e, no fim, um passe de cor e nitidez (CAS) que leva a imagem da resolução interna à da tela.
 //
@@ -18,6 +19,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { NUV, GLSL_NUVEM } from './nuvens.js';
+import { LC, criarSonda, nevoaNoTom } from './luz-ceu.js';
 
 const LAT = 47.557, LNG = 7.59; // Basel
 const rad = Math.PI / 180;
@@ -93,9 +95,11 @@ function corDoCeu(dir, sol, noite) {
     const base = sunE * ((bR * rPh + bM * mPh) / (bR + bM));
     const lin = Math.pow(base * (1 - fex), 1.5) * (1 + (Math.pow(base * fex, 0.5) - 1) * mix);
     const tex = (lin + 0.1 * fex) * 0.04 + [0, 0.0003, 0.00075][i];
-    return Math.pow(tex, 1 / (1.2 + 1.2 * fade)) + noite * (NOITE_H[i] + (NOITE_Z[i] - NOITE_H[i]) * clamp(dir.y * 1.5)) + nf[i];
+    return Math.pow(tex, 1 / (1.2 + 1.2 * fade)) * (CEU_K + (1 - CEU_K) * noite) + noite * (NOITE_H[i] + (NOITE_Z[i] - NOITE_H[i]) * clamp(dir.y * 1.5)) + nf[i];
   });
 }
+// a exposição de dia subiu (paredes e ruas ao sol no claro certo): o céu, que tinha brilho próprio, desce na mesma proporção
+const CEU_K = 0.6, EXPO = +(new URLSearchParams(location.search).get('expo') ?? 1.12);
 const NOITE_H = [0.012, 0.017, 0.04], NOITE_Z = [0.003, 0.005, 0.018]; // horizonte e zênite da noite (linear)
 
 // ---------- estado do sol ----------
@@ -154,7 +158,7 @@ window.ceu = ceu;
 // Vem depois do OutputPass (a imagem já em sRGB, na resolução interna) e desenha na tela: amostra com filtro linear e aplica o
 // CAS (contrast-adaptive sharpening, da AMD), que devolve a nitidez da ampliação sem halo; depois a cor: um pouco menos de
 // saturação, sombras levemente quentes, um S suave e uma vinheta discreta, como a imagem do Living Utrecht.
-const GRADE = { sat: 1.0, nitidez: 0.55, vinheta: 0.2 };
+const GRADE = { sat: 1.0, nitidez: 0.5, vinheta: 0.1 };
 function criarPasseFinal(ShaderPass) {
   const p = new ShaderPass({
     uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2(1 / 1024, 1 / 768) }, uSat: { value: GRADE.sat }, uNit: { value: GRADE.nitidez }, uVin: { value: GRADE.vinheta }, uNoite: { value: 0 } },
@@ -171,9 +175,7 @@ function criarPasseFinal(ShaderPass) {
       // cor
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l), col, uSat);
-      col += vec3(0.022, 0.008, -0.012) * (1.0 - smoothstep(0.0, 0.55, l)) * (1.0 - uNoite); // sombras quentes de dia
-      col = pow(col, vec3(1.1));                                                               // meios-tons um pouco mais densos (o AgX lava)
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.5);                                      // S: contraste de maquete
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.12); // S leve: o contraste e a cor já vêm da curva de tom (luz-ceu.js)
       vec2 q = vUv - 0.5; col *= 1.0 - uVin * smoothstep(0.25, 0.85, dot(q, q) * 2.2);
       gl_FragColor = vec4(col, 1.0);
     }`,
@@ -200,8 +202,8 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     ceu.definirHora(a.hora, { vivo: true });
   }, 20000);
   const fundo = cena.background;
-  // AgX só com o passe final (cor e contraste, criarPasseFinal); o modo leve, sem composer, fica no ACES, que já tem o S
-  renderer.toneMapping = leve ? THREE.ACESFilmicToneMapping : THREE.AgXToneMapping;
+  // a mesma curva nos dois modos (luz-ceu.js); no leve ela roda dentro de cada material, sem passe a mais
+  renderer.toneMapping = THREE.CustomToneMapping;
   renderer.toneMappingExposure = 1;
 
   // céu: cena à parte, desenhada antes (a cúpula do Sky fica sempre no fundo)
@@ -210,11 +212,18 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
   sky.scale.setScalar(450000);
   const su = sky.material.uniforms;
   su.turbidity.value = PARAM.turbidez; su.rayleigh.value = PARAM.rayleigh; su.mieCoefficient.value = PARAM.mie; su.mieDirectionalG.value = PARAM.g;
-  su.uNoite = { value: 0 }; su.uAzul = { value: PARAM.azul };
+  su.uCeuK = { value: CEU_K }; su.uNevoa = { value: new THREE.Color() }; su.uNoite = { value: 0 }; su.uAzul = { value: PARAM.azul };
   Object.assign(su, NUV); // a mesma camada de nuvens que faz sombra no chão (nuvens.js)
+  su.cloudCoverage && (su.cloudCoverage.value = 0); // as nuvens do Sky do three (0.18x): as nossas vêm do tempo real
   sky.material.onBeforeCompile = (s) => {
+    // o fim do shader do Sky mudou no three (retColor com gama virou texColor linear) e o replace abaixo não achava mais a
+    // linha: o céu ficou branco, sem as nuvens, o azul do alto, o disco do sol e a noite (corrigido em 2026-12-25)
+    const FIM = 'gl_FragColor = vec4( texColor, 1.0 );';
+    if (!s.fragmentShader.includes(FIM)) console.warn('ceu.js: o shader do Sky mudou, o céu fica sem nuvens nem noite');
+    s.fragmentShader = s.fragmentShader.replace(FIM, 'vec3 retColor = pow( texColor, vec3( 1.0 / ( 1.2 + 1.2 * vSunfade ) ) );\n gl_FragColor = vec4( retColor, 1.0 );')
+      .replace('varying float vSunE;', 'varying float vSunE; varying float vSunfade;');
     s.fragmentShader = s.fragmentShader
-      .replace('void main() {', `uniform float uNoite, uAzul;\n${GLSL_NUVEM}\nvoid main() {`)
+      .replace('void main() {', `uniform float uNoite, uAzul, uCeuK; uniform vec3 uNevoa;\n${GLSL_NUVEM}\nvoid main() {`)
       // abaixo do horizonte (fora do recorte, vista de cima) o Preetham dava um cinza-claro chapado (#e8e8ea): escurece
     // para uma bruma de terra distante, verde-acinzentada, que deixa a borda da cidade legível
     .replace('gl_FragColor = vec4( retColor, 1.0 );', `retColor = mix(retColor, retColor * vec3(0.3, 0.34, 0.32), smoothstep(0.0, -0.35, direction.y));
@@ -247,14 +256,18 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
       retColor += corSol * (disco * mix(3.0, 12.0, baixo) + halo) * vis * (1.0 - uNoite) * smoothstep(-0.02, 0.01, vSunDirection.y);
     }
     retColor += uNoite * mix(vec3(${NOITE_H.join(',')}), vec3(${NOITE_Z.join(',')}), clamp(direction.y * 1.5, 0.0, 1.0));
+    retColor *= mix(uCeuK, 1.0, uNoite);
+    // o céu encosta na névoa (que é a cor em que a cidade de longe some): sem isto o horizonte era uma linha reta de dois tons
+    retColor = mix(uNevoa, retColor, smoothstep(-0.005, 0.11, direction.y));
     gl_FragColor = vec4( retColor, 1.0 );`);
   };
   cenaCeu.add(sky);
 
   let dataCeu = '';
   const vRoda = new THREE.Vector3(), dirLuz = new THREE.Vector3(), lua = new THREE.Vector3(-0.35, 0.8, 0.45).normalize(), luaCor = new THREE.Color(0x8fa6e6);
-  const hemiDia = { c: new THREE.Color(0xfff6e4), g: new THREE.Color(0xb9a785) }, hemiNoite = { c: new THREE.Color(0x4a5a86), g: new THREE.Color(0x1d1a22) };
-  const contra = new THREE.DirectionalLight(0xffffff, 0), corContra = new THREE.Color(0xffd9a8); cena.add(contra);
+  hemi.visible = false; // a luz do céu é a sonda (luz-ceu.js)
+  if (leve) nevoaNoTom(cena.fog, renderer); // no leve o tom roda no material e a névoa entra depois dele
+  const SONDA = criarSonda(cena), vZen = new THREE.Vector3(0, 1, 0);
   let luzes = [sol], csm = null, composer = null, gtao = null, bloom = null, passeFinal = null, expo = 1, fundoOculto = false, csmPronto = false;
 
   if (leve) {
@@ -320,6 +333,7 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0, 0.55, 0.9);
     composer.addPass(passeCeu); composer.addPass(passeCena); if (q.get('dbg') !== 'nogtao') composer.addPass(gtao); composer.addPass(bloom); composer.addPass(new OutputPass());
     passeFinal = criarPasseFinal(ShaderPass); if (q.get('dbg') !== 'semfinal') composer.addPass(passeFinal);
+    ceu.gtaoPasse = gtao; // depuração e medição
     ceu.aoMeia = () => { const sz = composer.renderTarget1; gtao.setSize(Math.round(sz.width / 2), Math.round(sz.height / 2)); passeFinal.uniforms.uTexel.value.set(1 / sz.width, 1 / sz.height); };
     ceu.aoMeia();
     csm.update();
@@ -353,7 +367,7 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     cena.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) comCSM(m); });
   }
 
-  const vFrente = new THREE.Vector3();
+  const vFrente = new THREE.Vector3(), corN = new THREE.Color();
   let tAnt = null, ultimoEmit = '';
   function atualizar(agora) {
     const dt = tAnt == null ? 0.016 : Math.min(0.1, (agora - tAnt) / 1000); tAnt = agora;
@@ -387,12 +401,6 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
       csm.lightDirection.copy(dirLuz).negate(); luzes.forEach((l) => { l.color.copy(cor); l.intensity = intens; }); csm.update();
     }
     else { sol.position.copy(sol.target.position).addScaledVector(dirLuz, 3000); sol.color.copy(cor); sol.intensity = intens; }
-    hemi.color.copy(hemiDia.c).lerp(hemiNoite.c, n); hemi.groundColor.copy(hemiDia.g).lerp(hemiNoite.g, n);
-    hemi.intensity = (0.35 + 0.8 * e.dia + 0.2 * n) * (1 + 0.45 * encoberto);
-    // contraluz fraca do lado oposto ao sol (separa telhados e paredes na sombra), como na sim do tocador
-    contra.position.set(-dirLuz.x, 0.45, -dirLuz.z).normalize().multiplyScalar(800);
-    contra.color.copy(hemiNoite.c).lerp(corContra, e.dia); contra.intensity = 0.5 * e.dia + 0.15 * n;
-
     // céu e névoa
     if (e.data !== dataCeu) { dataCeu = e.data; ceuDoMes(e.data); su.turbidity.value = PARAM.turbidez; su.mieCoefficient.value = PARAM.mie; su.uAzul.value = PARAM.azul; }
     su.sunPosition.value.copy(e.dir).multiplyScalar(400000);
@@ -414,9 +422,15 @@ export async function iniciarCeu({ cena, renderer, camera, hemi, sol, U, patchNo
     // branco leitoso que não parecia real
     cena.fog.near = Math.max(1500, 600 + 1.0 * dc); cena.fog.far = cena.fog.near + 3200 + 1.5 * dc;
     if (fundo) fundo.copy(cena.fog.color);
+    su.uNevoa.value.copy(cena.fog.color);
+    // ambiente e reflexos (luz-ceu.js); ceu.relampago: clarão da trovoada (cidade.js)
+    SONDA.atualizar({ corCeu: (d) => corDoCeu(d, e.dir, n), sol: { dir: dirLuz, cor, intens }, ceuK: (0.25 + 1.2 * e.dia + 0.22 * n) * (1 + 0.5 * encoberto), encoberto, noite: n, extra: ceu.relampago ?? 0 });
+    { const z = corDoCeu(vZen, e.dir, n), nub = Math.min(1, encoberto + 0.35 * baixa), l = (z[0] + z[1] + z[2]) / 3 + 0.12 * e.dia, k = 1 - PARAM.azul * (1 - n);
+      LC.uCeuZen.value.setRGB(z[0] * (k + (1 - k) * 0.5), z[1] * (k + (1 - k) * 0.66), z[2]).lerp(corN.setRGB(l, l, l * 1.04), nub * 0.7);
+      LC.uCeuHor.value.copy(cena.fog.color).multiplyScalar(1.1); LC.uSolD.value.copy(dirLuz); LC.uSolC.value.copy(cor).multiplyScalar(intens); }
 
     // exposição: mais aberta com o sol baixo e de noite, devagar (constante de ~1,2 s)
-    const alvoExpo = 0.62 + 0.35 * smooth(25, 0, e.altitudeGraus) + 0.55 * n; // sol baixo: abria demais e estourava o céu e a névoa
+    const alvoExpo = EXPO + 0.25 * smooth(25, 0, e.altitudeGraus) + ((leve ? 0.85 : 1.17) - EXPO) * n; // leve: sem o AO e o passe final, a noite saía clara // sol baixo: abria demais e estourava o céu e a névoa
     expo += (alvoExpo - expo) * (1 - Math.exp(-dt / 1.2));
     renderer.toneMappingExposure = expo;
     if (bloom) { bloom.strength = 0.75 * n; bloom.enabled = n > 0.03; }

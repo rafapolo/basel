@@ -52,6 +52,9 @@ export function instalarBruma() {
   #else
     float fogFactor = brumaF(length(vFogPos), cameraPosition.y, vFogY, fogNear, fogFar);
   #endif
+  #ifdef TONE_MAPPING
+    fogFactor = pow(fogFactor, 0.7); // modo leve: a mistura é feita já em sRGB, onde a mesma fração vela menos o que é escuro
+  #endif
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
 #endif`;
 }

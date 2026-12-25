@@ -527,7 +527,7 @@ float hCaixa(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.3
       float parede = floor(dot(vMundoC.xz, nh) * 0.5 + 0.5);
       float jan = step(0.28, f.x) * step(f.x, 0.72) * step(0.3, f.y) * step(f.y, 0.78);
       float acesa = step(0.72, hCaixa(cel + vec2(parede * 7.13, parede * 3.71)));
-      totalEmissiveRadiance += vec3(1.0, 0.72, 0.38) * 1.5 * jan * acesa * uNoite * (1.0 - uApagao);
+      totalEmissiveRadiance += vec3(1.0, 0.60, 0.25) * 1.5 * jan * acesa * uNoite * (1.0 - uApagao);
     }
   }`);
 }
@@ -1036,8 +1036,8 @@ function adaptarResolucao(dt, agora) {
 const camSom = { dist: 400, polar: 1, az: 0, vel: 0, giro: 0 };
 window.camSom = camSom;
 let ant = null;
-const cDia = { hemi: new THREE.Color(0xfff6e4), hemiChao: new THREE.Color(0xb9a785), sol: new THREE.Color(0xfff0d6) };
-const cNoite = { hemi: new THREE.Color(0x4a5a86), hemiChao: new THREE.Color(0x1d1a22), sol: new THREE.Color(0x9fb3e8) };
+const cDia = { sol: new THREE.Color(0xfff0d6) };
+const cNoite = { sol: new THREE.Color(0x9fb3e8) };
 let tQuadro = 0;
 // near e far da câmera pela distância ao alvo, em degraus de ~25%: do alto, com near 1 m, a profundidade perdia precisão e
 // os telhados tremiam; com far fixo de 12 km o horizonte sumia acima das nuvens. A projeção nova refaz as cascatas
@@ -1090,13 +1090,12 @@ function quadro(agora) {
   cena.background.copy(COR.papel).lerp(COR.ceuNoite, n);
   cena.fog.color.copy(cena.background);
   FUNDO?.atualizar(n, diaCeu);
-  hemi.color.copy(cDia.hemi).lerp(cNoite.hemi, n); hemi.groundColor.copy(cDia.hemiChao).lerp(cNoite.hemiChao, n);
-  hemi.intensity = 1.7 - n * 1.25;
   // trovoada (Open-Meteo, código 95–99, ao vivo; ou ?tempo=trovoada): um relâmpago a cada 5–23 s, a cidade pisca branca
   // duas vezes e o trovão vem depois, mais tarde e mais abafado quanto mais longe
   if (TEMPO.trovoada && (ceu.aoVivo || TEMPO.forcado) && agora > proxRaio) { raioT = agora; proxRaio = agora + 5000 + Math.random() * 18000; window.ambiente?.trovao?.(Math.random()); }
   { const fr = agora - raioT, flash = fr < 0 || fr > 650 ? 0 : fr < 80 ? 1 : fr < 170 ? 0.15 : fr < 240 ? 0.85 : 0.5 * (1 - (fr - 240) / 410);
-    if (flash > 0) { hemi.intensity += 4 * flash; cena.background.lerp(BRANCO_RAIO, 0.5 * flash); } }
+    ceu.relampago = 0.9 * flash;
+    if (flash > 0) { cena.background.lerp(BRANCO_RAIO, 0.5 * flash); } }
   sol.color.copy(cDia.sol).lerp(cNoite.sol, n); sol.intensity = 2.4 - n * 2.05;
   // som: velocidade da câmera (m/s relativos à distância + giro)
   const c = lerCamera();

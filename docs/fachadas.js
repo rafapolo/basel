@@ -18,6 +18,14 @@
 //   U.uJanelas          0..1 liga e desliga a grade de janelas, portas e vitrines
 import * as THREE from 'three';
 import { injetarLuzPostes } from './luz-postes.js';
+import { LC, GLSL_CEU } from './luz-ceu.js';
+
+// letreiros: fonte de 5 × 5 pontos (bit 0 = canto de cima, à esquerda) e palavras de até 6 letras, 5 bits por letra
+// (A B C D E F H I K L M N O P R S T U W G): MODE, CAFE, OPTIK, BUCH, SCHUHE, BISTRO, UHREN, BLUMEN, BAR, TEE, WEIN, KUNST, PAPIER, HOTEL, FOTO, MUSIK, BROT
+const GLSL_LETRAS = `
+const int N_PAL = 17;
+const int GLIFOS[32] = int[32](0, 18415150, 16301615, 31491134, 16303663, 32554047, 1096767, 18415153, 14815374, 9604265, 32539681, 18405233, 18667121, 15255086, 1097263, 18136623, 16267326, 4329631, 15255089, 18732593, 32039998, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+const int PALAVRAS[17] = int[17](168363, 170019, 9717197, 233026, 175709296, 452509954, 12762354, 408275266, 15394, 5297, 401587, 18362953, 508835886, 10667431, 443814, 9716299, 570850);`;
 
 export const ganchos = { telhadoCor: 'return base;' };
 // toldos retráteis sobre as vitrines (paredes de loja, passo 2): detalhes.js lê esta lista e desenha junto com os dos cafés
@@ -439,7 +447,7 @@ float fhn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
 vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
 
   const GLSL_COR = `#include <color_fragment>
-  float fachJan = 0.0, fachAcesa = 0.0, fachH = 0.0, fachBump = 0.0, fachLoja = 0.0, fachLetr = 0.0, fachInt = 1.0;
+  float fachJan = 0.0, fachAcesa = 0.0, fachH = 0.0, fachBump = 0.0, fachLoja = 0.0, fachLetr = 0.0, fachInt = 1.0; vec4 fachRefl = vec4(0.0); // reflexo do céu no vidro (rgb) e a parte de vidro (a)
   if (uJanelas > 0.5 || uTelhaDetalhe > 0.01) {
     float vPred = fh21(vec2(vPidF, 3.7));
     if (vFa.w < -0.5) {
@@ -452,7 +460,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
         vec3 tr = cross(nW, dn);
         float s = dot(vMundo, dn) / 0.30, tt = dot(vMundo, tr) / 0.20;
         float lin = fwidth(s) * 0.30;
-        float fade = (1.0 - smoothstep(0.07, 0.24, lin)) * uTelhaDetalhe;
+        float fade = (1.0 - smoothstep(0.05, 0.15, lin)) * uTelhaDetalhe; // some antes de virar pontilhado
         float row = floor(s), fr = s - row;
         float col = floor(tt + 0.5 * mod(row, 2.0)), fc = fract(tt + 0.5 * mod(row, 2.0));
         float tom = 0.80 + 0.34 * fh21(vec2(col, row) + vPred * 91.0);
@@ -582,22 +590,22 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
             }
             esq *= esqF;
             cJan = mix(vid, ${L('#141618')}, esq); tem = 1.0; vidro = 1.0 - esq; fachLoja = 1.0;
+            fachRefl.a = vidro;
           } else if (inL > 0.5) {
             // letreiro: fundo escuro ou cor de marca e letras genéricas em blocos (nenhum nome)
             vec3 fundo = hb2 < 0.42 ? ${L('#1b2a3a')} : hb2 < 0.58 ? ${L('#1d1e20')} : hb2 < 0.68 ? ${L('#7a1f24')} : hb2 < 0.78 ? ${L('#1f4a35')} : hb2 < 0.9 ? ${L('#ece8df')} : ${L('#8a6a2a')};
             vec3 letraC = hb2 >= 0.78 && hb2 < 0.9 ? ${L('#1b2a3a')} : ${L('#f0e9d8')};
             // u cresce para a esquerda de quem olha de fora (u = x·tx + z·tz com t = (−nz, nx) e a normal para fora, depois
-            // do giro de sopaDe em cidade.js): as letras usam bw − bu, senão saíam espelhadas (o traço do «E» à direita)
-            float lc = 0.34, larg = min(bw * 0.62, 4.0), xl = (bw - larg) * 0.5;
-            float lx = (bw - bu - xl) / lc, cel = floor(lx), fx = fract(lx), fy = (v - gt - 0.24) / 0.27, letra = 0.0;
-            if (lx > 0.0 && lx < larg / lc && fy > 0.0 && fy < 1.0 && fx > 0.14 && fx < 0.86) {
-              float hl = fh21(vec2(cel, bi + wseed * 31.0 + vPidF));
-              if (hl > 0.12) {
-                float gx = (fx - 0.14) / 0.72;
-                float b0 = step(0.5, fract(hl * 7.0)), b1 = step(0.5, fract(hl * 13.0)), b2 = step(0.5, fract(hl * 29.0)), b3 = step(0.5, fract(hl * 53.0)), b4 = step(0.4, fract(hl * 97.0));
-                letra = max(max(b0 * step(gx, 0.26), b1 * step(0.74, gx)), max(max(b2 * step(0.8, fy), b3 * step(fy, 0.2)), b4 * step(abs(fy - 0.5), 0.1)));
-                letra = max(letra, step(gx, 0.26) * (1.0 - b0) * (1.0 - b1));
-              }
+            // do giro de sopaDe em cidade.js): as letras usam bw − bu, senão saíam espelhadas. Palavras de verdade, genéricas
+            // (2026-12-25; os blocos sorteados pareciam letras espelhadas), em fonte de 5 × 5 pontos
+            int pal = PALAVRAS[int(floor(fh21(vec2(bi + 2.0, wseed * 31.0 + vPidF)) * float(N_PAL)))];
+            float nl = 0.0; for (int k = 0; k < 6; k++) if (((pal >> (5 * k)) & 31) != 0) nl += 1.0;
+            float lc = min(0.36, bw * 0.8 / nl), xl = (bw - lc * nl) * 0.5;
+            float lx = (bw - bu - xl) / lc, cel = floor(lx), fx = fract(lx), fy = (v - gt - 0.22) / 0.3, letra = 0.0;
+            if (lx > 0.0 && lx < nl && fy > 0.0 && fy < 1.0 && fx > 0.1 && fx < 0.9) {
+              int g = GLIFOS[(pal >> (5 * int(cel))) & 31];
+              int px5 = int((fx - 0.1) / 0.8 * 5.0), py5 = 4 - int(fy * 5.0);
+              letra = float((g >> (py5 * 5 + px5)) & 1);
             }
             letra *= 1.0 - smoothstep(0.03, 0.08, lw);
             cJan = mix(fundo, letraC, letra); tem = 1.0; fachLetr = letra;
@@ -662,7 +670,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           float trav = ep > 2.5 && mat < 1.5 ? step(abs(fv - yy - wH * 0.7), 0.5 * bdv) : 0.0; // travessa das janelas antigas
           float cruz = max(meio, trav) * step(0.5, fino);
           cJan = inG > 0.5 ? (cruz > 0.5 ? mold : vid) : mold;
-          tem = inW; vidro = inG * (1.0 - cruz) * (1.0 - revela);
+          tem = inW; vidro = inG * (1.0 - cruz) * (1.0 - revela); fachRefl.a = 1.0;
           // grade de ferro em parte das janelas do térreo das casas antigas
           if (ri < 0.5 && antigo > 0.5 && hC < 0.4 && inG > 0.5 && fino > 0.5 && (fract(u / 0.12) < 0.14 || abs(fv - yy - wH * 0.5) < 0.024 / fh)) { cJan = ${L('#26282a')}; vidro = 0.0; }
           // moldura de arenito vermelho (casas antigas da cidade velha) e peitoril
@@ -720,6 +728,16 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
         vec3 saida = mix(parede, cJan, tem * (0.35 + 0.65 * dist));
         if (tem > 0.5 && dist < 0.5) saida = mix(parede * 0.84, saida, dist * 2.0);
         diffuseColor.rgb = saida;
+        // vidro: reflete o céu e a fileira de casas em frente (luz-ceu.js). Cada folha fica num ângulo um pouco diferente (o
+        // vidro nunca está no prumo), e é isso que faz uma fachada de verdade faiscar janela por janela
+        fachRefl.a *= vidro;
+        if (fachRefl.a > 0.0) {
+          float hv = fh21(vec2(ci + step(0.5, fu) * 0.5, ri) + vPidF * 2.3 + wseed);
+          vec3 nV = normalize(nPar + eU * (hv - 0.5) * 0.07 + vec3(0.0, (fract(hv * 17.0) - 0.5) * 0.05, 0.0));
+          float cV = clamp(dot(nV, olhoP), 0.0, 1.0);
+          fachRefl.rgb = ceuRefl(reflect(-olhoP, nV), clamp(0.55 - 0.028 * v, 0.06, 0.5)) * (0.09 + 0.91 * pow(1.0 - cV, 5.0));
+          fachRefl.a *= 0.4 + 0.6 * dist;
+        }
         fachJan = vidro * fachInt; // à noite a sala acesa: teto e fundo claros, assoalho e laterais mais escuros
         if (tem > 0.5 && soco < 0.5) fachBump = 0.0;
         fachAcesa = step(fachLoja > 0.5 ? 0.12 : 0.55, fh21(vec2(ci, ri) + vPidF * 0.618 + wseed * 3.1));
@@ -739,9 +757,10 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
   }`;
 
   const GLSL_NOITE = `#include <emissivemap_fragment>
+  totalEmissiveRadiance += fachRefl.rgb * fachRefl.a * (1.0 - 0.5 * uNoite);
   if (uNoite > 0.01 && (fachJan > 0.0 || fachLetr > 0.0)) {
     // vitrine: luz quente de loja (#ffd9a0), mais fraca que a de casa (o vidro é grande e o bloom estourava em branco); letras do letreiro acesas; Morgestraich: tudo apagado
-    vec3 corLuz = mix(vec3(1.0, 0.72, 0.38), ${L('#ffd9a0')}, fachLoja);
+    vec3 corLuz = mix(vec3(1.0, 0.60, 0.25), ${L('#ffd9a0')}, fachLoja);
     // janelas e vitrines 40% mais fracas (2026-12-15): de cima viravam blocos brancos com halo de bloom
     totalEmissiveRadiance += (corLuz * fachJan * fachAcesa * mix(0.9, 0.45, fachLoja) + vec3(0.55, 0.51, 0.45) * fachLetr) * uNoite * (1.0 - uApagao);
   }`;
@@ -751,13 +770,14 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
     // chamado de dentro do onBeforeCompile do material dos prédios (depois de injetar do cidade.js)
     injetar(shader) {
       injetarLuzPostes(shader); // luz dos postes nas paredes (luz-postes.js)
+      Object.assign(shader.uniforms, LC);
       shader.uniforms.uFachada = U.uFachada; shader.uniforms.uJanelas = U.uJanelas;
       shader.uniforms.uTelhaDetalhe = U.uTelhaDetalhe; shader.uniforms.uFotoTelhado = U.uFotoTelhado;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec4 fa; attribute vec4 fb; varying vec4 vFa; flat varying vec4 vFb; flat varying float vPidF;')
         .replace('#include <project_vertex>', 'vFa = fa; vFb = fb; vPidF = pid;\n#include <project_vertex>');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec4 vFa; flat varying vec4 vFb; flat varying float vPidF; uniform float uFachada; uniform float uJanelas; uniform float uTelhaDetalhe; uniform float uFotoTelhado;\n${GLSL_FUNCOES}`)
+        .replace('#include <common>', `#include <common>\nvarying vec4 vFa; flat varying vec4 vFb; flat varying float vPidF; uniform float uFachada; uniform float uJanelas; uniform float uTelhaDetalhe; uniform float uFotoTelhado;\n${GLSL_CEU}\n${GLSL_LETRAS}\n${GLSL_FUNCOES}`)
         .replace('#include <color_fragment>', GLSL_COR)
         .replace('#include <normal_fragment_maps>', GLSL_BUMP)
         // a grade de janelas acesas antiga (2,7 x 3,2 m) dá lugar à grade real das fachadas

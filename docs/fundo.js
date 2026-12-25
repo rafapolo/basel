@@ -49,7 +49,7 @@ export function criarFundo({ cena, dados, y = -6 }) {
     sh.uniforms.uPais = { value: P.tex };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vFundoP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFundoP = (modelMatrix * vec4(position, 1.0)).xz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vFundoP;\n${GLSL_PAIS(P.J)}`)
-      .replace('#include <fog_fragment>', '  gl_FragColor.rgb *= pais(vFundoP);\n#include <fog_fragment>');
+      .replace('#include <fog_fragment>', '  gl_FragColor.rgb *= pais(vFundoP);\n#include <fog_fragment>\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, max(smoothstep(2500.0, 9000.0, length(vFogPos)), smoothstep(500.0, 1500.0, length(vFogPos)) * (1.0 - smoothstep(0.1, 0.3, (cameraPosition.y - vFogY) / length(vFogPos))))); // o preto de fora do país não chega ao horizonte: some com a distância e quando visto rasante');
   };
   const chao = new THREE.Mesh(geo, mat); chao.position.y = y; chao.renderOrder = -1; chao.name = 'fundo';
   cena.add(chao);
