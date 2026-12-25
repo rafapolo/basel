@@ -104,10 +104,14 @@ export function tomJS(rgb, expo) {
   return c.map((v) => Math.min(1, Math.max(l + (v - l) * 1.2, 0) ** 1.3 * 1.18));
 }
 export function nevoaNoTom(fog, renderer) {
-  const orig = fog.color.getRGB, tmp = new THREE.Color();
+  const orig = fog.color.getRGB, tmp = new THREE.Color(), ult = [-1, 0, 0, 0]; // o three pergunta a cada material desenhado: a curva só refaz quando a cor ou a exposição muda
   fog.color.getRGB = function (alvo, espaco) {
     if (espaco !== THREE.SRGBColorSpace || renderer.toneMapping === THREE.NoToneMapping) return orig.call(this, alvo, espaco);
-    const [r, g, b] = tomJS([this.r, this.g, this.b], renderer.toneMappingExposure);
-    return orig.call(tmp.setRGB(r, g, b, THREE.LinearSRGBColorSpace), alvo, espaco);
+    const e = renderer.toneMappingExposure;
+    if (ult[0] !== e || ult[1] !== this.r || ult[2] !== this.g || ult[3] !== this.b) {
+      ult[0] = e; ult[1] = this.r; ult[2] = this.g; ult[3] = this.b;
+      const [r, g, b] = tomJS([this.r, this.g, this.b], e); tmp.setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+    }
+    return orig.call(tmp, alvo, espaco);
   };
 }

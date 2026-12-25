@@ -336,7 +336,7 @@ void main() {
     ultima.copy(camera.position);
     const cont = malhas.map((l) => l.map(() => 0));
     estat = { lod0: 0, lod1: 0, lod2: 0, lod3: 0, total: vivas.length };
-    const d0 = leve ? -1 : D0, d1 = leve ? 220 : D1;
+    const d0 = leve ? -1 : D0, d1 = leve ? 150 : D1;
     porClasse.forEach((lista, ci) => {
       for (const a of lista) {
         const d = Math.hypot(a.x - camera.position.x, a.y - camera.position.y, a.z - camera.position.z);
