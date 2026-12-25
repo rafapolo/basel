@@ -199,8 +199,9 @@ def casas():
 
 def aplica():
     leit = {}
-    # as duas últimas vêm no git: panorama do Münster e fotos frontais do Commons (2026-12)
-    for arq in (DIR / "leitura.json", Path(__file__).parent / "leitura_reno_panorama.json", Path(__file__).parent / "leitura_reno_fotos.json"):
+    # as três últimas vêm no git: panorama do Münster, fotos frontais do Commons e a fileira do Oberer Rheinweg (2026-12)
+    for arq in (DIR / "leitura.json", Path(__file__).parent / "leitura_reno_panorama.json", Path(__file__).parent / "leitura_reno_fotos.json",
+                Path(__file__).parent / "leitura_oberer_rheinweg.json"):
         if arq.exists():
             leit.update(json.loads(arq.read_text()))
     ret = json.loads((RAIZ / "docs/data/retoques.json").read_text())
