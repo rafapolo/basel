@@ -75,7 +75,7 @@ async function baixarBlocosIniciais() {
 }
 let binTerreno = baixaBin('data/terreno.v2.bin'); // em paralelo com os prédios: a barra da abertura conta os dois
 const binCaixas = baixa('data/caixas.bin').then(bufDe).catch(() => null); // prédios em bloco: os de longe (abaixo)
-let [meta, ruas, bin, rel, RETOQUES, FRONTEIRA] = await Promise.all([
+let [meta, ruas, bin, rel, RETOQUES, FRONTEIRA, PORTAS_OSM] = await Promise.all([
   metaPredios, // baixado uma vez só, em previa.js (a prévia pinta os prédios pelo ano)
   baixaJSON('data/ruas.json'),
   BLOCOS_ON ? baixarBlocosIniciais() : baixaBin('data/predios.v2.bin'),
@@ -84,6 +84,8 @@ let [meta, ruas, bin, rel, RETOQUES, FRONTEIRA] = await Promise.all([
   fetch('data/retoques.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
   // fronteiras (script/fronteira.py): a nacional e a de Basel-Stadt, e os pedaços do terreno fora da Suíça (cortados)
   fetch('data/fronteira.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  // onde há porta do OSM (portas.js), a fachada não pinta a sua (com as portas desligadas, pinta em todas)
+  q.get('detalhes') === '0' || q.get('portas') === '0' ? null : fetch('data/portas.json').then((r) => (r.ok ? r.json() : null)).catch(() => null),
 ]);
 juntarPontes(ruas.linhas); // pontes em vários ways do OSM viram uma linha de cabeceira a cabeceira (chao.js)
 const P = meta.predios;
@@ -403,7 +405,7 @@ let faT = new Float32Array(nVert * 4), fbT = new Float32Array(nVert * 4); // sol
 const FACH_FILA = []; // faixas de triângulos [t0, n] dos blocos deixados para depois
 const FACH_STATS = { paredes: 0, lojas: 0, toldos: 0, telhados: 0, chamines: 0, trapeiras: 0 };
 function fachadasDe(t0, n) {
-  const F = criarFachadas({ cena, meta: { ...meta, n_tris: n }, posicoes: posicoes.subarray(t0 * 9, (t0 + n) * 9), ids16: ids16.subarray(t0 * 3, (t0 + n) * 3), U, ruas, altura });
+  const F = criarFachadas({ cena, meta: { ...meta, n_tris: n }, posicoes: posicoes.subarray(t0 * 9, (t0 + n) * 9), ids16: ids16.subarray(t0 * 3, (t0 + n) * 3), U, ruas, altura, portas: PORTAS_OSM?.p });
   faT.set(F.atributos.fa.array, t0 * 12); fbT.set(F.atributos.fb.array, t0 * 12);
   for (const k in FACH_STATS) FACH_STATS[k] += F.stats[k];
   return F;
@@ -620,7 +622,7 @@ async function carregarBloco(b) {
   const antes = new Set(cena.children);
   let F;
   try {
-    F = criarFachadas({ cena, meta: { ...meta, n_tris: nV / 3 }, posicoes: pos, ids16: ids, U, ruas: ruasB, altura: doCantao ? alturaNoCantao : altura, soComercio: doCantao });
+    F = criarFachadas({ cena, meta: { ...meta, n_tris: nV / 3 }, posicoes: pos, ids16: ids, U, ruas: ruasB, portas: PORTAS_OSM?.p, altura: doCantao ? alturaNoCantao : altura, soComercio: doCantao });
   } catch (e) { // o que as fachadas já puseram na cena sai junto: um bloco que falha não deixa restos
     for (const o of cena.children.filter((o) => !antes.has(o))) { o.parent?.remove(o); o.geometry?.dispose(); }
     g.dispose(); throw e;

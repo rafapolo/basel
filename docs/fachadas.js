@@ -53,10 +53,10 @@ const CLS_SEM_LOJA = new Set(['Gebäude mit einer Wohnung', 'Garagengebäude', '
 const EGID_MARCO = new Set([440080, 243009807, 243000946, 243008474, 243009202, 243010854, 243013263, 243013506, 243014187, 243016294, 243053964, 243058129, 2084811, 151515, 243040, 243057824, 243053610]); // os últimos: corpo da SBB (fachada pintada em locais.js) e Messe Halle 1 (vidro em centro.js), sem vitrine nem toldo
 const CLS_COMERCIO = new Set(['Gross-und Einzelhandelsgebäude', 'Hotelgebäude', 'Bürogebäude']);
 
-const GRADES = new WeakMap();
+const GRADES = new WeakMap(), GRADES_P = new WeakMap();
 let detalhesP = null; // detalhes.json uma vez só, para todas as chamadas (toldos dos cafés, abaixo)
 // soComercio (os blocos do cantão, cidade.js): vitrine e toldo só nos prédios com loja no térreo (lj) virados para uma rua
-export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura, soComercio = false }) {
+export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura, soComercio = false, portas = null }) {
   toldosLoja.length = 0;
   const P = meta.predios, nTris = meta.n_tris, nVert = nTris * 3;
   let fa = new Float32Array(nVert * 4), fb = new Float32Array(nVert * 4); // soltos depois de virar atributo (83 MB)
@@ -104,6 +104,28 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura, so
       if (melhor === 1) break;
     }
     return melhor;
+  };
+
+  // portas do OSM (portas.json: x·10, z·10, rumo·100, tipo, antigo) numa grade de 8 m: a parede que já tem uma não ganha a pintada
+  let portaGrade = portas && GRADES_P.get(portas);
+  if (portas && !portaGrade) {
+    GRADES_P.set(portas, portaGrade = new Map());
+    for (let i = 0; i < portas.length; i += 5) {
+      const x = portas[i] / 10, z = portas[i + 1] / 10, a = portas[i + 2] / 100, ch = Math.floor(x / 8) * 4096 + Math.floor(z / 8);
+      const l = portaGrade.get(ch), v = [x, z, Math.sin(a), Math.cos(a)]; if (l) l.push(v); else portaGrade.set(ch, [v]);
+    }
+  }
+  const temPortaOSM = (g) => {
+    if (!portaGrade) return false;
+    for (let u = g.umin, fim = false; !fim; u += 8) {
+      if (u >= g.umax) { u = g.umax; fim = true; }
+      const cx = Math.floor((g.tx * u + g.nhx * g.dh) / 8), cz = Math.floor((g.tz * u + g.nhz * g.dh) / 8);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [x, z, nx, nz] of portaGrade.get((cx + i) * 4096 + cz + j) ?? []) {
+        const w = x * g.tx + z * g.tz;
+        if (w > g.umin - 0.3 && w < g.umax + 0.3 && Math.abs(x * g.nhx + z * g.nhz - g.dh) < 0.8 && nx * g.nhx + nz * g.nhz > 0.8) return true;
+      }
+    }
+    return false;
   };
 
   // ---- 1. agrupa triângulos por plano: paredes (u,v) e telhados (cumeeira) ----
@@ -271,6 +293,7 @@ export function criarFachadas({ cena, meta, posicoes, ids16, U, ruas, altura, so
     g.ep = muro(p) ? 0 : epoca(p, mx, mz);
     // parapeito de arenito (material 4) só nas facetas que chegam ao topo do muro (o plano de cima mais alto do sólido)
     g.mat = (muro(p) ? (terraco(mx, mz) && eave > bTopo[g.id] - 0.6 ? 4 : 3) : (p.mat ?? 0)) + 10 * g.ep;
+    if (!muro(p) && len > 3.2 && g.ymin < bPe[g.id] + 1.2 && temPortaOSM(g)) g.mat += 100; // já tem porta de verdade: sem a pintada
     // vitrine contínua no térreo (loja 3): só na parede que desce até a rua e está virada para ela, não nos pátios e fundos.
     // Uso de comércio (OSM/GWR) basta uma rua ou viela à frente; nas ruas comerciais, qualquer prédio de uso misto;
     // nas principais e de bonde, parte dos prédios de apartamentos com 3 andares ou mais
@@ -606,7 +629,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
         // estilo (2026-12-25), pela época e por um sorteio do prédio; fachada lida de foto não ganha enfeite
         float hS = fh21(vec2(vPidF, 71.0)), hT = fh21(vec2(vPidF, 72.0)), semFoto = step(janFoto + venFoto + jdim, 0.5);
         float grund = ep > 1.5 && ep < 3.5 && mat < 1.5 ? semFoto * step(0.25, hS) : 0.0;          // 1870–1949: cornija, cordão, molduras claras
-        float enxaimel = centro > 0.5 && mat < 0.5 && nF > 1.5 && hS > 0.93 ? semFoto : 0.0;         // madeirame à vista em poucas casas medievais
+        float enxaimel = centro > 0.5 && mat < 0.5 && nF > 1.5 && hS > 0.95 ? semFoto : 0.0;         // madeirame à vista em poucas casas medievais
         float janela2 = ep < 0.5 && mat < 0.5 && hS < 0.45 ? semFoto : grund > 0.5 && hT > 0.72 ? 1.0 : 0.0; // porta-janela com guarda-corpo
         float perto = 1.0 - smoothstep(${ceu.leve ? '0.018, 0.05' : '0.03, 0.10'}, lw);  // relevo de 5–30 cm
         vec3 cPedra = mix(parede * 1.12, ${L('#cdbd9f')}, 0.55); // moldura clara das casas de 1900
@@ -625,7 +648,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
         }
         float soco = antigo * (1.0 - ehLoja) * (1.0 - step(0.5, v));
         float sorteioC = fh21(vec2(ci, ri) + wseed * 53.0 + vPidF);
-        float ehPorta = (ri < 0.5 && ehLoja < 0.5 && ci == floor(fh21(vec2(wseed, vPidF)) * cols) && len > 3.2) ? 1.0 : 0.0;
+        float ehPorta = (ri < 0.5 && ehLoja < 0.5 && vFb.y < 99.5 && ci == floor(fh21(vec2(wseed, vPidF)) * cols) && len > 3.2) ? 1.0 : 0.0;
         if (ri < 0.5 && ehLoja > 0.5) {
           // ---- vitrine contínua: baias de 5–7 m, pilar, vidro escuro com esquadria preta, porta de vidro, letreiro ----
           float nb = max(1.0, floor(len / (5.0 + 2.0 * wseed) + 0.5)), bw = len / nb;
@@ -701,7 +724,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           }
         } else if (ehPorta > 0.5) {
           // porta em metros: 1–1,3 m de folha; em arco nas casas antigas (metade delas), bandeira de vidro, almofadas, moldura de pedra
-          float dx = (fu - 0.5) * cw, lp = min(0.5 + 0.15 * hT, cw * 0.3), hp = min(2.15, fh * 0.72), arco = antigo * step(0.5, hT);
+          float dx = (fu - 0.5) * cw, lp = min(0.5 + 0.15 * hT, cw * 0.3), hp = min(2.15, fh * 0.72), arco = antigo * step(0.5, hT) * semFoto;
           float topo = hp + arco * sqrt(max(0.0, lp * lp - dx * dx)), topoM = hp + arco * sqrt(max(0.0, (lp + 0.16) * (lp + 0.16) - dx * dx)) + (1.0 - arco) * 0.16;
           vec3 cp = hB < 0.35 ? ${L('#4a3424')} : hB < 0.6 ? ${L('#35463a')} : hB < 0.8 ? ${L('#5d6b70')} : ${L('#3a3f4c')};
           if (abs(dx) < lp && v < topo) {
@@ -820,12 +843,13 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           if (ep > 0.5 && ep < 1.5 && mat < 0.5 && semFoto > 0.5 && hS < 0.22 && tem < 0.5 && fu > x0 && fu < 1.0 - x0 && fv < yy - 0.06)
             parede *= hT < 0.35 ? vec3(0.80, 0.88, 0.95) : hT < 0.7 ? vec3(0.95, 0.86, 0.72) : vec3(0.84, 0.90, 0.82);
           // enxaimel: baldrame e frechal em cada andar, montantes ao lado das janelas e escoras cruzadas sob o peitoril
-          if (enxaimel > 0.5 && ri > 0.5 && tem < 0.5) {
+          float vigaF = 1.0 - smoothstep(0.03, 0.08, lw); // vigas de 16 cm: de longe viravam barras cintilando
+          if (enxaimel * vigaF > 0.0 && ri > 0.5 && tem < 0.5) {
             float px = min(fu, 1.0 - fu) * cw, py = fv * fh, vig = max(step(py, 0.16), step(fh - py, 0.1));
             vig = max(vig, max(step(px, 0.08), step(abs(px - x0 * cw + 0.08), 0.08)));
             vig = max(vig, step(abs(py - y0 * fh + 0.1), 0.06));
             float esc = py / max(y0 * fh, 0.2); if (esc < 1.0) vig = max(vig, step(abs(px / max(x0 * cw, 0.2) - esc), 0.13));
-            if (vig > 0.5) { cJan = ${L('#54402f')} * (0.85 + 0.3 * fhn(vec2(u * 2.0, v * 9.0))); tem = 1.0; }
+            if (vig > 0.5) { cJan = ${L('#54402f')} * (0.85 + 0.3 * fhn(vec2(u * 2.0, v * 9.0))); tem = vigaF; }
           }
           // escorrido de chuva sob o peitoril: listras verticais mais escuras que somem para baixo
           if (tem < 0.5 && ri > 0.5 && fu > x0 && fu < 1.0 - x0 && fv < yy) {
@@ -862,7 +886,7 @@ vec3 telhadoCor(vec3 base, vec3 mundo) { ${ganchos.telhadoCor} }`;
           fachSomb = max(fachSomb, sb * perto);
         }
         // reboco remendado e manchado: placas de outro tom e o pé da parede encardido, irregular
-        if (mat < 0.5 && ep > 0.5 && perto > 0.0) {
+        if (mat < 0.5 && ep > 0.5 && perto * semFoto > 0.0) {
           float mz = fhn(vec2(u, v) * 0.45 + wseed * 71.0) + 0.35 * fhn(vec2(u, v) * 2.1);
           parede *= 1.0 - 0.07 * perto * smoothstep(0.78, 0.84, mz);
           parede *= 1.0 - 0.16 * perto * (1.0 - smoothstep(0.15, 0.5 + 0.9 * fhn(vec2(u * 1.3, wseed * 9.0)), v));
