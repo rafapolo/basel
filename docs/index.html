@@ -167,13 +167,19 @@
   #carregando .caixa { display: grid; justify-items: center; gap: 14px; padding: 14px 22px; margin: 0 16px; border-radius: 8px; background: rgba(239,230,210,.86); }
   /* o perfil de Basel desenhado em traço conforme a cidade carrega (2026-12-09, como o Living Utrecht): Rheinsprung,
      Martinskirche, Rathaus, o Münster na Pfalz, a Mittlere Brücke e as torres da Roche */
-  #carregando .skyline { width: min(520px, 80vw); height: auto; fill: none; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; overflow: visible; }
+  #carregando .perfil { position: relative; width: min(520px, 80vw); }
+  #carregando .skyline { display: block; width: 100%; height: auto; fill: none; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; overflow: visible; }
   #carregando .skyline .sombra { stroke: rgba(29,24,18,.12); }
   #carregando .skyline .reno { stroke: rgba(70,110,130,.45); }
-  #carregando .skyline .tinta { stroke: var(--rubro); stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .5s ease-out; }
-  body.com-previa #carregando .skyline { width: min(300px, 70vw); } /* com a prévia atrás, o perfil segue se desenhando na caixa do pé */
+  #carregando .skyline .tinta { stroke: var(--rubro); }
+  /* o traço aparece por uma janela que corre para a direita com o desenho parado dentro dela: só transform, que o compositor
+     anima mesmo com o thread principal ocupado montando a cidade (stroke-dashoffset congelava) */
+  #carregando .janela { position: absolute; inset: -2px 0; overflow: hidden; transform: translateX(-100%); }
+  #carregando .dentro { padding: 2px 0; transform: translateX(100%); }
+  #carregando .janela, #carregando .dentro, #carregando .barra i { transition: transform 0s linear; will-change: transform; }
+  body.com-previa #carregando .perfil { width: min(300px, 70vw); } /* com a prévia atrás, o perfil segue se desenhando na caixa do pé */
   #carregando .barra { width: min(280px, 70vw); height: 4px; border-radius: 2px; background: rgba(40,30,20,.14); overflow: hidden; }
-  #carregando .barra i { display: block; height: 100%; background: var(--ouro); transform: scaleX(0); transform-origin: left; transition: transform .35s ease-out; }
+  #carregando .barra i { display: block; height: 100%; background: var(--ouro); transform: scaleX(0); transform-origin: left; }
   #carregando small { font: 500 12px system-ui, sans-serif; font-style: normal; opacity: .6; min-height: 1.2em; }
 
   body.noite #marca, body.noite #painel { background: rgba(24,22,30,.86); color: #e8e1d0; border-color: rgba(232,225,208,.18); }
@@ -271,35 +277,83 @@
 </head>
 <body>
 <canvas id="cena"></canvas>
-<div id="carregando"><div class="caixa"><svg class="skyline" viewBox="0 0 560 140" aria-hidden="true"><path class="sombra" pathLength="1" d="M0 118H560 M8 118V98L16 90 24 98V118 M24 118V94H34V88L40 82 46 88V94H52V118 M52 118V100L62 90 72 100V118 M72 118V92L78 86 84 92V118 M84 118V102H98V118 M98 118V70H108V118 M98 70L103 46 108 70 M108 118V96L118 86 128 96V118 M128 118V100H142V118 M142 118V60H152V118 M142 60L147 48 152 60 M144 118V100H150 M152 118V90L160 84 168 90H178V118 M178 118V96L186 88 194 96V118 M196 118V104H300V118 M206 104V74H222V104 M206 74L214 30 222 74 M210 60H218 M222 104V82L240 70 268 70 286 82V104 M240 70V82 M268 70V82 M286 104V76H300V104 M286 76L293 38 300 76 M289 62H297 M300 118V96L310 88 320 96V118 M320 118V92H334V118 M334 118V98L344 90 354 98V118 M354 118V100H372V118 M372 118V94L380 88 388 94V118 M430 118V30L434 26H454L458 30V118 M434 26V18H454V26 M440 118V40 M448 118V40 M470 118V52L474 48H488L492 52V118 M474 48V42H488V48 M24 118V128 M24 128Q40 116 56 128 M56 128Q72 116 88 128 M88 128Q104 116 120 128 M120 128Q136 116 152 128 M152 128Q168 116 184 128 M184 128V118"/><path class="reno" d="M0 134Q35 130 70 134T140 134T210 134T280 134T350 134T420 134T490 134T560 134"/><path class="tinta" pathLength="1" d="M0 118H560 M8 118V98L16 90 24 98V118 M24 118V94H34V88L40 82 46 88V94H52V118 M52 118V100L62 90 72 100V118 M72 118V92L78 86 84 92V118 M84 118V102H98V118 M98 118V70H108V118 M98 70L103 46 108 70 M108 118V96L118 86 128 96V118 M128 118V100H142V118 M142 118V60H152V118 M142 60L147 48 152 60 M144 118V100H150 M152 118V90L160 84 168 90H178V118 M178 118V96L186 88 194 96V118 M196 118V104H300V118 M206 104V74H222V104 M206 74L214 30 222 74 M210 60H218 M222 104V82L240 70 268 70 286 82V104 M240 70V82 M268 70V82 M286 104V76H300V104 M286 76L293 38 300 76 M289 62H297 M300 118V96L310 88 320 96V118 M320 118V92H334V118 M334 118V98L344 90 354 98V118 M354 118V100H372V118 M372 118V94L380 88 388 94V118 M430 118V30L434 26H454L458 30V118 M434 26V18H454V26 M440 118V40 M448 118V40 M470 118V52L474 48H488L492 52V118 M474 48V42H488V48 M24 118V128 M24 128Q40 116 56 128 M56 128Q72 116 88 128 M88 128Q104 116 120 128 M120 128Q136 116 152 128 M152 128Q168 116 184 128 M184 128V118"/></svg><span data-i18n="carregando">Drawing the city…</span><div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><small id="carga-etapa"></small></div></div>
+<div id="carregando"><div class="caixa"><div class="perfil" aria-hidden="true"><svg class="skyline" viewBox="0 0 560 140" aria-hidden="true"><path class="sombra" pathLength="1" d="M0 118H560 M8 118V98L16 90 24 98V118 M24 118V94H34V88L40 82 46 88V94H52V118 M52 118V100L62 90 72 100V118 M72 118V92L78 86 84 92V118 M84 118V102H98V118 M98 118V70H108V118 M98 70L103 46 108 70 M108 118V96L118 86 128 96V118 M128 118V100H142V118 M142 118V60H152V118 M142 60L147 48 152 60 M144 118V100H150 M152 118V90L160 84 168 90H178V118 M178 118V96L186 88 194 96V118 M196 118V104H300V118 M206 104V74H222V104 M206 74L214 30 222 74 M210 60H218 M222 104V82L240 70 268 70 286 82V104 M240 70V82 M268 70V82 M286 104V76H300V104 M286 76L293 38 300 76 M289 62H297 M300 118V96L310 88 320 96V118 M320 118V92H334V118 M334 118V98L344 90 354 98V118 M354 118V100H372V118 M372 118V94L380 88 388 94V118 M430 118V30L434 26H454L458 30V118 M434 26V18H454V26 M440 118V40 M448 118V40 M470 118V52L474 48H488L492 52V118 M474 48V42H488V48 M24 118V128 M24 128Q40 116 56 128 M56 128Q72 116 88 128 M88 128Q104 116 120 128 M120 128Q136 116 152 128 M152 128Q168 116 184 128 M184 128V118"/><path class="reno" d="M0 134Q35 130 70 134T140 134T210 134T280 134T350 134T420 134T490 134T560 134"/></svg><div class="janela"><div class="dentro"><svg class="skyline" viewBox="0 0 560 140"><path class="tinta" d="M0 118H560 M8 118V98L16 90 24 98V118 M24 118V94H34V88L40 82 46 88V94H52V118 M52 118V100L62 90 72 100V118 M72 118V92L78 86 84 92V118 M84 118V102H98V118 M98 118V70H108V118 M98 70L103 46 108 70 M108 118V96L118 86 128 96V118 M128 118V100H142V118 M142 118V60H152V118 M142 60L147 48 152 60 M144 118V100H150 M152 118V90L160 84 168 90H178V118 M178 118V96L186 88 194 96V118 M196 118V104H300V118 M206 104V74H222V104 M206 74L214 30 222 74 M210 60H218 M222 104V82L240 70 268 70 286 82V104 M240 70V82 M268 70V82 M286 104V76H300V104 M286 76L293 38 300 76 M289 62H297 M300 118V96L310 88 320 96V118 M320 118V92H334V118 M334 118V98L344 90 354 98V118 M354 118V100H372V118 M372 118V94L380 88 388 94V118 M430 118V30L434 26H454L458 30V118 M434 26V18H454V26 M440 118V40 M448 118V40 M470 118V52L474 48H488L492 52V118 M474 48V42H488V48 M24 118V128 M24 128Q40 116 56 128 M56 128Q72 116 88 128 M88 128Q104 116 120 128 M120 128Q136 116 152 128 M152 128Q168 116 184 128 M184 128V118"/></svg></div></div></div><span data-i18n="carregando">Drawing the city…</span><div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><small id="carga-etapa"></small></div></div>
 <script>
-// barra de progresso da abertura: os bytes das malhas grandes (compacta.js) levam até 68%; as etapas de montagem
-// (cidade.js, carga.etapa) o resto. Nunca anda para trás.
+// barra da abertura, linear no tempo (2026-12-26): anda no ritmo de quanto falta, não por etapa. Uma transição linear só,
+// de onde a barra está até o fim, dura o tempo que falta; cada notícia (bytes que chegam, etapa que começa) refaz a conta e
+// a barra segue dali em outro ritmo. É transform puro: o compositor a move mesmo com o thread principal preso na montagem.
+//   falta = (bytes que faltam ÷ taxa medida) + montagem; a montagem vem da última visita (localStorage) ou de um palpite e,
+//   a partir da segunda etapa, do ritmo das etapas já feitas
 (() => {
-  // véu: opaco até a cidade ter uma prévia desenhada atrás (cidade.js chama carga.vista()); daí fica transparente com o
-  // progresso e, no fim, já se vê a vista inicial (a da Pfalz, a do ?cam ou a do # do link) antes de o véu sumir
-  const arq = new Map(); let feito = 0, vista = false, previa = false;
-  const pinta = (f) => {
-    feito = Math.max(feito, Math.min(1, f));
-    const el = document.querySelector('#carregando .barra');
-    if (!el) return;
-    el.firstElementChild.style.transform = `scaleX(${feito})`;
-    const sk = document.querySelector('#carregando .skyline .tinta'); if (sk) sk.style.strokeDashoffset = String(1 - feito);
-    el.setAttribute('aria-valuenow', Math.round(feito * 100));
+  const BYTES = 6500000; // baixados até a etapa 0,7 (JS, dados e fontes, comprimidos)
+  // fração do tempo de montagem em que cada etapa começa (cidade.js), no modo leve e no completo
+  const LEVE = { 0.7: 0, 0.76: 0.35, 0.82: 0.52, 0.88: 0.56, 0.92: 0.63, 0.96: 0.8, 0.98: 0.955 };
+  const CHEIO = { 0.7: 0, 0.76: 0.18, 0.82: 0.3, 0.88: 0.33, 0.92: 0.375, 0.96: 0.615, 0.98: 0.715 }; // compilar os shaders é quase 30%
+  let QUANDO = LEVE, fator = 600; // fator: montagem ÷ fatia de medida (mede)
+  const FIM = 0.985, FOLGA = 1.06; // alvo da estimativa: melhor completar num pulinho do que esperar parada no fim
+  let CHAVE = 'basel-montagem-leve'; const $c = (x) => document.querySelector('#carregando ' + x);
+  let M = 0, salvo = false;
+  const lembra = () => { let m = 0; try { m = +localStorage.getItem(CHAVE) || 0; } catch { /* sem armazenamento */ } salvo = m > 0; if (salvo) M = Math.min(30000, Math.max(800, m)); };
+  // primeira visita: a montagem é estimada pela velocidade do aparelho, medida em até 6 fatias de poucos ms durante o download
+  const bv = new Float32Array(4096); let nB = 0, sB = 0;
+  const palpita = () => { M = Math.min(20000, Math.max(1500, sB / nB * fator)); };
+  const mede = () => {
+    if (salvo || nB >= 6) return;
+    const t = performance.now(); let a = 1;
+    for (let i = 0; i < 4e5; i++) { const k = i & 4095; a = (a * 1.0001 + bv[k]) % 7.3; bv[k] = a * 0.5; }
+    sB += performance.now() - t; nB++; palpita();
+  };
+  const arq = new Map(); let feito = 0, tM = 0, frac = 0, vista = false, previa = false, fim = false, tConta = -1e9, escondida = document.hidden;
+  document.addEventListener('visibilitychange', () => { escondida ||= document.hidden; });
+  // véu: opaco até a cidade ter uma prévia desenhada atrás (cidade.js chama carga.vista()); daí fica transparente com as
+  // etapas e, no fim, já se vê a vista inicial (a da Pfalz, a do ?cam ou a do # do link) antes de o véu sumir
+  const veu = () => {
     // com a prévia (previa.js) desenhada, o véu fica transparente e a caixa desce para o pé da tela
     const a = previa ? 0 : vista ? Math.max(0.08, 1 - 0.92 * Math.min(1, (feito - 0.84) / 0.14)) : 1;
     document.getElementById('carregando').style.backgroundColor = `rgba(239,230,210,${a.toFixed(2)})`;
   };
-  window.carga = {
-    bytes(url, n, total) {
-      arq.set(url, [n, total || arq.get(url)?.[1] || 0]);
-      let a = 0, b = 0; for (const [x, y] of arq.values()) { a += x; b += Math.max(x, y); }
-      if (b) pinta(0.04 + 0.64 * a / b);
-    },
-    etapa(f, txt) { pinta(f); const e = document.getElementById('carga-etapa'); if (e && txt) e.textContent = txt; },
-    vista() { if (!vista) { vista = true; pinta(feito); } },
-    previa() { previa = true; document.body.classList.add('com-previa'); pinta(feito); },
+  // de onde estiver até f, em ms
+  const corre = (f, ms) => {
+    const d = `${Math.round(ms)}ms`;
+    for (const [q, v] of [['.barra i', `scaleX(${f})`], ['.janela', `translateX(${(f - 1) * 100}%)`], ['.dentro', `translateX(${(1 - f) * 100}%)`]]) {
+      const e = $c(q); if (e) { e.style.transitionDuration = d; e.style.transform = v; }
+    }
   };
+  const baixado = () => { // o que já chegou: arquivos completos e, dos contados aqui, a parte que veio
+    let n = 0; const visto = new Set(); for (const [x] of arq.values()) n += x;
+    for (const r of performance.getEntriesByType('resource')) { const u = r.name.replace(/\.gz$/, ''); if (visto.has(u)) continue; visto.add(u); let meu = false; for (const k of arq.keys()) if (u.endsWith(k)) { meu = true; break; } if (!meu) n += r.encodedBodySize || 0; }
+    return n;
+  };
+  let vez = 0;
+  const conta = () => {
+    if (fim) return;
+    const t = performance.now(); let falta;
+    if (tM) { const w = Math.min(1, frac * 1.6), m = frac ? M * (1 - w) + ((t - tM) / frac) * w : M; falta = Math.max(150, m * (1 - frac)); }
+    else { const n = baixado(), taxa = n / t; falta = M + (n > 60000 ? Math.min(90000, Math.max(0, BYTES - n) / taxa) : 4000); }
+    falta *= FOLGA; tConta = t;
+    corre(FIM - (vez ^= 1) * 1e-4, falta); // o alvo muda um nada a cada vez: com o mesmo valor, a transição em curso não recomeça
+    $c('.barra')?.setAttribute('aria-valuenow', Math.round(100 * FIM * t / (t + falta)));
+  };
+  const relogio = setInterval(() => { if (!tM) { mede(); conta(); } }, 500);
+  window.carga = {
+    baixado, palpite: () => [sB / nB, M], // para medir (script)
+    bytes(url, n, total) { arq.set(url, [n, total]); if (!tM && performance.now() - tConta > 400) conta(); },
+    etapa(f, txt) {
+      feito = Math.max(feito, f);
+      if (f >= 1) {
+        clearInterval(relogio); fim = true; corre(1, 180); $c('.barra')?.setAttribute('aria-valuenow', 100);
+        if (tM && !escondida) try { localStorage.setItem(CHAVE, Math.round(performance.now() - tM)); } catch { /* sem armazenamento */ }
+      } else if (f in QUANDO) { tM ||= performance.now(); frac = QUANDO[f]; conta(); }
+      veu(); const e = document.getElementById('carga-etapa'); if (e && txt) e.textContent = txt;
+    },
+    modo(leve) { if (leve) return; QUANDO = CHEIO; fator = 970; CHAVE = 'basel-montagem'; lembra(); if (!salvo) { if (!nB) mede(); palpita(); } },
+    vista() { if (!vista) { vista = true; veu(); } },
+    previa() { previa = true; document.body.classList.add('com-previa'); veu(); },
+  };
+  for (const q of ['.barra i', '.janela', '.dentro']) getComputedStyle($c(q)).transform; // fixa o ponto de partida: sem isso a primeira transição não corre e a barra nasce cheia
+  // o modo certo só se sabe em cidade.js (carga.modo); até lá, o mesmo palpite que ela faz
+  { const q = new URLSearchParams(location.search).get('leve'); window.carga.modo(q === '1' || (q !== '0' && (matchMedia('(pointer:coarse)').matches || innerWidth < 700 || (navigator.deviceMemory || 8) <= 4))); }
+  lembra(); mede(); mede(); conta();
 })();
 </script>
 

@@ -17,6 +17,7 @@ import { criarMuralha } from './muralha.js';
 import { criarFlores } from './flores.js';
 import { criarFundo, mascaraPais } from './fundo.js';
 import { criarBarras } from './barras.js';
+import { respira } from './respira.js'; // solta o thread entre os pedaços da montagem
 import { criarLocais } from './locais.js';
 import { criarFronteira } from './fronteira.js';
 import { decodifica, baixaBin } from './compacta.js';
@@ -198,8 +199,9 @@ const altura0 = (x, z) => {
   const h = (a, b) => alturas[b * R.nx + a] / 100;
   return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
 };
-carga?.etapa(0.7, t('o Reno…', 'the Rhine…', 'der Rhein…'));
+carga?.modo?.(leve); carga?.etapa(0.7, t('o Reno…', 'the Rhine…', 'der Rhein…'));
 const AGUA = await criaAgua({ THREE, cena, renderer, camera, meta, altura, ruas, q });
+await respira();
 {
   const larg = (R.nx - 1) * R.passo, prof = (R.ny - 1) * R.passo;
   // relevo fino e ruas como áreas: docs/chao.js (tarefa 15); o relevo de 5 m (relevo.bin) fica só como reserva
@@ -210,6 +212,7 @@ const AGUA = await criaAgua({ THREE, cena, renderer, camera, meta, altura, ruas,
   cena.add(CH.malha);
 }
 
+await respira();
 // ---------- ruas, bondes e muralha (faixas sobre o relevo) ----------
 const LARGURA = { secondary: 8, secondary_link: 6, tertiary: 7, unclassified: 6, residential: 6, living_street: 5, pedestrian: 6,
   service: 3.5, footway: 2, path: 1.6, steps: 2, cycleway: 2, construction: 4, tram: 1.1 };
@@ -322,6 +325,7 @@ const ruasObj = new THREE.Group();
 
 // ---------- prédios ----------
 carga?.etapa(0.76, t('os prédios…', 'the buildings…', 'die Häuser…'));
+await respira();
 const IDS_CARREGADOS = BLOCOS_ON ? bin.idsCarregados : null; // ?blocos=1: os prédios com malha fina; os outros são caixa
 const INDICE_BLOCOS = BLOCOS_ON ? bin.indice : null, BLOCO_DE_ID = new Map(); if (INDICE_BLOCOS) for (const b of INDICE_BLOCOS) for (const id of b.ids) BLOCO_DE_ID.set(id, b.k);
 const INICIAIS = BLOCOS_ON ? bin.iniciais : null;
@@ -346,6 +350,7 @@ const BLOCOS = (() => {
   permutar(q16, ordem, 9); permutar(ids16, ordem, 3);
   return faixas;
 })();
+await respira();
 const posicoes = new Float32Array(nVert * 3);
 for (let i = 0; i < q16.length; i++) posicoes[i] = q16[i] / meta.escala;
 q16 = null; // 15 MB a menos na memória
@@ -370,6 +375,7 @@ const ehTelhado = new Uint8Array(meta.n_tris);
   }
 }
 
+await respira();
 const hash = (i) => { let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
 // reboco de Basel (Street View: branco-quente, creme, cinza-esverdeado, salmão, amarelo, rosa, arenito, azul-acinzentado) e
 // telha; telhado plano moderno cinza; retoque de foto real por cima. corTri: a cor de um triângulo (também dos blocos tardios)
@@ -410,6 +416,7 @@ function fachadasDe(t0, n) {
   for (const k in FACH_STATS) FACH_STATS[k] += F.stats[k];
   return F;
 }
+await respira();
 performance.mark('fachadas'); // tempo de montagem: performance.getEntriesByName('fachadas', 'measure')
 const FACH = (() => {
   const c = camera.position, a = controls.target, todas = q.get('fach') === 'tudo';
@@ -479,6 +486,7 @@ function injetar(shader, cheio) {
     // (as janelas acesas da noite são de fachadas.js, na grade real de cada fachada; a grade antiga de 2,7 x 3,2 m, calculada
     // pixel a pixel, voltou por engano em 2026-11-19 e salpicava as paredes de pontos claros: removida)
 }
+await respira();
 const material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 material.onBeforeCompile = (s) => { injetar(s, true); FACH.injetar(s); };
 // a ortofoto encadeia depois das fachadas: a foto entra logo após <color_fragment> e vira a base da telha
@@ -493,10 +501,12 @@ cena.add(predios);
 // luz e céu (sol real, CSM, GTAO, bloom): ver ceu.js. Modo leve: ?leve=1, ou automático em celular
 let arvores; // árvores (arvores.js): o G-buffer do GTAO precisa do recorte de folhas delas
 carga?.etapa(0.82, t('o céu e a luz…', 'sky and light…', 'Himmel und Licht…'));
+await respira();
 const ceu = await iniciarCeu({ cena, renderer, camera, hemi, sol, U, leve, patchNormal: (s) => { const f = s.fragmentShader; injetar(s, false); s.fragmentShader = f; arvores?.patchNormal(s); } });
 arvores = q.get('arvores') === '0' ? null : await criarArvores({ THREE, cena, camera, altura, dentro: CH.dentro, ceu }); // cadastro de árvores e gramados (tarefa 16)
 // marcos em alta definição (docs/marcos.js): substituem o sólido LOD2 pelo mesmo EGID
 carga?.etapa(0.88, t('o Münster, o Rathaus e as pontes…', 'the Münster, the Rathaus and the bridges…', 'Münster, Rathaus und Brücken…'));
+await respira();
 const MARC = criarMarcos({ renderer, cena, meta, posicoes, ids16, altura, nivelReno: NIVEL_RENO, U });
 const OCULTOS = MARC.esconde(geo);
 // ---- prédios de longe em bloco (etapa 2 da abertura rápida, 2026-12-04): cada bloco de 300 m mais longe que LONGE_DET da
@@ -852,6 +862,7 @@ if (!FACH_FILA.length) soltarAposSubir(geo.attributes.fa, geo.attributes.fb); //
 AGUA.iniciar({ leve }); // superfície do Reno, depois do céu (usa o sol e a névoa dele)
 // detalhes de rua (tarefa 17): fontes, postes, bancos, toldos, bandeiras, balsas e navios; antes do 1º render, para a sombra em cascata pegar
 carga?.etapa(0.92, t('fontes, postes e bancos…', 'fountains, lamps and benches…', 'Brunnen, Laternen und Bänke…'));
+await respira();
 const antesDetalhes = new Set(cena.children);
 if (q.get('detalhes') !== '0') await criarDetalhes({ THREE, cena, renderer, camera, U, altura, ceu, P, leve, nivelAgua: () => AGUA.nivel, cotaPonte: MARC.cotaPonte });
 // Markthalle (letreiro) e as bicicletas estacionadas dela e da SBB (locais.js)
@@ -1179,7 +1190,7 @@ const ROCHE = q.get('roche') === '0' ? null : await criarRoche({ cena, U, recort
   cena.traverse((o) => { if ((o.isMesh || o.isInstancedMesh) && o !== CH.malha && !o.userData.semNeve) for (const m of [o.material].flat()) vestirNeve(m); });
 }
 // gente e movimento (tarefa 19, docs/vida.js): bondes pelo horário do GTFS, pedestres, bicicletas, carros, gaivotas e nadadores
-await previa(); carga?.etapa(0.96, t('gente e bondes…', 'people and trams…', 'Menschen und Trams…'));
+await previa(); await respira(); carga?.etapa(0.96, t('gente e bondes…', 'people and trams…', 'Menschen und Trams…'));
 const VIDA = await (await import('./vida.js')).criarVida({ THREE, cena, ceu, altura, ruas, camera, controls, nivelReno: AGUA.nivel + 0.05, nivelRio: AGUA.nivel, leve, cotaPonte: MARC.cotaPonte, ponte: MITTLERE, recorte: REC });
 // cores das linhas de bonde: desligadas por padrão; ligadas, a legenda dos números aparece embaixo das chaves (?linhas=1)
 {
@@ -1242,6 +1253,7 @@ const VISTA = (() => {
 // shaders compilados antes de tirar a tela de abertura, em paralelo quando o navegador tem KHR_parallel_shader_compile: sem
 // isso o primeiro quadro compilava tudo de uma vez e a cidade aparecia congelada (1,3 s num M4; vários no celular)
 carga?.etapa(0.98, t('preparando a luz e as cores…', 'preparing light and colour…', 'Licht und Farben…'));
+await respira();
 ceu.ligarSombras?.();
 // foto aérea comprimida: a detecção de formatos espera a GPU, melhor aqui, junto com a compilação dos shaders
 const prepKTX2 = orto.querKTX2() ? orto.prepararKTX2().catch(() => {}) : null;

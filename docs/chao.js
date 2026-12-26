@@ -4,6 +4,7 @@
 // procedural (rugosidade com ruído, como na simulação do atlas do tocador, design/realismo-tocador-sim.md).
 // Também: meio-fio em relevo, trilhos de bonde (bitola de 1 m), fio aéreo e postes.
 // criarChao(THREE, { meta, ruas, orto, nivelReno }) -> { malha, altura, grupo, ruas(on) }
+import { respira } from './respira.js';
 import { decodifica, baixaBin } from './compacta.js';
 import { injetarLuzPostes } from './luz-postes.js';
 import { ordenarPorBloco, permutar, malhasPorBloco, fatiarInstancias, emBlocos } from './blocos.js';
@@ -67,6 +68,7 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
   // buraco de ~3 m no gramado diante da fonte da Theaterplatz (uma falha do relevo, não um poço): volta à cota do entorno
   for (let v = 0; v < pos.length; v += 3) if (Math.hypot(pos[v] - 91.5, pos[v + 2] - 504) < 7 && pos[v + 1] < 19.3) pos[v + 1] = 19.3;
   rebaixarEscadas(pos); // os degraus do Theater Basel (escadarias.js) ficam sobre o relevo, não atravessados por ele
+  await respira();
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.BufferAttribute(cores, 3));
@@ -103,6 +105,7 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
     }
   }
   // triângulos por bloco de 300 m (blocos.js): cada bloco é descartado fora da vista e de cada cascata de sombra
+  await respira();
   const { ordem, faixas } = ordenarPorBloco(nt, (t, s) => { const a = idx[t * 3] * 3, b = idx[t * 3 + 1] * 3, d = idx[t * 3 + 2] * 3; s[0] = pos[a] + pos[b] + pos[d]; s[1] = pos[a + 2] + pos[b + 2] + pos[d + 2]; }, 900);
   permutar(idx, ordem, 3);
   g.setIndex(new THREE.BufferAttribute(idx, 1));
@@ -117,6 +120,7 @@ export async function criarChao(THREE, { meta, ruas, orto, nivelReno, ajuste, ba
   // centímetros (Int16): o quadrado inteiro do DEM em Float32 eram 97 MB de memória, agora ~13 MB
   // (2026-12-06) com 30 m de folga além do recorte, onde a malha do relevo também vai: os trilhos e as ruas do cantão que
   // chegam à borda (ruas_cantao.js) assentam nela na fresta até a malha do quadrado; dentro() continua só no recorte
+  await respira();
   const BORDA = 30, P1 = 1, X0 = Math.floor(REC.x0) - BORDA, Z0 = Math.floor(REC.z0) - BORDA, GX = Math.ceil(REC.x1 - X0) + BORDA + 1, GZ = Math.ceil(REC.z1 - Z0) + BORDA + 1, VAZIO = -32768;
   const grade = new Int16Array(GX * GZ).fill(VAZIO);
   for (let t = 0; t < idx.length; t += 3) {
@@ -333,6 +337,7 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
   }`);
   };
   // a primeira Mesh de bloco é a `malha` (material, raio com recursive), as outras são filhas dela
+  await respira();
   const [malha, ...resto] = malhasPorBloco(THREE, g, mat, faixas, pos, 'relevo');
   for (const m of [malha, ...resto]) m.receiveShadow = true;
   if (resto.length) malha.add(...resto);
@@ -366,6 +371,7 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     const r = new THREE.BufferGeometry(); r.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); r.setIndex(I); r.computeVertexNormals(); return r;
   };
   // meio-fio: fita de 18 cm de largura e 14 cm de altura sobre a linha da calçada
+  await respira();
   {
     const gs = [];
     for (const c of ruas.meio_fio ?? []) {
@@ -383,6 +389,7 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
     }
   }
   // bonde: dois trilhos a 1 m (bitola métrica, eixo a eixo), fio a 5,6 m e postes a cada ~32 m
+  await respira();
   {
     const trilhos = [], fios = [], postes = [], visto = new Set();
     // a via que sai do recorte é cortada na borda (antes era descartada inteira, e o trilho tinha um vão de dezenas de metros
@@ -467,6 +474,7 @@ float gRelevo = 0.0; // relevo fino da rua (m), só perto da câmera: vira norma
       im.castShadow = true; im.name = 'postes'; grupo.add(fatiarInstancias(THREE, im, 150, 900)); // por célula, some de longe
     }
   }
+  await respira();
   // ---------- faixas de pedestre e setas de faixa (script/faixas.py): decalque no relevo, sem sombra ----------
   // listras amarelas (a zebra suíça) e setas brancas, em fitas rentes ao chão com polygonOffset, por célula de 200 m
   // (blocos.js liga e desliga pela distância). Dados à parte (faixas.json): se faltar, a cidade segue sem pintura.
