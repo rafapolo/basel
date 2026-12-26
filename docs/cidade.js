@@ -1297,7 +1297,7 @@ window.cidade = {
   posicoes, nTris: meta.n_tris, ruas, cotaPonta, cotaPonte: MARC.cotaPonte, nivelReno: AGUA.nivel, corrente: AGUA.corrente, locais: LOCAIS, caixasSemMalha, relevo: R, ponte: MITTLERE,
   // e no cantão: relevo do recorte, origem LV95 dos ladrilhos, caixas e malhas dos blocos, quadrados de relevo fino, fronteira
   dentro: CH.dentro, origem: meta.origem_lv95, caixasDoBloco: caixasDoBlocoK, lotes: () => lotes, quadrados, fronteira: FRONTEIRA, alturaCantao: null,
-  luzesBici,
+  luzesBici, alcanceMudou: () => ceu.alcanceMudou?.(),
   // para a maquete (maquete.js): os prédios (com os do cantão, quando chegam), o recorte das ruas e o nível do Reno
   predios: P, recorte: REC,
 };

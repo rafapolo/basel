@@ -6,6 +6,7 @@
 // Em tela de toque, quatro botões. Os prédios são sólidos: uma grade de 1 m com a projeção dos telhados do LOD2
 // (montada só na primeira volta); as pontes, pela altura das faixas do OSM. Fora do recorte (2026-12-06), o cantão inteiro
 // em ladrilhos de 1 km sob demanda, com o relevo fino e a fronteira de Basel-Stadt como limite.
+import { criarCiclista } from './ciclista.js'; // a e-bike e quem a pedala
 const C = window.cidade;
 const { THREE, camera, controls, altura } = C;
 // o Reno desenhado fora do recorte (entorno.js): a água onde a e-bike pega a boia fora do recorte
@@ -541,9 +542,14 @@ const bloqueado = (x, z) => {
   return T.ocup[l] === 1;
 };
 // altura do piso: Mittlere (marcos.js), outras pontes (grade), relevo
+// as calçadas da Mittlere Brücke são faixas ~11 cm acima da cota do tabuleiro (medido na malha): sem isso as rodas afundavam
+function guiaMittlere(x, z) {
+  const { A, B } = C.ponte, dx = B[0] - A[0], dz = B[1] - A[1], w = ((z - A[1]) * dx - (x - A[0]) * dz) / Math.hypot(dx, dz);
+  return w > 6.4 || (w > -7.7 && w < -5.5) ? 0.11 : 0;
+}
 function piso(x, z) {
   const m = C.cotaPonte(x, z);
-  if (m != null) return { y: m, ponte: true };
+  if (m != null) return { y: m + guiaMittlere(x, z), ponte: true };
   const q = cel(x, z), h = q >= 0 ? hPonte.get(q) ?? NaN : NaN;
   if (!Number.isNaN(h)) return { y: h, ponte: true };
   if (q < 0) { const T = ladrilho(x, z); if (T?.hp) { const y = sobreTabuleiro(T, Math.floor(z - T.z0) * LADO + Math.floor(x - T.x0), x, z); if (y != null) return { y, ponte: true }; } }
@@ -576,80 +582,6 @@ function correnteFora(x, z) {
   }
   if (fluxoFora.size > 4000) fluxoFora.clear();
   fluxoFora.set(ch, f); return f;
-}
-
-// ---------- bicicleta vermelha com ciclista ----------
-function criarBici() {
-  const g = new THREE.Group();
-  const vermelho = new THREE.MeshStandardMaterial({ color: 0xc4161c, roughness: 0.35, metalness: 0.4 });
-  const preto = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.7 });
-  const cromo = new THREE.MeshStandardMaterial({ color: 0xb8b8b8, roughness: 0.25, metalness: 0.9 });
-  const tubo = (a, b, r, mat) => {
-    const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b), L = va.distanceTo(vb);
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, L, 8), mat);
-    m.position.copy(va).add(vb).multiplyScalar(0.5);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize());
-    m.castShadow = true; return m;
-  };
-  // quadro em z (frente = +z): roda traseira em z = −0,52, dianteira em +0,52, raio 0,34
-  const R0 = 0.34, eixoT = [0, R0, -0.52], eixoD = [0, R0, 0.52], pedal = [0, 0.3, -0.02], selim = [0, 0.95, -0.2], guidao = [0, 1.02, 0.38];
-  const rodas = [];
-  for (const e of [eixoT, eixoD]) {
-    const r = new THREE.Group(); r.position.set(...e);
-    const pneu = new THREE.Mesh(new THREE.TorusGeometry(R0, 0.03, 8, 28), preto); pneu.rotation.y = Math.PI / 2; pneu.castShadow = true;
-    r.add(pneu);
-    for (let k = 0; k < 6; k++) { const s = tubo([0, 0, 0], [0, Math.cos(k / 6 * TAU) * R0, Math.sin(k / 6 * TAU) * R0], 0.006, cromo); r.add(s); }
-    g.add(r); rodas.push(r);
-  }
-  g.add(tubo(eixoT, pedal, 0.022, vermelho), tubo(pedal, selim, 0.026, vermelho), tubo(eixoT, selim, 0.02, vermelho),
-    tubo(selim, [0, 0.9, 0.33], 0.026, vermelho), tubo(pedal, [0, 0.9, 0.33], 0.03, vermelho), tubo([0, 0.9, 0.33], eixoD, 0.022, vermelho),
-    tubo([0, 0.9, 0.33], guidao, 0.02, cromo), tubo([-0.26, 1.02, 0.38], [0.26, 1.02, 0.38], 0.016, preto));
-  const sel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.26), preto); sel.position.set(0, 0.98, -0.22); g.add(sel);
-  // pedivela (gira com a pedalada)
-  const pedivela = new THREE.Group(); pedivela.position.set(...pedal);
-  pedivela.add(tubo([0.07, 0, 0], [0.07, 0.17, 0], 0.012, cromo), tubo([-0.07, 0, 0], [-0.07, -0.17, 0], 0.012, cromo));
-  g.add(pedivela);
-  // ciclista: casaco azul-escuro, capacete branco
-  const roupa = new THREE.MeshStandardMaterial({ color: 0x24324a, roughness: 0.8 }), pele = new THREE.MeshStandardMaterial({ color: 0xd9a984, roughness: 0.8 });
-  const calca = new THREE.MeshStandardMaterial({ color: 0x2a2a2e, roughness: 0.85 }), capacete = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.4 });
-  g.add(tubo([0, 1.02, -0.18], [0, 1.5, 0.05], 0.15, roupa));
-  const cab = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), pele); cab.position.set(0, 1.68, 0.1); g.add(cab);
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8, 0, TAU, 0, Math.PI / 2), capacete); cap.position.set(0, 1.71, 0.09); g.add(cap);
-  for (const s of [-1, 1]) g.add(tubo([s * 0.17, 1.42, 0.02], [s * 0.24, 1.04, 0.36], 0.04, roupa));
-  const pernas = [];
-  for (const s of [-1, 1]) { const p = tubo([0, 0, 0], [0, 1, 0], 0.055, calca); g.add(p); pernas.push({ m: p, s }); }
-  // luzes: farol baixo no guidão (cone de luz para a frente e para baixo) e lanterna vermelha no bagageiro; as lentes
-  // brilham (emissivas) e as luzes de verdade ficam sempre na cena, com intensidade 0 de dia (ligar e desligar uma luz
-  // obriga o three a recompilar todos os materiais)
-  const lenteF = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xfff3d6, emissiveIntensity: 0 });
-  const lenteT = new THREE.MeshStandardMaterial({ color: 0x3a0505, emissive: 0xff1a10, emissiveIntensity: 0 });
-  const farolM = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.07, 12).rotateX(Math.PI / 2), lenteF); farolM.position.set(0, 0.93, 0.46);
-  const rack = tubo([0, 0.74, -0.2], [0, 0.74, -0.68], 0.012, preto);
-  const lanternaM = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.025), lenteT); lanternaM.position.set(0, 0.72, -0.7);
-  // As luzes moram na cena desde a abertura (cidade.js, C.luzesBici), fora do grupo: dentro dele, esconder a bici (fora do
-  // jogo, de boia no Reno) tirava as luzes da conta, e o three recompilava todo material iluminado da cidade (~70 programas,
-  // segundos antes de a bici aparecer no primeiro duplo clique). Aqui ficam só âncoras, e a luz segue a âncora (luzesBici)
-  const LB = C.luzesBici, farol = LB?.farol ?? new THREE.SpotLight(0xfff1d0, 0, 38, 0.42, 0.55, 1.4), lanterna = LB?.lanterna ?? new THREE.PointLight(0xff2010, 0, 5, 2);
-  const aF = LB ? new THREE.Object3D() : farol, aT = LB ? new THREE.Object3D() : farol.target, aL = LB ? new THREE.Object3D() : lanterna;
-  aF.position.set(0, 0.95, 0.5); aT.position.set(0, -0.6, 7); // farol baixo: ilumina o chão à frente, não a parede
-  aL.position.set(0, 0.72, -0.78);
-  g.add(farolM, rack, lanternaM, aF, aT, aL);
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  g.userData = { rodas, pedivela, pernas, R0, pedal, selim, luzes: { farol, lanterna, lenteF, lenteT, ancoras: LB ? [aF, aT, aL] : null } };
-  return g;
-}
-const vA = new THREE.Vector3(), vB = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-function animarPernas(b, fase) {
-  const { pernas, pedal, selim } = b.userData;
-  for (const { m, s } of pernas) {
-    const a = fase + (s > 0 ? 0 : Math.PI);
-    vA.set(s * 0.09, selim[1] + 0.02, selim[2] + 0.02);
-    vB.set(s * 0.09, pedal[1] + Math.cos(a) * 0.17, pedal[2] + Math.sin(a) * 0.17);
-    const L = vA.distanceTo(vB);
-    m.position.copy(vA).add(vB).multiplyScalar(0.5);
-    m.scale.set(1, L, 1);
-    m.quaternion.setFromUnitVectors(Y, vB.clone().sub(vA).normalize());
-  }
 }
 
 // ---------- farol do próximo alvo ----------
@@ -696,6 +628,9 @@ body.jogando #painel { z-index: 41; }
 #jogo .toque button { width: 64px; height: 64px; border-radius: 50%; border: 0; background: rgba(20,18,24,.6); color: #fff; font-size: 24px; touch-action: none; user-select: none; -webkit-user-select: none; }
 #jogo .toque.esq { left: 16px; } #jogo .toque.dir { right: 16px; }
 @media (pointer: coarse) { #jogo .toque { display: flex; } #jogo .ajuda { display: none; } }
+/* primeira pessoa: a velocidade está no visor da bici, e a ajuda sai de cima das mãos depois de lida */
+#jogo.primeira .vel { display: none; }
+#jogo.primeira .ajuda { animation: jogo-some .6s 6s forwards; } @keyframes jogo-some { to { opacity: 0; } }
 @media (max-width: 640px) { #jogo .topo { gap: 10px; font-size: 12px; } }`;
 document.head.appendChild(css);
 const hud = document.createElement('div');
@@ -713,7 +648,7 @@ document.body.appendChild(hud);
 
 // ---------- estado ----------
 let ativo = false, bici = null, farol = null, raf = 0, tAnt = 0;
-const S = { x: 0, z: 0, y: 0, rumo: 0, v: 0, incl: 0, fase: 0, alvo: 0, t0: 0, fim: 0, tremor: 0, caiu: 0, morto: 0, h: 0, vh: 0, nado: 0, pergunta: 0, secoX: 0, secoZ: 0, secoRumo: 0 };
+const S = { x: 0, z: 0, y: 0, rumo: 0, v: 0, incl: 0, guia: 0, fase: 0, alvo: 0, t0: 0, fim: 0, tremor: 0, caiu: 0, morto: 0, h: 0, vh: 0, nado: 0, pergunta: 0, secoX: 0, secoZ: 0, secoRumo: 0 };
 // olhar em volta: arrastar com o botão esquerdo gira a câmera em torno da bici; pedalando ela volta ao centro
 const OLHO = { yaw: 0, pitch: 0, arrasta: null };
 const tecla = { frente: false, tras: false, esq: false, dir: false };
@@ -834,7 +769,7 @@ function parar() {
   cancelAnimationFrame(raf);
   hud.hidden = true;
   document.body.classList.remove('jogando');
-  bici.visible = farol.visible = false; luzesBici(0);
+  bici.visible = farol.visible = false; luzesBici(0); lente(false); bici.userData.primeira(false);
   if (boia) boia.visible = false;
   $('jogo-rio').hidden = true; S.pergunta = 0; OLHO.yaw = OLHO.pitch = 0; OLHO.arrasta = null;
   // a câmera fica por perto da bicicleta, em órbita
@@ -925,6 +860,15 @@ function desencalhar() {
 }
 
 let vista = 0; // 0 = atrás, 1 = primeira pessoa
+// olhos na bici: altura, posição ao longo dela (frente = +) e quanto o olhar desce, para as mãos e o guidão entrarem no quadro
+const OLHOS = { y: 1.63, z: -0.14, baixo: 0.2 }, BALANCO = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
+// a primeira pessoa pede uma lente mais aberta que a da cidade (42°); em pé, no celular, mais ainda
+let lenteDe = 0;
+function lente(primeira) {
+  const f = primeira ? (camera.aspect < 0.8 ? 84 : 72) : 42;
+  if (lenteDe === f || (!lenteDe && f === 42)) return;
+  lenteDe = f === 42 ? 0 : f; camera.fov = f; camera.updateProjectionMatrix(); C.alcanceMudou?.();
+}
 const camAlvo = new THREE.Vector3(), olhar = new THREE.Vector3(), olharS = new THREE.Vector3();
 // voo da câmera até a bici depois de um salto (duplo clique): de onde ela estava até atrás da bici em SALTO.ms, freando no
 // fim. Antes ela vinha pelo lerp exponencial do quadro (5/s), ~0,7 s de 500 m a 60 qps e bem mais em quadros lentos
@@ -1021,16 +965,21 @@ function passo(agora) {
     const amp = 0.12 + 0.38 * S.chuteF;
     boia.userData.pernas.forEach((p, k) => { p.rotation.x = 0.18 + Math.sin(S.chute + k * Math.PI) * amp; });
   }
+  if (presa) S.incl = presa.incl;
   bici.rotation.set(0, 0, 0);
   bici.rotateY(S.rumo); bici.rotateX(-arfagem); bici.rotateZ(S.incl);
   for (const r of bici.userData.rodas) r.rotation.x = S.fase;
-  const pedalada = tecla.frente || Math.abs(S.v) > 0.3 ? S.fase * 0.55 : bici.userData.pedivela.rotation.x;
-  bici.userData.pedivela.rotation.x = pedalada;
-  animarPernas(bici, pedalada);
+  const pedalada = presa ? presa.fase : tecla.frente || Math.abs(S.v) > 0.3 ? S.fase * 0.55 : bici.userData.pedivela.rotation.x;
+  // o guidão vira com a curva: muito devagar, pouco correndo (onde quem faz a curva é a inclinação)
+  S.guia += ((S.morto ? 0.5 : giro * (0.42 - 0.34 * Math.min(1, Math.abs(S.v) / 9))) - S.guia) * Math.min(1, dt * 7);
+  if (presa) S.guia = presa.guia ?? -presa.incl * 1.2;
+  const primeira = vista === 1 && !S.nado && !S.morto;
+  hud.classList.toggle('primeira', primeira); bici.userData.primeira(primeira); bici.userData.posa(pedalada, S.guia, primeira);
+  bici.userData.visor(Math.round(Math.abs(S.v) * 3.6));
   // ---- luzes: acendem sozinhas ao anoitecer (uNoite vai de 0 a 1 devagar) ----
   { const n = THREE.MathUtils.smoothstep(C.U.uNoite.value, 0.25, 0.6), L = bici.userData.luzes;
     luzesBici(bici.visible ? n : 0);
-    L.lenteF.emissiveIntensity = 2.2 * n; L.lenteT.emissiveIntensity = (1.4 + 0.6 * (tecla.tras ? 1 : 0)) * n; } // freio: a lanterna brilha mais
+    L.lenteF.emissiveIntensity = 2.2 * n; L.vidroM.emissiveIntensity = 0.75 - 0.45 * n; L.lenteT.emissiveIntensity = (1.4 + 0.6 * (tecla.tras ? 1 : 0)) * n; } // freio: a lanterna brilha mais
   // ---- alvo ----
   const a = ALVOS[S.alvo];
   if (a) {
@@ -1060,13 +1009,24 @@ function passo(agora) {
   // ---- câmera ----
   // olhar em volta: quem pedala (ou nada) volta a olhar para a frente
   if (!OLHO.arrasta && (tecla.frente || tecla.tras || tecla.esq || tecla.dir || Math.abs(S.v) > 1)) { const k = Math.exp(-dt * 3); OLHO.yaw *= k; OLHO.pitch *= k; }
+  if (presa) { OLHO.yaw = presa.yaw; OLHO.pitch = presa.pitch; }
   const yH = S.y + S.h + (S.nado ? -1.1 : 0), ry = S.rumo + OLHO.yaw, gx = Math.sin(ry), gz = Math.cos(ry);
-  if (vista === 1) {
-    camera.position.set(S.x + fx * 0.15, yH + 1.62, S.z + fz * 0.15);
-    olhar.set(S.x + gx * 10, yH + 1.3 + Math.tan(arfagem) * 10 + Math.tan(OLHO.pitch) * 10, S.z + gz * 10);
-    camera.up.set(Math.cos(S.rumo) * S.incl * 0.4, 1, -Math.sin(S.rumo) * S.incl * 0.4).normalize();
-    camera.lookAt(olhar);
+  lente(vista === 1 && !S.nado && !S.morto);
+  if (vista === 1 && !S.nado && !S.morto) {
+    // nos olhos de quem pedala, com um pouco do corpo: o balanço do pedal, menor quanto mais rápido
+    const bal = BALANCO * Math.min(1, Math.abs(S.v) / 2), px = Math.sin(pedalada) * 0.007 * bal, py = Math.cos(pedalada * 2) * 0.004 * bal;
+    const inc = S.incl, lx = Math.cos(S.rumo), lz = -Math.sin(S.rumo), alto = OLHOS.y + py;
+    const lado = px - Math.sin(inc) * alto; // a cabeça vai com a bici na curva
+    camera.position.set(S.x + fx * OLHOS.z + lx * lado, S.y + S.h + Math.cos(inc) * alto + Math.sin(arfagem) * OLHOS.z, S.z + fz * OLHOS.z + lz * lado);
+    const mira = arfagem * 0.85 - OLHOS.baixo + OLHO.pitch;
+    olhar.set(camera.position.x + gx * 10, camera.position.y + Math.tan(Math.max(-1.35, Math.min(1.35, mira))) * 10, camera.position.z + gz * 10);
+    camera.up.set(-lx * Math.sin(inc) * 0.8, 1, -lz * Math.sin(inc) * 0.8).normalize();
+    camera.lookAt(olhar); olharS.copy(olhar); // na queda, a câmera sai dos olhos e recua a partir daqui
     camera.up.set(0, 1, 0);
+  } else if (vista === 1 && S.nado) { // de boia: os olhos rente à água
+    camera.position.set(S.x + fx * 0.15, yH + 1.62, S.z + fz * 0.15);
+    olhar.set(S.x + gx * 10, yH + 1.3 + Math.tan(OLHO.pitch) * 10, S.z + gz * 10);
+    camera.lookAt(olhar); olharS.copy(olhar);
   } else {
     // atrás e acima; se um prédio ficar entre a bici e a câmera, ela chega mais perto
     let dist = 6.5;
@@ -1124,6 +1084,9 @@ $('jogo-sair').addEventListener('click', parar);
 $('jogo-abrir').addEventListener('click', () => iniciar());
 // para o clique duplo (cidade.js): o ponto está fora de qualquer prédio, com folga de f metros? (monta a grade se preciso)
 const livreRua = (x, z, f = 1.5) => { if (!ocup) montarGrade(); garantir(x, z); for (const [dx, dz] of [[0, 0], [f, 0], [-f, 0], [0, f], [0, -f]]) if (bloqueado(x + dx, z + dz)) return false; return true; };
+// para conferir o modelo (capturas): prende a pose; pose(null) solta
+let presa = null;
+function pose(p) { presa = p; if (p) vista = p.vista; }
 // farol e lanterna na intensidade n (0 a 1), no lugar das âncoras da bici
 function luzesBici(n) {
   const L = bici.userData.luzes;
@@ -1136,7 +1099,7 @@ function luzesBici(n) {
 // a bici e o farol do alvo, criados escondidos
 function criarBiciSeFalta() {
   if (bici) return;
-  bici = criarBici(); farol = criarFarol(); bici.visible = farol.visible = false; C.cena.add(bici, farol);
+  bici = criarCiclista(C); farol = criarFarol(); bici.visible = farol.visible = false; C.cena.add(bici, farol);
 }
 // para medir (window.jogo.folgas): quando a grade do recorte ficou pronta nas folgas
 const FOLGAS = { grade: 0, gradePronta: () => !!ocup };
@@ -1161,7 +1124,7 @@ function levar(x, z, rumoPedido = null) {
   saltoCamera(x, S.y, z);
   return true;
 }
-window.jogo = { iniciar, demo: () => iniciar({ demo: true }), suaVez, pular, campainha, parar, levar, gradeBloco, obstaculosCantao, medeLad, montando, montarLadrilho, naAgua, rioEm, correnteFora, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua, noCantao, ladrilhos, folgas: FOLGAS };
+window.jogo = { pose, iniciar, demo: () => iniciar({ demo: true }), suaVez, pular, campainha, parar, levar, gradeBloco, obstaculosCantao, medeLad, montando, montarLadrilho, naAgua, rioEm, correnteFora, ativo: () => ativo, estado: () => ({ ...S }), S, tecla, bloqueado, piso, livreRua, noCantao, ladrilhos, folgas: FOLGAS };
 if (new URLSearchParams(location.search).get('jogo') === '1') iniciar();
 else gradeNasFolgas(); // o primeiro duplo clique já encontra a grade pronta
 setTimeout(ladrilhosNasFolgas, 1500);

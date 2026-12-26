@@ -55,6 +55,10 @@ mechanics are our own. It is not a copy of his interface.
   (contact shadow plus a sun shadow stretched away from the sun, no shadow map); cars are a rounded lofted body with a
   sloped windscreen; windows have the glass recessed 14 cm behind the reveal and a traced room behind it (back wall,
   sides, ceiling, floor, a shelf or a picture), with the sky reflection growing at grazing angles.
+- **E-bike and rider** (2026-12-26, `docs/ciclista.js`): one lofted model for both cameras (V switches): two-bone arms and legs,
+  gloved hands closed on the grips with two fingers on the brake levers, handlebar and front wheel that steer into the turn, level
+  pedals and a display with the real speed. In first person the bike's depth is squeezed in front of the city with its own 10 cm
+  clip, so `camera.near` (1 m) stays as it is.
 - **Façades up close** (2026-12-25, `docs/fachadas.js`): sills, frames, lintels, cornices and string courses cast an analytic sun
   shadow (direct light only, no geometry), with a style per period: quoins, pale frames and French windows for 1870-1949,
   a few half-timbered medieval houses, coloured parapets for 1950-89. Shops have a traced interior, doors have arches and
